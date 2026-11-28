@@ -183,7 +183,7 @@
       "kind": "policy",
       "grade": "heavy",
       "grade_reason": "turns the first real run of the loop into skill pitfalls and fixes every later VFX session follows",
-      "objective": "Follow .claude/skills/skill-author for skill edits. From the reports of every earlier task of this plan (pipeline state dir) and UnityVFX Documentation~/AUTHORING.md Pitfalls, fix in the plugin what the first real run of the VFX production loop showed: wrong or missing steps in skills/vfx, skills/vfx-graph and skills/asset-gen, data or script defects in scripts/vfx/ and the asset-gen vfx purposes, each with a test where it is code. Every new pitfall cites the recorded failure. Also write the run reports owed: docs/plans/vfx-graph-production/report.md (the earlier plan: sessions, models, verdicts, checks, limitations, cost NOT_AVAILABLE) and docs/plans/vfx-showcase-effects/report.md, and add their follow-ups to docs/plans/backlog.md. One changelog fragment. Also fix the root cause seen in task textures: the core vfx purposes default to the legacy image-generate template whose rendered graph fails graph-lint; give them a template with a ui layout (core), with a test that every core purpose renders a graph that passes graph-lint.",
+      "objective": "Follow .claude/skills/skill-author for skill edits. From the reports of every earlier task of this plan (pipeline state dir) and UnityVFX Documentation~/AUTHORING.md Pitfalls, fix in the plugin what the first real run of the VFX production loop showed: wrong or missing steps in skills/vfx, skills/vfx-graph and skills/asset-gen, data or script defects in scripts/vfx/ and the asset-gen vfx purposes, each with a test where it is code. Every new pitfall cites the recorded failure. Also write the run reports owed: docs/plans/vfx-graph-production/report.md (the earlier plan: sessions, models, verdicts, checks, limitations, cost NOT_AVAILABLE) and docs/plans/vfx-showcase-effects/report.md, and add their follow-ups to docs/plans/backlog.md. One changelog fragment. Also fix the root cause seen in task textures: the core vfx purposes default to the legacy image-generate template whose rendered graph fails graph-lint; give them a template with a ui layout (core), with a test that every core purpose renders a graph that passes graph-lint. Owner rule change (2026-11-28): a human gate keeps the decision with the person, but the agent does the typing. After the person's explicit yes the agent runs the steps itself - for asset-gen approval: approve-record, then the SSH-signed commit of run.md and the record under the person's git identity, configuring gpg.format ssh and user.signingkey in that repo when they are missing. Update every place that tells the person to commit or sign themselves (skills/asset-gen, skills/asset-style, the next: line that scripts/assetgen/assetgen.py approve-record prints, docs/architecture/domains/assetgen.md, the registry human gate assetgen-approval text in registry/domains/assetgen.json, and any other gate text that hands the person commands to run), keep 'agents never approve, the person decides' intact, rebuild registry.json, and add a test for the printed next: line.",
       "paths": [
         "skills/vfx/",
         "skills/vfx-graph/",
@@ -201,7 +201,12 @@
         "docs/plans/backlog.md",
         "changelog.d/vfx-showcase-lessons.md",
         "templates/assetgen/workflows/",
-        "scripts/assetgen/"
+        "scripts/assetgen/",
+        "skills/asset-style/",
+        "docs/architecture/domains/assetgen.md",
+        "registry/domains/assetgen.json",
+        "registry/core.json",
+        "registry.json"
       ],
       "exclusions": [],
       "deps": [
