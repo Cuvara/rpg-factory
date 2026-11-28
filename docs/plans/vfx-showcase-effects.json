@@ -32,10 +32,22 @@
       "grade": "heavy",
       "grade_reason": "the first binding style profile of the project and two effect specs; every later effect is linted against these values",
       "objective": "Follow rpg-factory:vfx (and rpg-factory:asset-gen for the project file). Author, as drafts for the owner's approval: (1) the project's vfx-style profile under vfx/style/ from templates/vfx/vfx-style.md for a realistic game style - restrained, physically motivated colour (one dominant hue per element plus a desaturated accent, never pure white or black), HDR intensity bands per importance tier so primary gameplay effects read brightest, timing ratios anticipation/impact/dissipation with the impact peaking in the first quarter, texture conventions (max 512 px, the flipbook grids allowed, channel packing, colour space), the allowed outputs, blend modes and shaders of the UnityVFX shared library, per-platform budgets (pc, android, webgl) and the capture viewing conditions (camera gameplay, lighting dusk, a fixed seed); assetgen_style realistic-pbr. Cite real sources for the values (the VFX style-guide practice the vfx skill references cite) in the artifact. (2) assetgen/project.json for the game layer: families.vfx mapped to realistic-pbr, and whatever else asset-gen's resolve needs for a vfx purpose run (check with the assetgen lint and resolve verbs). (3) One vfx-direction per effect (ChainLightning, GroundSlamImpact) and (4) one vfx-spec per effect whose triggers are the registered engineering event ids vfx.showcase.chain-lightning and vfx.showcase.ground-slam (showcase triggers, not gameplay bindings), with phases, curves, emitters, materials, budgets inside the profile and spec.style naming the profile; list in each spec the textures it needs with the vfx purpose of each (vfx-trail, vfx-sprite, vfx-flipbook, vfx-noise-tileable). Run the artifact checks and artifact-quality.py --domain vfx until no FAIL; vfx_style.py show must resolve the profile. Everything stays draft or proposed; never create an approval record.",
-      "paths": ["vfx/style/", "vfx/directions/", "vfx/specs/", "assetgen/project.json"],
-      "exclusions": ["assetgen/runs/", "vfx/assets/"],
+      "paths": [
+        "vfx/style/",
+        "vfx/directions/",
+        "vfx/specs/",
+        "assetgen/project.json"
+      ],
+      "exclusions": [
+        "assetgen/runs/",
+        "vfx/assets/"
+      ],
       "deps": [],
-      "checks": ["artifact-lint, artifact-trace and artifact-quality.py --domain vfx on the changed artifacts: 0 FAIL", "python3 scripts/vfx/vfx_style.py show --style <profile>: resolves", "assetgen.py lint --authoring <repo>: 0 FAIL"],
+      "checks": [
+        "artifact-lint, artifact-trace and artifact-quality.py --domain vfx on the changed artifacts: 0 FAIL",
+        "python3 scripts/vfx/vfx_style.py show --style <profile>: resolves",
+        "assetgen.py lint --authoring <repo>: 0 FAIL"
+      ],
       "acceptance": [
         "one vfx-style profile, two vfx-direction and two vfx-spec artifacts and assetgen/project.json exist and pass the checks",
         "every spec trigger is a registered engineering event id and every spec value sits inside the profile",
@@ -48,11 +60,19 @@
       "kind": "design",
       "grade": "heavy",
       "grade_reason": "AI image generation through ComfyUI with prompt review, image QA and review per run; the output becomes game texture once approved",
-      "objective": "Follow rpg-factory:asset-gen and rpg-factory:comfyui. For every texture the two vfx-specs of task style-foundation list, run one asset-gen gen-run with its vfx purpose and the profile's assetgen_style: resolve, prompt, prompt review, render, generate through comfy-mcp against ComfyUI Desktop at 127.0.0.1:8189 (server_info first; the 9router image node; never install, update or launch anything), fetch, the QA of the purpose (flipbook grid, black background, tiling), image review, at most two regenerations, then the manifest so each run ends as a proposed gen-run with its output paths and SHA-256. Stop there: the owner approves each run; never write an approval. If ComfyUI is unreachable or the image node fails, report the exact error and the runs left, do not substitute images. In the report list every run id with its purpose, the image path, the QA result and the reviewer verdict, ready for the owner to look at.",
-      "paths": ["assetgen/runs/"],
+      "objective": "Follow rpg-factory:asset-gen and rpg-factory:comfyui. For every texture the two vfx-specs of task style-foundation list, run one asset-gen gen-run with its vfx purpose and the profile's assetgen_style: resolve, prompt, prompt review, render, generate through comfy-mcp against ComfyUI Desktop at 127.0.0.1:8189 (server_info first; the 9router image node; never install, update or launch anything), fetch, the QA of the purpose (flipbook grid, black background, tiling), image review, at most two regenerations, then the manifest so each run ends as a proposed gen-run with its output paths and SHA-256. Stop there: the owner approves each run; never write an approval. If ComfyUI is unreachable or the image node fails, report the exact error and the runs left, do not substitute images. In the report list every run id with its purpose, the image path, the QA result and the reviewer verdict, ready for the owner to look at. Scope added by the run lead on 2026-11-28: the core vfx purposes default to the legacy image-generate template, whose rendered run fails graph-lint (no ui layout block, SaveImage prefix); add a game-layer template assetgen/templates/vfx-generate.json that extends image-generate with the missing layout and run every texture with --template vfx-generate; never run a graph that fails graph-lint.",
+      "paths": [
+        "assetgen/runs/",
+        "assetgen/templates/"
+      ],
       "exclusions": [],
-      "deps": ["style-foundation"],
-      "checks": ["assetgen.py lint and the assetgen quality checks on every run: 0 FAIL", "every run has outputs with SHA-256 and status proposed"],
+      "deps": [
+        "style-foundation"
+      ],
+      "checks": [
+        "assetgen.py lint and the assetgen quality checks on every run: 0 FAIL",
+        "every run has outputs with SHA-256 and status proposed"
+      ],
       "acceptance": [
         "one proposed gen-run per texture the specs list, each with QA and review results",
         "no image comes from outside a recorded run"
@@ -66,12 +86,31 @@
       "reason": "the work drives the agent-owned Sandbox editor through Unity-MCP and judges rendered frames",
       "grade": "heavy",
       "grade_reason": "the first real effect built through VFX Graph internals from a recipe, bound to characters, judged by captures",
-      "resources": ["unity-test"],
+      "resources": [
+        "unity-test"
+      ],
       "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Build ChainLightning from its approved vfx-spec (authoring vfx/specs) and the approved gen-runs (owner approval is the precondition of this dispatch): import each approved texture with import-texture (record source and output SHA-256), write Effects/ChainLightning/ChainLightning.vfxrecipe.json (catalog and describe first; Unity's sample Lightning.vfx is a structural reference only), build it, make a prefab that ChainLightningBinder drives from a caster through three targets, wire it into Showcase station 1 (the chain-lightning lane) replacing the fixture, capture it with the Showcase characters and binders at the profile's camera, lighting and seed (twice: equal alive.peak), run vfx-lint against the profile and fix every FAIL in the recipe, look at the contact sheet and the Showcase in each lighting preset and say what you judged. Record every failure you hit in Documentation~/AUTHORING.md Pitfalls (symptom, cause, fix, file). Commit locally; the run lead pushes.",
-      "paths": ["Effects/ChainLightning/", "Effects/ChainLightning.meta", "Samples~/Showcase/", "Documentation~/AUTHORING.md", "CHANGELOG.md", "Runtime/", "Editor/", "Tests/", "Library/"],
+      "paths": [
+        "Effects/ChainLightning/",
+        "Effects/ChainLightning.meta",
+        "Samples~/Showcase/",
+        "Documentation~/AUTHORING.md",
+        "CHANGELOG.md",
+        "Runtime/",
+        "Editor/",
+        "Tests/",
+        "Library/"
+      ],
       "exclusions": [],
-      "deps": ["textures"],
-      "checks": ["python .github/scripts/check_metas.py and the recipe schema lint", "vfxcli build and two captures of ChainLightning with one seed: same alive.peak", "vfx-lint against the profile: 0 FAIL", "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed"],
+      "deps": [
+        "textures"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe schema lint",
+        "vfxcli build and two captures of ChainLightning with one seed: same alive.peak",
+        "vfx-lint against the profile: 0 FAIL",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed"
+      ],
       "acceptance": [
         "ChainLightning arcs from the caster through the three targets in the Showcase lane and plays from the overlay",
         "every texture traces to an approved gen-run by hash",
@@ -86,12 +125,31 @@
       "reason": "the work drives the agent-owned Sandbox editor through Unity-MCP and judges rendered frames",
       "grade": "heavy",
       "grade_reason": "a second effect through the same loop, ground-bound with decals and debris",
-      "resources": ["unity-test"],
+      "resources": [
+        "unity-test"
+      ],
       "objective": "Same loop as task effect-chain for GroundSlamImpact: approved spec and gen-runs, import-texture, Effects/GroundSlamImpact/GroundSlamImpact.vfxrecipe.json, build, prefab, Showcase station 3 (ground area) replacing the fixture, capture around one character at the profile's conditions (twice: equal alive.peak), vfx-lint with 0 FAIL, look at the result in each lighting preset. Reuse what effect-chain recorded in AUTHORING.md Pitfalls; record new failures there. Leave the Sandbox editor closed and the Showcase ready for the owner's Play-mode review: say in the report exactly how to open it.",
-      "paths": ["Effects/GroundSlamImpact/", "Effects/GroundSlamImpact.meta", "Samples~/Showcase/", "Documentation~/AUTHORING.md", "CHANGELOG.md", "Runtime/", "Editor/", "Tests/", "Library/"],
+      "paths": [
+        "Effects/GroundSlamImpact/",
+        "Effects/GroundSlamImpact.meta",
+        "Samples~/Showcase/",
+        "Documentation~/AUTHORING.md",
+        "CHANGELOG.md",
+        "Runtime/",
+        "Editor/",
+        "Tests/",
+        "Library/"
+      ],
       "exclusions": [],
-      "deps": ["effect-chain"],
-      "checks": ["python .github/scripts/check_metas.py and the recipe schema lint", "vfxcli build and two captures of GroundSlamImpact with one seed: same alive.peak", "vfx-lint against the profile: 0 FAIL", "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed"],
+      "deps": [
+        "effect-chain"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe schema lint",
+        "vfxcli build and two captures of GroundSlamImpact with one seed: same alive.peak",
+        "vfx-lint against the profile: 0 FAIL",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed"
+      ],
       "acceptance": [
         "GroundSlamImpact plays at the ground area station around one character from the overlay",
         "every texture traces to an approved gen-run by hash",
@@ -105,10 +163,16 @@
       "grade": "standard",
       "grade_reason": "two delivery records from the template with evidence the engine tasks produced",
       "objective": "Follow rpg-factory:vfx step 5. Write one vfx-asset per effect under vfx/assets/ from templates/vfx/vfx-asset.md with the capture, style, textures and lint evidence of tasks effect-chain and effect-slam (hashes from their stats.json, contact sheets, lint JSON and import records), the source spec ID and revision, the engine, the project-relative asset path and content hash, and the stats. Run the artifact checks and artifact-quality.py --domain vfx with the UnityVFX repo passed so capture and lint bind; every FAIL fixed; vfx-visual-review stays HUMAN_REQUIRED. Drafts only; never an approval record.",
-      "paths": ["vfx/assets/"],
+      "paths": [
+        "vfx/assets/"
+      ],
       "exclusions": [],
-      "deps": ["effect-slam"],
-      "checks": ["artifact-lint, artifact-trace and artifact-quality.py --domain vfx: 0 FAIL"],
+      "deps": [
+        "effect-slam"
+      ],
+      "checks": [
+        "artifact-lint, artifact-trace and artifact-quality.py --domain vfx: 0 FAIL"
+      ],
       "acceptance": [
         "two vfx-asset drafts whose capture, style, textures and lint checks PASS and whose visual review is HUMAN_REQUIRED"
       ]
@@ -119,11 +183,37 @@
       "kind": "policy",
       "grade": "heavy",
       "grade_reason": "turns the first real run of the loop into skill pitfalls and fixes every later VFX session follows",
-      "objective": "Follow .claude/skills/skill-author for skill edits. From the reports of every earlier task of this plan (pipeline state dir) and UnityVFX Documentation~/AUTHORING.md Pitfalls, fix in the plugin what the first real run of the VFX production loop showed: wrong or missing steps in skills/vfx, skills/vfx-graph and skills/asset-gen, data or script defects in scripts/vfx/ and the asset-gen vfx purposes, each with a test where it is code. Every new pitfall cites the recorded failure. Also write the run reports owed: docs/plans/vfx-graph-production/report.md (the earlier plan: sessions, models, verdicts, checks, limitations, cost NOT_AVAILABLE) and docs/plans/vfx-showcase-effects/report.md, and add their follow-ups to docs/plans/backlog.md. One changelog fragment.",
-      "paths": ["skills/vfx/", "skills/vfx-graph/", "skills/asset-gen/", "scripts/vfx/", "templates/assetgen/purposes/", "templates/vfx/", "tests/vfx-production.test.sh", "tests/vfx-workflow.test.sh", "tests/assetgen.test.sh", "tests/fixtures/vfx/", "docs/architecture/vfx-production.md", "docs/plans/vfx-graph-production/report.md", "docs/plans/vfx-showcase-effects/report.md", "docs/plans/backlog.md", "changelog.d/vfx-showcase-lessons.md"],
+      "objective": "Follow .claude/skills/skill-author for skill edits. From the reports of every earlier task of this plan (pipeline state dir) and UnityVFX Documentation~/AUTHORING.md Pitfalls, fix in the plugin what the first real run of the VFX production loop showed: wrong or missing steps in skills/vfx, skills/vfx-graph and skills/asset-gen, data or script defects in scripts/vfx/ and the asset-gen vfx purposes, each with a test where it is code. Every new pitfall cites the recorded failure. Also write the run reports owed: docs/plans/vfx-graph-production/report.md (the earlier plan: sessions, models, verdicts, checks, limitations, cost NOT_AVAILABLE) and docs/plans/vfx-showcase-effects/report.md, and add their follow-ups to docs/plans/backlog.md. One changelog fragment. Also fix the root cause seen in task textures: the core vfx purposes default to the legacy image-generate template whose rendered graph fails graph-lint; give them a template with a ui layout (core), with a test that every core purpose renders a graph that passes graph-lint.",
+      "paths": [
+        "skills/vfx/",
+        "skills/vfx-graph/",
+        "skills/asset-gen/",
+        "scripts/vfx/",
+        "templates/assetgen/purposes/",
+        "templates/vfx/",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "tests/assetgen.test.sh",
+        "tests/fixtures/vfx/",
+        "docs/architecture/vfx-production.md",
+        "docs/plans/vfx-graph-production/report.md",
+        "docs/plans/vfx-showcase-effects/report.md",
+        "docs/plans/backlog.md",
+        "changelog.d/vfx-showcase-lessons.md",
+        "templates/assetgen/workflows/",
+        "scripts/assetgen/"
+      ],
       "exclusions": [],
-      "deps": ["records"],
-      "checks": ["tests/skills-lint.sh", "tests/skill-citations.test.sh", "tests/vfx-production.test.sh", "tests/vfx-workflow.test.sh", "tests/assetgen.test.sh"],
+      "deps": [
+        "records"
+      ],
+      "checks": [
+        "tests/skills-lint.sh",
+        "tests/skill-citations.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "tests/assetgen.test.sh"
+      ],
       "acceptance": [
         "every failure of the run is either fixed with a test or a cited pitfall",
         "both run reports exist with exact counts"
