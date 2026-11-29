@@ -1,0 +1,230 @@
+# Graded self-critique of a VFX Graph effect
+
+The critique an engine leg (and the `vfx` lead) applies to a captured effect before the person's Play-mode review
+(gate `vfx-visual-review`). It never replaces that review, and the lead (`unity-package` or `vfx`) owns the gates.
+
+Attribution: sections A, B and D are adapted from scenario-labs/skills
+`skills/game-engines/unity/scenario-unity-vfx` (`references/critique.md`, `references/expert-notes.md`),
+https://github.com/scenario-labs/skills, MIT License (Copyright (c) 2026 Scenario Inc.); see `THIRD-PARTY.md` at
+the plugin root. Lines marked [vuthelong craft] adapt vuthelong/unity-csharp-skills
+`particle-vfx-authoring/references/craft.md` (MIT, itself adapted from patch-gg/pixelfx); the timing values marked
+[wgf game-feel] cite the web-game-factory `game-feel` timing table. Bracketed names are the source's own
+attribution (talks and videos listed in the source's `references/sources.md`); [added] is this plugin's rule.
+
+Version note: the source targets Unity 6.3 and VFX Graph 17.3, mostly the Particle System (Shuriken) with its own
+measuring helpers. This page is rewritten for the VFX Graph line of registry fact `unityvfx-vfx-graph-version`
+(17.6 when written) and for com.cuvara.vfx. Changed in the adaptation: Shuriken-only checks (vertex streams, Custom
+Data, Order in Layer, Sorting Fudge, uber-shader keywords) became VFX Graph attributes, outputs and render order;
+the source's helpers (VfxBudget, ut_vfx, VfxAudit, VfxStress, CaptureEffect, VfxSeed) and its observation numbers
+(P-numbers) became our evidence (`capture` `stats.json` and frames, `inspect`, `/rpg-factory:vfx-lint` rows,
+`describe`), or a human-review item where we measure nothing; thresholds the source measured with its own tools
+were dropped; the source's budget section C is replaced by the vfx-lint budget rows (section E below); its report
+honesty and mistakes table (its E and F) are not copied. Re-check the VFX Graph behaviour named here when the fact
+moves.
+
+## How to grade
+
+- Grade every line `PASS`, `WARN` or `FAIL` (or `NEEDS_CONTEXT`, `NOT_RUN`, `N/A` with the reason) and name what
+  decided it: a capture frame (`frame-<t>.png`, t), a `stats.json` field, an `inspect` field, a recipe op id or a
+  vfx-lint row id. A grade with no evidence is not a grade.
+- **Compare with the references.** The effect's `vfx-direction` names its reference frames (images, or video and
+  timestamp). Put each reference next to the capture frame at the same phase (anticipation, contact, spread, decay;
+  `meta.phases`) and write per line what the reference shows and what the capture shows. A capture with more
+  `times` around the contact frame (up to 64) is cheap; 8 even samples miss a 0.1 s flash.
+- **"Reads" or "looks fine" alone is never a PASS.** Name the layer, the frame and the difference to the reference.
+- **A reference frame missing from the direction is `NEEDS_CONTEXT`**, never a PASS: ask the `vfx` lead for it.
+- **Any FAIL in A (gameplay read) or B (craft) sends the effect back to the recipe**; it is not reported as done
+  and not handed to the Play-mode review. A WARN is reported with its reason; section C (build and evidence) FAILs
+  are fixed before anything else is graded.
+- **Record:** write `critique.json` next to `stats.json` in the capture folder and copy its rows as a table into
+  the leg's report. Top level: `schema` `"rpg-factory.vfx-critique/1"`, `effect` (project path), `recipe_sha256`
+  (equal to `stats.json`), `captures` (capture folders used), `references` (each `id`, `source`, `phase`),
+  `rows`, `verdict` (`PASS` only with no FAIL and no NEEDS_CONTEXT; else `FAIL` or `NEEDS_CONTEXT`). Each row:
+  `id` (`A1` ... `D6`, `C-<n>` for section C items in order, `E`), `check` (the line's title), `grade`, `reference`
+  (what the reference frame shows; `null` where no reference applies), `capture` (what the capture shows),
+  `evidence` (list of frame file and t, field paths with values, op ids or lint row ids), `note` (optional).
+
+## A. Gameplay read [Jason Keyser; Nikola Damjanov]
+
+The review question is always "can the player tell what is happening, where the danger is, and whether it is
+still active" [Keyser].
+
+- **A1 Primary shape = gameplay boundary.** The primary layer's edge at the contact frame sits at the gameplay
+  radius or path of the `vfx-spec`, read against the capture stage's grid (`gameplay` camera); secondary layers
+  (glow, sparks, dust) may cross it but read as secondary [Keyser: the visual boundary equals the damage boundary].
+  A chain bolt starts at the source socket and ends at each target socket (`stats.json` `binders`, `characters`).
+- **A2 Brightness follows importance.** `tier:` tag in `meta.tags`; vfx-lint `hdr-intensity` (HDR peak inside
+  the style profile's band for the tier); `max_luminance` and `mean_luminance` of the contact frame against other
+  effects captured with the same camera, lighting and seed. A frequent effect is never brighter than a rare
+  damaging one; ultimates are "in and out fast" [Keyser].
+- **A3 Reads in context.** On the contact sheet at `gameplay` distance, under `day` and `night` (the profile's
+  lighting set): one clear focal point and a strong silhouette at the busiest frame, not mush [Nordeus; vuthelong
+  craft]; not lost against the day backdrop, not a white blow-out at night (`max_luminance` at 1 over a large area
+  of the frame). Many copies at the game's real spacing: capture cannot stage them, so this is a human-review
+  item in the Showcase [Keyser: context sets the amount].
+- **A4 In and out in time.** `stats.json` `duration_seconds` close to `meta.duration_seconds`; `alive.samples`
+  reach 0 when the effect ends; vfx-lint `timing-sum` and `timing-ratios` PASS. A loop ends when its gameplay state
+  ends; lingering makes players wonder whether it still deals damage [Keyser].
+- **A5 Value and contrast at the head.** The hottest, most contrasted point is where gameplay acts: the bolt core,
+  the impact point, a projectile's head; the trail or glow falls off behind it [added, from Nordeus].
+- **A6 Orientation from gameplay data.** Ground marks and rings lie on the ground (`side` camera frame), a hit
+  faces the surface normal, nothing is cut by the ground plane [Gabriel Aguiar].
+
+## B. Craft [Sirhaian; Gabriel Aguiar; Hovl; Truempler; Orson Favrel]
+
+- **B1 Layers, one job each.** Flash, core, shockwave, sparks, debris, smoke or dust, ground mark: each is its own
+  output (named by its job in the recipe `label`, so `inspect` `outputs[].label` lists them) and visible in the
+  stepped frames with a reason to exist [Sirhaian, Gabriel]. "A good hit is 4-7 layers ... One emitter with a nice
+  texture looks like a sticker" [vuthelong craft].
+- **B2 Contrast.** A white-hot core (small, additive, short) over a tinted glow (bigger, softer, lower alpha) over
+  the coloured body; saturated colour only at the edges and in what fades last [vuthelong craft]. A dark or
+  alpha-blended body under the additive layers so they have contrast; the glow draws last [Sirhaian]. Draw order
+  is the asset's Output Render Order (asset inspector), which `inspect` does not report: a human-review item, with
+  the frame that shows the order.
+- **B3 Never pop.** Every layer fades in and out (colour or alpha over life, `Composition` `Multiply` after a Set
+  [Gabriel], or erosion); no frame where a layer appears or vanishes at full opacity, except the contact flash
+  [consensus; vuthelong craft: alpha from 0 over the first 5-10 %].
+- **B4 Randomness.** Ranges on size, angle, lifetime, velocity and `texIndex` on every layer (recipe `Random`
+  blocks, `PerComponent` on vectors); captures with two seeds differ [consensus].
+- **B5 Motion.** No linear curves except loops (recipe `AnimationCurve` values); fast and slow elements mixed;
+  something always moving; sparks fast, stretched and shrinking; dust swells and slows (drag); debris tumbles and
+  falls; fast in, slow out [Nordeus, Sirhaian; vuthelong craft]. The source's speed-contrast ratio is dropped:
+  judge it on the frames.
+- **B6 Flipbooks.** A variant sheet gives one random fixed cell per particle (`texIndex` set once in Initialize);
+  an animated sheet plays with frame blending (output UV mode with flipbook blend; take the setting name from
+  `catalog`) and a decelerating rate, fast at the start, slow at the end [Truempler, Sirhaian]. `inspect`
+  `outputs[].effective.flipbook`; vfx-lint `texture-flipbook-grid`.
+- **B7 Texture.** Clear shape, a range of values, soft edges from motion blur rather than Gaussian, nothing
+  touching the cell border [Sirhaian]; masks, noise, flow and normal data imported linear (`inspect`
+  `textures[].srgb`; vfx-lint `texture-color-space`); size from the closest screen coverage, checked on a `close`
+  camera frame (the source's texel ratio is dropped: a human-review item) [Truempler]. The data matches the job:
+  a crack is albedo, height and normal of a dark fissure, not a glowing line [added].
+- **B8 Hard intersections.** No straight cut where smoke, dust or a ring meets the ground: soft particles on those
+  outputs (`inspect` `outputs[].effective.soft_particles`; needs the depth texture) [added; Gabriel uses soft
+  particles 0.5].
+- **B9 Lighting fit.** Emissive energy (core, glow, sparks, arcs) unlit; non-emissive media lit: dust and smoke
+  Six-way Smoke Lit or a lit quad, debris a lit mesh, marks a lit decal [Orson Favrel]. Evidence: `inspect`
+  `outputs[].type` and `shader`; vfx-lint `output-type`; the `day` and `night` captures: lit dust changes with the
+  light, flat unlit dust does not.
+- **B10 Variation per instance.** Consecutive instances differ: the prefab's `VisualEffect` keeps `resetSeedOnPlay`
+  on (capture pins the seed itself); per-particle values come from attributes, not from copies of a material
+  [Hovl, Nordeus]. Two seeds differ, one seed repeats its `alive` counts (`capture.md` "Determinism and limits").
+- **B11 Distortion.** A heat or shock distortion samples the scene colour, which holds no transparents: it draws
+  before the glow it surrounds or it hides that glow [Hovl; observed in the source]. `inspect`
+  `outputs[].shader_graph`; the order is a human-review item (B2).
+- **B12 Ground and wall marks.** Two stacked marks on the hit surface: a dark scorch (1.75-2 x) under a smaller
+  hot core (0.75-1.3 x) that fades first [Gabriel Aguiar qh3]; on our URP tier a lit decal output (it needs the
+  URP Decal Renderer Feature) and erosion instead of a flat fade for shaped marks.
+- **B13 Primitive fits the element [added].** A bolt is a continuous strip (strip data, one strip per bolt or
+  fork) re-randomised over time, a shockwave a ring mesh with an eroding scrolling texture, debris lit meshes,
+  dust six-way lit, sparks stretched additive quads (`inspect` `outputs[].type`, `effective.strips`). Not every
+  output `Output Particle|Unlit|Quad`.
+- **B14 Timing [vuthelong craft; wgf game-feel].** Anticipation before the release (a gathering or charge in the
+  `anticipation` phase; the game-feel table: a 1-3 frame wind-up); the contact frame carries the flash, the
+  shockwave start and the densest burst; follow-through keeps something moving after the hit. Hit-stop
+  (40-120 ms, game-feel; 0.03-0.12 s, vuthelong craft) and camera shake (decays in under 250 ms) are runtime
+  features, not VFX: the `vfx-spec` handoff names them and the person checks them in the Showcase.
+
+### Craft failures the owner rejected (each is a FAIL)
+
+From the Play-mode review of the first ChainLightning and GroundSlamImpact (run lead research note, 2026-11-29):
+
+- B13: a bolt made of short velocity-oriented quads instead of a continuous strip (reads as scratches).
+- B12: a soft disc used as a scorch.
+- B13: a single additive soft quad as a shockwave (a blown-out halo, also A2).
+- B7, B12: a glowing additive crack instead of a dark decal with a normal.
+- B9, B13: camera-facing flat debris (paper flakes) instead of lit meshes.
+- B9: flat unlit alpha dust (no volume, no change between `day` and `night`).
+- B13: every output `Output Particle|Unlit|Quad`.
+- B14: no anticipation, no hit-stop, no camera shake.
+- Process: the lead and QA wrote "reads" and passed; no line was graded against a reference.
+
+## C. Build and evidence
+
+Each item names where the fact comes from. Grade them before A and B: evidence of another recipe grades nothing.
+
+### Source and build
+
+- [ ] The recipe is the change: `<Name>.vfx` differs only because its recipe changed, and no `.vfx`, `.prefab` or
+      `.meta` YAML was written by hand (`Effects/README.md`; registry rules of `unityvfx.effects`).
+- [ ] Layout and names: `Effects/<Name>/` in PascalCase, recipe `id` kebab-case, textures `<Name>_<Purpose>.png`,
+      shared pieces in `Library/` (`Effects/README.md`).
+- [ ] The recipe validates against `Schemas~/vfx-recipe.schema.json` and every type, variant, setting and slot name
+      is a `catalog` name (an unknown name is a build error, not a warning).
+- [ ] The build result is `ok` with no `compile_errors` and no `compile:` warnings (a `Recorded` bounds warning means
+      `boundsMode` was left at its default); `guid_stable` true for an existing asset.
+- [ ] Graph identity is checked by `describe_sha256` (build, apply, inspect), not by the `.vfx` file hash.
+
+### Graph
+
+- [ ] Each system is spawner -> Initialize -> Update -> output(s) with flow links; `capacity` and `boundsMode`
+      (`Manual` with a box, or `Automatic`) are set on Initialize (AUTHORING.md "Catalog listed no settings for
+      Initialize although `capacity` is set there", "The default bounds mode warns on every build").
+- [ ] Random vector attributes that should fill a volume use `PerComponent`, not `Uniform` (AUTHORING.md Pitfalls).
+- [ ] Colours are linear values as VFX Graph stores them; HDR peaks match the tier in the style profile (`inspect`
+      `hdr_colors` `intensity` = log2 of the peak; `vfx-lint` row `hdr-intensity`).
+- [ ] Output: `blendMode` intended (`Additive` for glows, `Alpha`/`AlphaPremultiplied` for smoke), `inspect`
+      `effective.sorted` and `soft_particles` as intended, shader present (`inspect` `outputs[].shader`).
+- [ ] Exposed properties have clear names and categories; a prefab's overrides match an exposed name (`inspect`
+      warns on an orphan override). A chain effect exposes `SourcePosition` / `TargetPosition0..7` / `HopCount` for
+      `ChainLightningBinder` (`Runtime/ChainLightningBinder.cs`).
+- [ ] `meta.duration_seconds`, `meta.phases` and `meta.tags` (`element:`, `tier:`) are set for capture and lint
+      (`scripts/vfx/vfx_lint_rules.py` docstring).
+
+### Textures
+
+- [ ] Imported with `import-texture` from the approved generation; `source_sha256` and `output_sha256` recorded.
+- [ ] Power-of-two size within the profile's limit, `srgb` for colour and `linear` for masks, noise and flow,
+      `premultiply` before `resize_pot` for straight-alpha colour, a `flipbook` grid that divides the size
+      (AUTHORING.md "Texture import"; `inspect` `textures[]` `srgb`, `size`, `estimated_bytes`).
+
+### Capture evidence
+
+- [ ] A capture exists for the current recipe: `stats.json` `recipe_sha256` equals the recipe file's SHA-256.
+- [ ] Camera, lighting and seed are the style profile's `capture` values (`vfx-lint` row `capture-conditions`).
+- [ ] The reviewer looked at `contact-sheet.png` and the reference frames side by side and graded A and B above
+      (readability at gameplay distance, colour over life, day and night if the profile asks), not only the numbers.
+- [ ] `alive.peak` below every system's `capacity`; `duration_seconds` close to `meta.duration_seconds` (null only
+      for a looping effect); `bounds` inside the intended area.
+- [ ] A second capture with the same seed gave the same `alive` counts when determinism is claimed.
+- [ ] Anything not run (Sandbox unavailable, `unity-mcp-cli` missing) is `NOT_RUN` with the exact command.
+
+### Runtime and Showcase
+
+- [ ] The prefab holds the `VisualEffect` (and a `ChainLightningBinder` when it needs source and targets); a
+      `VfxLibrary` entry has the id, prefab, duration and tags, and `VfxLibrary.Validate()` reports nothing
+      (`Documentation~/SHOWCASE.md`, "Add an effect").
+- [ ] Scene and library edits were made through Unity in the Sandbox (`Assets/Showcase` junction), so the committed
+      `.meta` files stay; a library reference set by script was checked in the saved scene (AUTHORING.md Pitfalls).
+- [ ] The EditMode and PlayMode tests that cover a changed verb or runtime type ran on the open Sandbox, or are
+      `NOT_RUN` with the command.
+
+## D. VFX Graph specific [docs; Orson Favrel]
+
+- **D1 Contract.** Every exposed property and event the game uses exists with the right type: `inspect`
+  `exposed_properties[]` (`name`, `type`, `category`, `overrides`), the event contexts in `describe`; a prefab
+  override names an exposed property. Gameplay code caches property ids instead of strings per frame: a code
+  review item for the client leg.
+- **D2 Capacity.** `stats.json` `systems[].peak` close to but under `systems[].capacity`, not 10 x over-allocated
+  [Orson Favrel: memory is stored attributes x capacity]; vfx-lint `budget-capacity` and `budget-alive` against
+  the profile. A system fed by GPU events reports an unreliable count (`capture.md` "Determinism and limits").
+- **D3 Bounds and culling.** `boundsMode` `Manual` with a box that holds every frame of the effect (`stats.json`
+  `bounds`; nothing clipped at the frame edge of the stage), or `Automatic` with its reason in a recipe `comment`
+  (it recomputes bounds every frame); never the `Recorded` default. Culling after the camera turns away and no
+  popping at screen edges: a human-review item in the Showcase [docs; Orson: bounds too big disable culling].
+- **D4 Instancing kept.** No Output Event Handler and no `Output Mesh` context (it differs from a particle mesh
+  output) unless needed: they disable instancing (`inspect` `outputs[].type`) [docs]. A light pulse is driven from
+  a script beside the effect, not from an output event [Orson]. Batched and unbatched counts are not measured.
+- **D5 Waits.** Counts only from `capture`, which holds the effect for `settle_frames` (at least 62) before each
+  read; never read `aliveParticleCount` yourself, and treat -1 as unknown [observed in the source; AUTHORING.md
+  "`aliveParticleCount` lags by up to 60 frames"].
+- **D6 Hygiene.** No `Recorded` bounds, capacity near the alive peak (D2), sorting off where order does not matter
+  (`inspect` `outputs[].effective.sorted`; dense dark smoke) [Orson], at least one exposed property; child spawns
+  gated (dust only on the first collision, not one cloud per pebble) [Orson].
+
+## E. Budget
+
+The source's measured budgets (overdraw, draw calls, frame time, its particle and texture limits) are not copied:
+the limits are the style profile's, graded by vfx-lint `budget-capacity`, `budget-systems`,
+`budget-texture-memory` and `budget-alive`. Overdraw, draw calls and frame time are not measured by `capture`
+(`capture.md` "Determinism and limits"): a human-review item, never a PASS.
