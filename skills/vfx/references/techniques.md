@@ -25,14 +25,14 @@ Rows cite these keys.
 - **SC**: scenario-labs/skills `scenario-unity-vfx` `references/expert-notes.md` (MIT), cited by expert section
   (Keyser, Damjanov, Favrel and Moreau, Aguiar, Sirhaian, Hovl, Truempler, Unity documentation, "Where experts
   disagree").
-- **VA**: LucaBiada/vfxagent `SKILL.md` section "Pitfalls" and `RECIPES.md` (MIT).
+- **VA**: LucaBiada/vfxagent `SKILL.md` section "Lessons" and `RECIPES.md` (MIT).
 - **WGF**: web-game-factory plugin, skill `game-feel`, its source `runtime/core/craft/game-feel.md` section
   "Polish (production)" (engine-neutral timing values only).
 - **SP**: this skill's [style-profile.md](style-profile.md) "Fields" and [production-loop.md](production-loop.md).
 - Unity manual pages (written for the version line of fact `unityvfx-vfx-graph-version`; the URLs carry the page's own version):
   - **D-decal** Output Particle URP Lit Decal: https://docs.unity3d.com/Packages/com.unity.visualeffectgraph@17.0/manual/Context-OutputParticleURPLitDecal.html (fact `unityvfx-vfx-graph-version`)
   - **D-lit** Lit output settings (Quad, Mesh, Strip): https://docs.unity3d.com/Packages/com.unity.visualeffectgraph@17.0/manual/Context-OutputLitSettings.html (fact `unityvfx-vfx-graph-version`)
-  - **D-6way** Six-way lighting: https://docs.unity3d.com/Packages/com.unity.visualeffectgraph@17.2/manual/six-way-lighting.html and https://docs.unity3d.com/Packages/com.unity.visualeffectgraph@17.0//manual/create-configure-six-way-lit-particle-system.html (fact `unityvfx-vfx-graph-version`)
+  - **D-6way** Six-way lighting: https://docs.unity3d.com/Packages/com.unity.visualeffectgraph@17.2/manual/six-way-lighting.html and https://docs.unity3d.com/Packages/com.unity.visualeffectgraph@17.0/manual/create-configure-six-way-lit-particle-system.html (fact `unityvfx-vfx-graph-version`)
   - **B-6way** Unity blog, realistic smoke with six-way lighting: https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph
 - Lightning: **L-branch** https://discussions.unity.com/t/connecting-multiple-particle-strip-lightning-branches-with-shared-and-unique-properties/949071 ,
   **L-video** https://www.youtube.com/watch?v=R0A0rWljTm4 , **L-bounce** https://forum.unity.com/threads/bouncing-lightning.822189/ ,
@@ -71,9 +71,9 @@ drew about 400 short velocity-oriented unlit quads per second and read as scratc
 
 | Layer | Job | Output and key settings | Build notes | Source |
 |---|---|---|---|---|
-| Bolt data | the path of each bolt | strip system: Initialize Particle Strip, N strips x P points per strip | `stripIndex` = spawnIndex / P, fed through the Initialize context's own `stripIndex` input per particle (no block can write it); `t` = indexInStrip / (P-1); position = lerp(A, B, t) or a Bezier | RN "Technique recipes"; VA "Pitfalls" (particle strips); L-branch |
+| Bolt data | the path of each bolt | strip system: Initialize Particle Strip, N strips x P points per strip | `stripIndex` = spawnIndex / P, fed through the Initialize context's own `stripIndex` input per particle (no block can write it); `t` = indexInStrip / (P-1); position = lerp(A, B, t) or a Bezier | RN "Technique recipes"; VA "Lessons" (particle strips); L-branch |
 | Jag | the zigzag | Update, Custom HLSL or operators on position | offset perpendicular to the bolt by noise(t*f + seed) * amplitude * sin(pi*t), so both ends stay pinned; two octaves, coarse and fine | RN "Technique recipes"; L-video; L-rtvfx |
-| Re-randomise | the flicker of a live arc | seed quantised in time | seed = floor(time*20) (about 20 Hz), or re-burst with about 0.05 s life; a Single Burst spawner loops on its `LoopDuration`, so set it on purpose | RN "Technique recipes"; VA "Pitfalls" (Single Burst) |
+| Re-randomise | the flicker of a live arc | seed quantised in time | seed = floor(time*20) (about 20 Hz), or re-burst with about 0.05 s life; a Single Burst spawner loops on its `LoopDuration`, so set it on purpose | RN "Technique recipes"; VA "Lessons" (Single Burst) |
 | Core | the white-hot line | strip output, unlit, additive, HDR well above the glow | thin; white; on the same particle data as the glow | RN "Technique recipes"; VT "The bar" 2 |
 | Glow | the tinted halo | second strip output, unlit, additive, low alpha | 5-10x wider than the core, tinted with the element colour; Bloom finishes it | RN "Technique recipes"; VT "Look, judge, fix" (washed out: glow alpha 0.3-0.5) |
 | Forks | branches | child strip system spawned by GPU events from random points of the main strip | shorter, smaller amplitude, dimmer than the main bolt | RN "Technique recipes"; L-branch; SC Aguiar (GPU event chaining) |

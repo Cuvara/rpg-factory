@@ -13,6 +13,8 @@ line, as the license requires. Adapted pages also carry an attribution line at t
 - Adapted into:
   - `skills/vfx-graph/references/critique.md`
   - `skills/vfx/references/techniques.md`
+  - `skills/vfx-graph/references/recipe-format.md` (section "Pitfalls from other VFX Graph tools"), from `references/critique.md` section F and
+    `references/procedures.md` P5
 - License: MIT
 
 ```text
@@ -117,7 +119,8 @@ SOFTWARE.
   - `Packages/com.fenyce.vfxagent/Skills~/vfx-graph/SKILL.md` (lessons)
   - `Packages/com.fenyce.vfxagent/Skills~/vfx-graph/RECIPES.md` (lessons)
 - Adapted into:
-  - `skills/vfx-graph/references/recipe-format.md` (section Pitfalls)
+  - `skills/vfx-graph/references/recipe-format.md` (section "Pitfalls from other VFX Graph tools")
+  - `skills/vfx/references/techniques.md` (strip index and Single Burst rows)
 - License: MIT
 
 ```text
@@ -146,5 +149,6 @@ SOFTWARE.
 
 ## Facts cited, no text copied
 
-- akiojin/unity-cli, https://github.com/akiojin/unity-cli (MIT): the fact that a VFX Graph Custom HLSL operator
-  takes at most four inputs, cited in `skills/vfx-graph/references/recipe-format.md` (section Pitfalls).
+- akiojin/unity-cli, https://github.com/akiojin/unity-cli (MIT): facts from its `unity-vfx-graph` `SKILL.md`
+  ("Hard Rules", "Preferred Flow"), such as a VFX Graph Custom HLSL operator taking at most four inputs, cited in
+  `skills/vfx-graph/references/recipe-format.md` (section "Pitfalls from other VFX Graph tools") and `skills/vfx/references/techniques.md`.
