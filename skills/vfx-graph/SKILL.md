@@ -89,7 +89,7 @@ The order of work (`Documentation~/AUTHORING.md`, introduction). Details: `refer
    the contact sheet yourself** and read `stats.json` (`references/capture.md`). **Before reporting, grade the effect
    against its references:** compare the capture frames with the reference frames named in the effect's
    `vfx-direction`; grade every line of `references/critique.md` PASS, WARN or FAIL with the frame or number that
-   decided it; write the grades table to `critique.md` in the capture folder, next to `stats.json`, and report it.
+   decided it; write the grades to `critique.json` in the capture folder, next to `stats.json`, and report it.
    Any FAIL in A (gameplay read) or B (craft) is "back to the recipe", never done. "Reads" alone is never a pass. A
    direction with no reference frame is NEEDS_CONTEXT: stop and ask the `vfx` lead for one.
 8. **Close** with `python Tools~/setup-sandbox.py --close`; never `unity-mcp-cli close` or `EditorApplication.Exit`.

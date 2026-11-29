@@ -58,7 +58,7 @@ recipes, textures in the package and captures stay in paths owned by Engineering
       the direction's reference frames: before reporting, the leg compares its capture with them, grades itself with
       the `vfx-graph` skill's `critique.md` and reports the grades.
    4. **Evidence, lint, human review.** Consume the leg's capture evidence (`stats.json`, `contact-sheet.png`, the
-      inspect result) and its graded critique (`critique.md` next to `stats.json`); run the lint
+      inspect result) and its graded critique (`critique.json` next to `stats.json`); run the lint
       (`/rpg-factory:vfx-lint`, or `vfx_style.py lint` with the same arguments) and save its JSON as `vfx-lint.json`
       next to `stats.json`. A FAIL row, or any A or B line of the critique that is FAIL, ungraded or graded without
       the deciding frame, goes back to step 3: do not show the owner. **Stop at gate `vfx-visual-review`:** a person

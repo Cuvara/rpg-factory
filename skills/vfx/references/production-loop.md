@@ -41,14 +41,15 @@ is not DONE; never skip a NEEDS_APPROVAL step.
   tier), builds `<Name>.vfx` next to it, imports the textures and runs `inspect`.
 - Before reporting, the leg compares its capture frames with the reference frames, grades every line of the
   `vfx-graph` skill's `critique.md` PASS, WARN or FAIL with the frame or number that decided it, and reports the
-  grades table. It saves the table as `critique.md` in the capture folder, next to `stats.json`.
+  grades table. It saves the grades as `critique.json` (`rpg-factory.vfx-critique/1`, columns in that
+  `critique.md`) in the capture folder, next to `stats.json`.
 - This skill writes none of these files and never launches Unity.
 
 ## 4. Capture and lint (`capture`, then gate `vfx-visual-review`)
 
 - Input from the leg: the capture folder with `stats.json` (`cuvara.vfx-capture/1`, carries `recipe_sha256` and the
   alive peak), `contact-sheet.png`, the per-sample PNGs, the `inspect` result (`cuvara.vfx-inspect/1`) and the
-  graded critique `critique.md` (next to `stats.json`). The capture must use the profile's camera, lighting and seed.
+  graded critique `critique.json` (next to `stats.json`). The capture must use the profile's camera, lighting and seed.
 - Graded critique: read the grades before the lint. Every line of the `vfx-graph` skill's `critique.md` needs a grade
   and the frame or number that decided it. Any A (gameplay read) or B (craft) line that is FAIL, ungraded or graded
   without the deciding frame sends the effect back to step 3 with those lines, and the owner is not shown it. The
