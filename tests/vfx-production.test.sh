@@ -561,6 +561,31 @@ adapt "$FX" particle-system.prefab; rc=$?
 [ $rc -eq 1 ] && [ "$(q .state)" = NOT_AVAILABLE ] && q '.reasons[0]' | grep -q 'unity.py' \
   && ok "adapter: a Shuriken prefab is NOT_AVAILABLE and points to unity.py" || no "adapter prefab: rc=$rc $(q .reasons)"
 
+# -- skills: graded self-critique (plain greps: no network, no Unity)
+VG="$ROOT/skills/vfx-graph"; VS="$ROOT/skills/vfx"; CRIT="$VG/references/critique.md"; TECH="$VS/references/techniques.md"; TP="$ROOT/THIRD-PARTY.md"
+PL="$VS/references/production-loop.md"
+[ -f "$CRIT" ] && [ -f "$TECH" ] && ok "skills: vfx-graph critique.md and vfx techniques.md exist" || no "skills: critique.md or techniques.md missing"
+[ ! -e "$VG/references/vfxgraph-review.md" ] && ! grep -q 'vfxgraph-review' "$VG/SKILL.md" \
+  && ok "skills: vfxgraph-review.md is gone (folded into critique.md) and SKILL.md no longer names it" || no "skills: vfxgraph-review.md still present or named"
+if [ -f "$CRIT" ]; then
+  grep -qE '^#+ .*\bA\b' "$CRIT" && grep -qE '^#+ .*\bB\b' "$CRIT" && grep -qE '^#+ .*\bD\b' "$CRIT" \
+    && grep -q 'PASS' "$CRIT" && grep -q 'WARN' "$CRIT" && grep -q 'FAIL' "$CRIT" \
+    && ok "skills: critique.md has sections A, B and D and the grades PASS, WARN, FAIL" || no "skills: critique.md lacks section A, B or D or a grade word"
+  grep -q 'scenario-labs' "$CRIT" && grep -q 'MIT' "$CRIT" && grep -q 'THIRD-PARTY' "$CRIT" && grep -q '17\.6' "$CRIT" \
+    && ok "skills: critique.md names scenario-labs, MIT, THIRD-PARTY.md and the 17.6 version note" || no "skills: critique.md lacks source, MIT, THIRD-PARTY.md or version note"
+else no "skills: critique.md sections (file missing)"; no "skills: critique.md source (file missing)"; fi
+if [ -f "$TECH" ]; then
+  grep -qiE 'source' "$TECH" && grep -qE 'vuthelong|scenario-labs' "$TECH" && grep -q 'THIRD-PARTY' "$TECH" \
+    && ok "skills: techniques.md names its sources and THIRD-PARTY.md" || no "skills: techniques.md names no source or THIRD-PARTY.md"
+else no "skills: techniques.md sources (file missing)"; fi
+[ -f "$TP" ] && grep -q 'scenario-labs/skills' "$TP" && grep -q 'vuthelong/unity-csharp-skills' "$TP" && grep -q 'LucaBiada/vfxagent' "$TP" && grep -q 'MIT' "$TP" \
+  && ok "skills: THIRD-PARTY.md names scenario-labs/skills, vuthelong/unity-csharp-skills and LucaBiada/vfxagent with MIT" || no "skills: THIRD-PARTY.md lacks a source or MIT"
+grep -q 'critique.md' "$VG/SKILL.md" && grep -qi 'reference frame' "$VG/SKILL.md" && grep -q 'PASS, WARN or FAIL' "$VG/SKILL.md" && grep -q 'never a pass' "$VG/SKILL.md" \
+  && ok "skills: vfx-graph SKILL.md idiom 7 requires the graded critique against reference frames" || no "skills: vfx-graph SKILL.md lacks the graded critique requirement"
+grep -q 'critique.md' "$PL" && grep -qi 'reference frame' "$PL" && grep -q 'never a' "$PL" && grep -q 'FAIL, ungraded' "$PL" \
+  && grep -q 'critique.md' "$VS/SKILL.md" && grep -q 'techniques.md' "$VS/SKILL.md" \
+  && ok "skills: vfx production-loop.md and SKILL.md require the graded critique against reference frames before the owner review" || no "skills: vfx loop lacks the graded critique requirement"
+
 # -- nothing was written: fixtures, scripts and the state dir are byte for byte as before
 snapshot > "$TMP/after.txt"
 if cmp -s "$TMP/before.txt" "$TMP/after.txt"; then ok "no script wrote a file: fixtures, scripts and state dir unchanged ($(wc -l < "$TMP/after.txt") entries)"
