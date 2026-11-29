@@ -31,7 +31,10 @@ recipes, textures in the package and captures stay in paths owned by Engineering
    `factory-context.sh --domain vfx` (or `--kind vfx-spec`) routes and lists inputs, gates and tools. A NEEDS_CONTEXT
    plan: ask for exactly the missing items. Use `/rpg-factory:workflow` when coordinating dependencies.
 2. **Direction (`vfx-direction`):** cite design/art references by artifact ID and revision; set visual language,
-   palette, and constraints. Keep unapproved values labelled proposals or explicitly unresolved.
+   palette, and constraints. Keep unapproved values labelled proposals or explicitly unresolved. For each effect name
+   its layers, output types and timing beats per phase from [references/techniques.md](references/techniques.md), and
+   at least one reference frame per phase (artifact ID or path plus what to match). A direction with no reference
+   frame is NEEDS_CONTEXT: the engine leg has nothing to grade against.
 3. **Specification (`vfx-spec`):** identify every gameplay event by the ID of a real design artifact present in the
    authoring repo (or a registered engineering event ID); put that ID in `spec.triggers` and record its current blob
    revision in `upstream` or `sources` using `git hash-object <path>`. An unresolved placeholder in `triggers` fails
@@ -51,11 +54,15 @@ recipes, textures in the package and captures stay in paths owned by Engineering
       (handoff `assetgen-to-vfx`). Invoke `rpg-factory:comfyui` to inspect a run's template, params and returned size.
    3. **Engine handoff.** Hand the approved spec, profile and gen-run IDs (output paths and SHA-256) through
       `vfx-spec-to-impl` to the `unity-package` leg, which invokes `rpg-factory:vfx-graph` to write and build the
-      recipe, import the textures and capture the effect at the profile's camera, lighting and seed.
+      recipe, import the textures and capture the effect at the profile's camera, lighting and seed. Also hand over
+      the direction's reference frames: before reporting, the leg compares its capture with them, grades itself with
+      the `vfx-graph` skill's `critique.md` and reports the grades.
    4. **Evidence, lint, human review.** Consume the leg's capture evidence (`stats.json`, `contact-sheet.png`, the
-      inspect result); run the lint (`/rpg-factory:vfx-lint`, or `vfx_style.py lint` with the same arguments) and save
-      its JSON as `vfx-lint.json` next to `stats.json`. A FAIL row goes back to step 3. **Stop at gate
-      `vfx-visual-review`:** a person judges the effect in Play mode.
+      inspect result) and its graded critique (`critique.md` next to `stats.json`); run the lint
+      (`/rpg-factory:vfx-lint`, or `vfx_style.py lint` with the same arguments) and save its JSON as `vfx-lint.json`
+      next to `stats.json`. A FAIL row, or any A or B line of the critique that is FAIL, ungraded or graded without
+      the deciding frame, goes back to step 3: do not show the owner. **Stop at gate `vfx-visual-review`:** a person
+      judges the effect in Play mode, only after the critique has no such line. "Reads" alone is never a pass.
    5. **Record.** Write the `vfx-asset` from `templates/vfx/vfx-asset.md` with its `capture`, `style`, `textures` and
       `lint` evidence, the source spec ID and revision; the engine, project-relative asset path, content hash,
       per-platform measured or declared stats and the checks performed.
@@ -112,6 +119,7 @@ resubmission.
 - [ ] Timing, normalized curves, emitter limits, materials, and platform constraints match the gameplay purpose.
 - [ ] Every texture cites an approved gen-run; its transform and game texture hash are recorded.
 - [ ] Capture evidence, the lint result (no FAIL) and the profile revision agree with each other and with the record.
+- [ ] The leg's graded critique covers every line, each grade cites its deciding frame or number, no A or B line is FAIL, and the direction's reference frames were compared.
 - [ ] UI/audio sync IDs are valid or explicitly unresolved; effect reads clearly at target scale.
 - [ ] Asset path/hash and measured stats are recorded and within every declared budget.
 - [ ] Both human gates and the Engineering handoff are recorded.
@@ -120,7 +128,7 @@ resubmission.
 
 Report artifact IDs/revisions, the style profile ID and blob revision, upstream IDs, gen-run IDs and approval states,
 the plan's step states, effect duration and platform budgets, capture stats hash and seed, lint status with FAIL/WARN
-rows, validation states, adapter availability, human gates, and Engineering handoff destinations.
+rows, the critique grades (A, B, D) with their deciding frames, validation states, adapter availability, human gates, and Engineering handoff destinations.
 
 ## Tools
 

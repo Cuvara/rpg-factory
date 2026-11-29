@@ -34,24 +34,36 @@ is not DONE; never skip a NEEDS_APPROVAL step.
 
 - Handoff: `vfx-spec-to-impl` to the `unity-package` lead, which invokes `rpg-factory:vfx-graph`. Hand over the
   approved spec ID and revision, the profile ID, and per texture the gen-run ID, output path, output SHA-256 and the
-  transform wanted (for example `luminance_to_alpha`).
+  transform wanted (for example `luminance_to_alpha`). Also hand over the direction's reference frames (at least one
+  per phase) and its layers, output types and timing beats from [techniques.md](techniques.md). A direction with no
+  reference frame is NEEDS_CONTEXT: do not hand off.
 - The leg writes `<Name>.vfxrecipe.json` (`cuvara.vfx-recipe/1`, `id` = the effect id, `meta.tags` with element and
   tier), builds `<Name>.vfx` next to it, imports the textures and runs `inspect`.
+- Before reporting, the leg compares its capture frames with the reference frames, grades every line of the
+  `vfx-graph` skill's `critique.md` PASS, WARN or FAIL with the frame or number that decided it, and reports the
+  grades table. It saves the table as `critique.md` in the capture folder, next to `stats.json`.
 - This skill writes none of these files and never launches Unity.
 
 ## 4. Capture and lint (`capture`, then gate `vfx-visual-review`)
 
 - Input from the leg: the capture folder with `stats.json` (`cuvara.vfx-capture/1`, carries `recipe_sha256` and the
-  alive peak), `contact-sheet.png`, the per-sample PNGs, and the `inspect` result (`cuvara.vfx-inspect/1`). The
-  capture must use the profile's camera, lighting and seed.
+  alive peak), `contact-sheet.png`, the per-sample PNGs, the `inspect` result (`cuvara.vfx-inspect/1`) and the
+  graded critique `critique.md` (next to `stats.json`). The capture must use the profile's camera, lighting and seed.
+- Graded critique: read the grades before the lint. Every line of the `vfx-graph` skill's `critique.md` needs a grade
+  and the frame or number that decided it. Any A (gameplay read) or B (craft) line that is FAIL, ungraded or graded
+  without the deciding frame sends the effect back to step 3 with those lines, and the owner is not shown it. The
+  critique is the leg's own grade, not a gate: it never replaces `vfx-visual-review`, and "reads" alone is never a
+  pass.
 - Lint: `/rpg-factory:vfx-lint --style <profile> --recipe <recipe> --inspect <inspect> --stats <stats.json> --spec
   <spec>` for a summary, or `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_style.py lint` with the same arguments
   for the `rpg-factory.vfx-lint/1` JSON. Save that JSON as `vfx-lint.json` in the capture folder, next to
   `stats.json`; the quality check finds the pair there. Exit 1 is a FAIL row; exit 3 is a missing input.
 - A FAIL row sends the effect back to step 3 with the row ids and evidence. A lint of another recipe (its
   `inputs.recipe.sha256` differs from the capture's `recipe_sha256`) is STALE: capture and lint again.
-- Gate `vfx-visual-review`: a person opens the effect in Play mode and judges look, readability, overdraw and frame
-  time. Show them the contact sheet, the lint rows and the spec's budgets. The agent never records this result.
+- Gate `vfx-visual-review`: only after the critique has no A or B line that is FAIL, ungraded or graded without the
+  deciding frame, a person opens the effect in Play mode and judges look, readability, overdraw and frame time. Show
+  them the contact sheet, the critique grades, the lint rows and the spec's budgets. The agent never records this
+  result.
 
 ## 5. Record (`record`, lead `vfx`)
 

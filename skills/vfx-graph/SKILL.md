@@ -1,6 +1,6 @@
 ---
 name: vfx-graph
-description: How a VFX Graph effect is authored with com.cuvara.vfx in UnityVFX - the recipe (cuvara.vfx-recipe/1) and its ops, catalog before writing, describe to learn from existing graphs, build and apply, import-texture for generated textures, inspect, the agent-owned Sandbox opened with Tools~/setup-sandbox.py and driven through Tools~/vfxcli.py and unity-mcp-cli, deterministic capture and how to read its contact sheet and stats.json, and a review checklist for a VFX Graph effect. Use when you write, build, debug, capture or review an effect, a recipe, a .vfx graph, an imported effect texture, a Sandbox~ capture or the Samples~/Showcase scene, or record the capture evidence of a vfx-asset. Not for deciding scope, rules, checks or gates (unity-package, vfx own those), not for the vfx-style profile, specs or the delivery record's lifecycle (vfx), not for generating the texture itself (asset-gen), and not for the client's runtime use of an effect (client-integration).
+description: How a VFX Graph effect is authored with com.cuvara.vfx in UnityVFX - the recipe (cuvara.vfx-recipe/1) and its ops, catalog before writing, describe to learn from existing graphs, build and apply, import-texture for generated textures, inspect, the agent-owned Sandbox opened with Tools~/setup-sandbox.py and driven through Tools~/vfxcli.py and unity-mcp-cli, deterministic capture and how to read its contact sheet and stats.json, and a graded critique (PASS, WARN or FAIL against reference frames) of a VFX Graph effect. Use when you write, build, debug, capture or review an effect, a recipe, a .vfx graph, an imported effect texture, a Sandbox~ capture or the Samples~/Showcase scene, or record the capture evidence of a vfx-asset. Not for deciding scope, rules, checks or gates (unity-package, vfx own those), not for the vfx-style profile, specs or the delivery record's lifecycle (vfx), not for generating the texture itself (asset-gen), and not for the client's runtime use of an effect (client-integration).
 argument-hint: "[task]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/factory-context.sh:*)
 ---
@@ -62,7 +62,7 @@ Repos `unityvfx`, `authoring`. Owns no module, contract or check. Read-only on t
 ## Idioms
 
 The order of work (`Documentation~/AUTHORING.md`, introduction). Details: `references/recipe-format.md`,
-`references/capture.md`, `references/vfxgraph-review.md`.
+`references/capture.md`, `references/critique.md` (the graded rubric).
 
 1. **Open the Sandbox** from the UnityVFX root: `python Tools~/setup-sandbox.py`, then
    `OPEN="$(python Tools~/setup-sandbox.py --print-open-path)"` and `python Tools~/setup-sandbox.py --open` (guarded
@@ -78,14 +78,20 @@ The order of work (`Documentation~/AUTHORING.md`, introduction). Details: `refer
    Unity's VFX Graph samples only from a gitignored scratch copy (Unity Companion License: never copy them in).
 4. **Write the recipe, then `build`** (`vfxcli.py build --json '{"recipe": "Effects/<Name>/<Name>.vfxrecipe.json"}'`)
    or `apply` ops to an existing graph by describe ids. The first failing op stops the build with `op_error` and the
-   valid names, nearest first: fix the name from the list, do not guess.
+   valid names, nearest first: fix the name from the list, do not guess. Take the family's layers, output types and
+   timing from the `vfx` skill's `techniques.md`; a single-layer recipe is a placeholder, never the effect.
 5. **Textures:** `vfxcli.py import-texture --args <file>.json` with `source` (the approved generated PNG), `target`
    `Effects/<Name>/<Name>_<Purpose>.png` and ordered `transform` steps; keep `source_sha256` and `output_sha256`
    for the delivery record.
 6. **`inspect`** the `.vfx` or prefab for the static facts a lint judges (systems, capacities, outputs, blend,
    shader, textures and bytes, exposed properties, HDR colours) and keep it with `--out` for `vfx-lint --inspect`.
 7. **`capture`** with a fixed seed (`vfxcli.py capture --json '{"effect": "...", "seed": 1234}'`), then **look at
-   the contact sheet yourself** before reporting, and read `stats.json` (`references/capture.md`).
+   the contact sheet yourself** and read `stats.json` (`references/capture.md`). **Before reporting, grade the effect
+   against its references:** compare the capture frames with the reference frames named in the effect's
+   `vfx-direction`; grade every line of `references/critique.md` PASS, WARN or FAIL with the frame or number that
+   decided it; write the grades table to `critique.md` in the capture folder, next to `stats.json`, and report it.
+   Any FAIL in A (gameplay read) or B (craft) is "back to the recipe", never done. "Reads" alone is never a pass. A
+   direction with no reference frame is NEEDS_CONTEXT: stop and ask the `vfx` lead for one.
 8. **Close** with `python Tools~/setup-sandbox.py --close`; never `unity-mcp-cli close` or `EditorApplication.Exit`.
 
 - Paths: through `vfxcli.py` a path relative to the shell's directory works (rewritten to
