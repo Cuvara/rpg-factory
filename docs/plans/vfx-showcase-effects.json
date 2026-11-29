@@ -206,7 +206,8 @@
         "Samples~/Showcase/",
         "Tools~/",
         "Documentation~/",
-        "CHANGELOG.md"
+        "CHANGELOG.md",
+        "Schemas~/"
       ],
       "exclusions": [
         "Effects/"
@@ -294,7 +295,8 @@
         "Runtime/",
         "Editor/",
         "Tests/",
-        "Library/"
+        "Library/",
+        "Schemas~/"
       ],
       "exclusions": [],
       "deps": [
@@ -332,7 +334,8 @@
         "Runtime/",
         "Editor/",
         "Tests/",
-        "Library/"
+        "Library/",
+        "Schemas~/"
       ],
       "exclusions": [],
       "deps": [
