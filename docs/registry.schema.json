@@ -356,11 +356,14 @@
         },
         "models": {
           "type": "object",
-          "description": "Model policy (scripts/lib/model_policy.py; policy: skills/delivery/references/delivery.md section 10 'Model choice'). scope = what may run at all; profiles = the model and effort of each role and grade, every one inside scope (scripts/check-registry.sh enforces it). A personal override file may narrow scope and replace profiles.",
+          "description": "Model policy (scripts/lib/model_policy.py; policy: skills/delivery/references/delivery.md section 10 'Model choice'). scope = what may run at all; routes = per step a chain of {agent, model, effort} entries, the first the default and the rest fallbacks, every entry inside scope and every agent in pipeline.agents (scripts/check-registry.sh enforces it); lead.handoff_at = the context size in tokens at which a lead hands off; prices = USD per million tokens per model; token_weights = weights for a model without a price. A personal override file or routing file may narrow scope and replace routes, lead and prices.",
           "required": [
             "scope",
             "agent_tool_alias",
-            "profiles",
+            "routes",
+            "lead",
+            "prices",
+            "token_weights",
             "default_grade",
             "rubric"
           ],
@@ -397,65 +400,138 @@
                 ]
               }
             },
-            "profiles": {
+            "routes": {
               "type": "object",
-              "description": "agent -> role or grade -> model and effort; every agent in scope has all of planner, lead, review, qa, light, standard, heavy; model and effort are limited per agent to the values of its scope entry (scripts/check-registry.sh checks the exact model/effort pairs)",
-              "minProperties": 1,
+              "description": "step -> route: what the step is for (use) and its chain of {agent, model, effort}, the first entry the default and the rest fallbacks; every step is required (scripts/check-registry.sh checks each entry against scope and pipeline.agents)",
+              "required": [
+                "lead",
+                "planner",
+                "explore",
+                "mechanical",
+                "impl",
+                "impl-risk",
+                "ui-draft",
+                "qa",
+                "qa-risk",
+                "fix-1",
+                "fix-1-risk",
+                "fix-2",
+                "fix-2-risk",
+                "review",
+                "ui-review"
+              ],
               "properties": {
-                "claude": {
-                  "allOf": [
-                    {
-                      "$ref": "#/$defs/agent_profiles"
-                    },
-                    {
-                      "additionalProperties": {
-                        "properties": {
-                          "model": {
-                            "enum": [
-                              "claude-opus-5-5",
-                              "claude-sonnet-5-5"
-                            ]
-                          },
-                          "effort": {
-                            "enum": [
-                              "medium",
-                              "high"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ]
+                "lead": {
+                  "$ref": "#/$defs/model_route"
                 },
-                "codex": {
-                  "allOf": [
-                    {
-                      "$ref": "#/$defs/agent_profiles"
-                    },
-                    {
-                      "additionalProperties": {
-                        "properties": {
-                          "model": {
-                            "enum": [
-                              "gpt-6.1-sol",
-                              "gpt-6.1-terra"
-                            ]
-                          },
-                          "effort": {
-                            "enum": [
-                              "medium",
-                              "high"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ]
+                "planner": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "explore": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "mechanical": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "impl": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "impl-risk": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "ui-draft": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "qa": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "qa-risk": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "fix-1": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "fix-1-risk": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "fix-2": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "fix-2-risk": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "review": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "ui-review": {
+                  "$ref": "#/$defs/model_route"
+                }
+              },
+              "additionalProperties": false
+            },
+            "lead": {
+              "type": "object",
+              "required": [
+                "handoff_at"
+              ],
+              "properties": {
+                "handoff_at": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "context size in tokens at which a lead hands off to a fresh session at the next boundary"
+                }
+              },
+              "additionalProperties": false
+            },
+            "prices": {
+              "type": "object",
+              "description": "model id -> USD per million tokens, plus as_of (the date the prices were read); empty in the registry: prices are point-in-time values the owner fills in a personal file",
+              "properties": {
+                "as_of": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": {
-                "$ref": "#/$defs/agent_profiles"
+                "$ref": "#/$defs/model_price"
               }
+            },
+            "token_weights": {
+              "type": "object",
+              "description": "relative weight per token kind, used for a model without a price",
+              "required": [
+                "in",
+                "cached",
+                "write",
+                "out"
+              ],
+              "properties": {
+                "in": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "cached": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "write": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "out": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "runner": {
+              "type": "string",
+              "description": "optional session runner default, set only by a personal routing file's backend (orca -> orca, cli -> agent)",
+              "enum": [
+                "orca",
+                "agent"
+              ]
             },
             "default_grade": {
               "type": "string",
@@ -887,35 +963,74 @@
       },
       "additionalProperties": false
     },
-    "agent_profiles": {
+    "model_route": {
       "type": "object",
       "required": [
-        "planner",
-        "lead",
-        "review",
-        "qa",
-        "light",
-        "standard",
-        "heavy"
+        "use",
+        "chain"
       ],
-      "additionalProperties": {
-        "type": "object",
-        "required": [
-          "model",
-          "effort"
-        ],
-        "properties": {
-          "model": {
-            "type": "string",
-            "minLength": 1
-          },
-          "effort": {
-            "type": "string",
-            "minLength": 1
-          }
+      "properties": {
+        "use": {
+          "type": "string",
+          "minLength": 1
         },
-        "additionalProperties": false
-      }
+        "chain": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "agent",
+              "model",
+              "effort"
+            ],
+            "properties": {
+              "agent": {
+                "type": "string",
+                "minLength": 1
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1
+              },
+              "effort": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "model_price": {
+      "type": "object",
+      "description": "USD per million tokens; write (a cache write) is optional",
+      "required": [
+        "in",
+        "cached",
+        "out"
+      ],
+      "properties": {
+        "in": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cached": {
+          "type": "number",
+          "minimum": 0
+        },
+        "write": {
+          "type": "number",
+          "minimum": 0
+        },
+        "out": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "check": {
       "type": "object",
