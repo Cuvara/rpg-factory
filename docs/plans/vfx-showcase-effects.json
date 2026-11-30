@@ -63,7 +63,8 @@
       "objective": "Follow rpg-factory:asset-gen and rpg-factory:comfyui. For every texture the two vfx-specs of task style-foundation list, run one asset-gen gen-run with its vfx purpose and the profile's assetgen_style: resolve, prompt, prompt review, render, generate through comfy-mcp against ComfyUI Desktop at 127.0.0.1:8189 (server_info first; the 9router image node; never install, update or launch anything), fetch, the QA of the purpose (flipbook grid, black background, tiling), image review, at most two regenerations, then the manifest so each run ends as a proposed gen-run with its output paths and SHA-256. Stop there: the owner approves each run; never write an approval. If ComfyUI is unreachable or the image node fails, report the exact error and the runs left, do not substitute images. In the report list every run id with its purpose, the image path, the QA result and the reviewer verdict, ready for the owner to look at. Scope added by the run lead on 2026-11-28: the core vfx purposes default to the legacy image-generate template, whose rendered run fails graph-lint (no ui layout block, SaveImage prefix); add a game-layer template assetgen/templates/vfx-generate.json that extends image-generate with the missing layout and run every texture with --template vfx-generate; never run a graph that fails graph-lint.",
       "paths": [
         "assetgen/runs/",
-        "assetgen/templates/"
+        "assetgen/templates/",
+        "approvals/"
       ],
       "exclusions": [],
       "deps": [
@@ -261,7 +262,8 @@
       "objective": "Follow rpg-factory:asset-gen and rpg-factory:comfyui (ComfyUI at 127.0.0.1:8189). Run one gen-run per texture that specs-v2 lists as an AI texture (not the procedural ones), with new run ids (never edit an approved run). Learn from the rejected set: no glowing-line crack, no soft blob ring. QA every image, look at each yourself and build one contact sheet. Human stop: the owner approves the revised profile, directions, specs and the new runs together; agents never approve. After the owner's yes, the run lead (not the owner) runs approve-record and makes the signed commit.",
       "paths": [
         "assetgen/runs/",
-        "assetgen/templates/"
+        "assetgen/templates/",
+        "approvals/"
       ],
       "exclusions": [],
       "deps": [
