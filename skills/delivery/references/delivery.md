@@ -231,9 +231,8 @@ A task is done when integrated with its review and QA recorded; the run, when th
 - **Run report.** At integration the run lead commits `docs/plans/<plan>/report.md`: sessions per task
   (role, model, Orca Run), verdicts (phase, SHA, model, result), checks with exact counts, limitations. Verdicts and
   specs stay per machine.
-- **Cost ledger.** The run report's "Cost" table has one row per session (task, role, model, effort, tokens or cost)
-  as the runtime shows it (`/cost`, session footer, Codex usage line, Orca), else `NOT_AVAILABLE`; plus the run
-  lead's own total. Never an estimate.
+- **Cost ledger.** The run report's "Cost" table holds the `cost <plan>` rows (section 10 "Model choice"), else the
+  runtime's figures (`/cost`, Codex usage line, Orca), else `NOT_AVAILABLE`. Never an estimate.
 - **Learning loop.** In the integration commit, the report's limitations and follow-ups go to the project's backlog
   (one topic each) and every new operating lesson to the file its learning-loop rule names (for example
   `docs/plans/backlog.md`, `CLAUDE.md` Operating lessons).
@@ -256,8 +255,8 @@ A task is done when integrated with its review and QA recorded; the run, when th
 - **The run lead polls, never trusts messages alone:** on each wake and timer it reads `factory-pipeline.py status <plan>`
   (per task: last lead report, READY_FOR_PR); a stalled new session gets `nudge` (section 5). Extra notes for a
   session go through `dispatch --note` or `--note-file`, never appended to `--prompt`.
-- **Handoff.** After a wave, or when its context grows long, the run lead ends its session with the wave settled; the
-  next resumes from `factory-pipeline.py status plan.json`.
+- **Handoff.** After a wave, or when its `Context:` line shows HANDOFF, the run lead ends its session with the wave
+  settled; the next resumes from `status plan.json`. Task leads: section 10.
 
 ### In-session subagents
 
@@ -299,27 +298,28 @@ grades state. Plan format: `docs/schemas/pipeline-plan.schema.json`; command for
 <!-- policy:no-worktree-repo -->
 A no-worktree repo (registry `worktrees: false` or a configured no-worktree marker, for example a Unity project) never gets a worktree; its task lead and all its sessions run in its main checkout.
 
-**Which model.** Implementer (a plan task carries a `kind`; a subtask an `implementer` or a `kind`): the explicit
-`implementer`, else `agent_routing[kind]`, else `agent_routing.default`, else `default_implementer`, then availability:
+**Which model.** A session runs one step of settings `models.routes` on the first chain entry whose agent is
+available and in scope. Its role picks the step; "Prefers" only moves an agent first (a plan task carries a
+`kind`, a subtask an `implementer` or a `kind`). Per phase: `docs/pipeline-cli.md` "Model routing".
 
 <!-- policy:which-model -->
-| Role or kind | Model | Registry |
+| Role or kind | Step | Prefers |
 |---|---|---|
-| lead, plan, orchestration | claude | `lead_agent`, `agent_routing` |
-| docs, policy (skill and reference prose) | claude | `agent_routing` |
-| design (cross-file design, domain content) | claude | `agent_routing` |
-| code, test, fix, refactor, generated | codex | `agent_routing` |
-| review | the other model | `review_pairing` |
-| QA | the model that did not implement (`qa_prefer` codex when codex did not implement) | `qa_prefer` |
+| lead, plan | `lead`, `planner` | `lead_agent`, `agent_routing.plan` |
+| implement, by grade | `mechanical`, `impl`, `impl-risk`; `ui-draft` | explicit `implementer`, else `agent_routing[kind]` |
+| fix rounds | `fix-1`, `fix-2` (heavy: `-risk`) | as implement |
+| review | `review`, `ui-review` | explicit `reviewer`; avoids the implementer's family |
+| QA | `qa`, `qa-risk` (heavy) | avoids the implementer's family |
+| explore | `explore` | - |
 
-- **Token rule.** The Claude task lead plans and delegates code to Codex and does not implement; QA runs go
-  to Codex when Claude implemented, and on the implementer's model only as the one-model fallback, in a fresh QA
-  session. An explicit `implementer` against the table needs a `reason` (`validate` warns).
+- **Token rule.** The task lead plans, dispatches and records and does not implement. An explicit `implementer`
+  against `agent_routing` needs a `reason` (`validate` warns).
 - **Availability never stops a task.** An agent needs its bin on PATH, Codex also one auth source (pipeline-cli.md
   "agents"; `RPG_FACTORY_AGENTS` overrides); a runtime MODEL_UNAVAILABLE holds for the run (`agents --down <agent>`).
-  Every role falls back to the available model, which then implements, reviews, runs QA and, for Codex, leads;
-  no command fails because a model is missing (step 4).
-- **Recorded implementer.** Review, QA and the gate pair against the model `dispatch --phase implement` recorded,
+  A step falls to its chain's next entry; review and QA avoid the implementer's family and run on it, as
+  `SAME_MODEL (fallback: <model> unavailable)`, only when it alone is up; no command fails because a model is
+  missing (step 4).
+- **Recorded implementer.** Review, QA and the gate pair against the family `dispatch --phase implement` recorded,
   never current availability.
 
 <!-- policy:single-verify -->
@@ -341,9 +341,9 @@ One verify session reviews the whole task diff: a prose subtask written by the v
    `dispatch ... --phase verify --sha <sha>` once (section 6) and records `verdict --phase verify`; a FAIL gets a scoped fix in a fresh session and one fresh
    `--phase verify`. `--phase review` or `--phase qa` alone: integration QA (step 6), tier XS.
    `--phase implement` in the shared placement starts a sub-session that does not commit; with
-   `--placement child` (or a `child` subtask) the session commits on its own child branch only. Without the paired model a fresh same-model session
-   verifies, carrying `SAME_MODEL (fallback: <model> unavailable)`, recorded for the SHA and accepted by the gate (other
-   forms: `docs/pipeline-cli.md`, "Fallback reviews"). Then the report (section 3).
+   `--placement child` (or a `child` subtask) the session commits on its own child branch only. A fallback verify's
+   `SAME_MODEL` line ("Which model") is recorded for the SHA and accepted by the gate (`docs/pipeline-cli.md`,
+   "Fallback reviews"). Then the report (section 3).
 5. **Integrate** (section 7) in wave order into the `topic` branch with `git merge --no-ff <task branch>`; a
    fast-forward or squash leaves earlier reviews STALE (`docs/pipeline-cli.md`, "gate").
 6. **QA.** Once per repo on the integration HEAD
@@ -377,26 +377,33 @@ run-checks fast tier). Re-verify flags: `docs/pipeline-cli.md`, "verdict".
 - **Pre-flight and cases.** Read the suite count and case list `dispatch` prints. Frozen suite
   copies go under a temp dir, never into its folder.
 - **CI is the merge gate and the breadth gate.** CI runs every affected suite on Linux and Windows per PR
-  (`scripts/ci-plan.py`, one matrix job per suite, `--no-workspace --no-claude`) and every suite through
+  (`scripts/ci-plan.py`, `--no-workspace`) and every suite through
   `workflow_dispatch` with `full=true`; `ci-ok`, the single required check, must be green before merging. The
   suites outside a task's checks are left to it. No full local run before a PR.
 - **Tier S.** `dispatch` marks a task tier S when the plan or task says so or every owned path is prose
   (`docs/pipeline-cli.md`, "dispatch"). The gate accepts a lead's own QA verdict only for the tier its note starts
-  with (`tier S`, `tier XS`), a fresh QA session's PASS for every tier ("Token rule").
-- **Plans.** A task's `checks` name the suites that test the changed behaviour (the plan author picks them) and run
+  with (`tier S`, `tier XS`), a fresh QA session's PASS for every tier.
+- **Plans.** A task's `checks` name the suites that test the changed behaviour and run
   in the verify session, which may add a missing suite and reports it; no check or acceptance criterion requires a full run. `validate` warns on a full run or a check that makes an
   implementer run a suite (`docs/pipeline-cli.md`, "validate").
 - This plugin repo's run-all lock, suite reuse and selection rules: `tests/README.md`.
 
 ### Model choice
 
-Every session starts with an explicit model and effort, never the CLI default. Data: settings
-`models`; code: `scripts/lib/model_policy.py`; flags: `docs/pipeline-cli.md`.
+Every session starts with an explicit model and effort, never the CLI default. Data: settings `models` (`routing
+show` resolves each step); code: `scripts/lib/model_policy.py`; forms: `docs/pipeline-cli.md` "Model flags and
+runners", "Fix rounds", "routing", "context and cost".
 
 - **Scope.** `models.scope` lists per agent the models and efforts that may run; nothing outside it is dispatched.
   A plan may widen it for itself only with `model_scope_widen`: basis `owner-approved` (the owner's word recorded)
-  or `necessary` (the reason recorded).
-- **Profiles.** Resolve the agent by "Which model" (fallbacks included), then its `models.profiles.<agent>`: it maps `planner`, `lead`,
-  `implement` (by grade), `review` and `qa` to a model and effort; a `heavy` task's review uses the `heavy` profile.
+  or `necessary` (the reason recorded). Personal files (an override, a dev-flow routing file) may only narrow it
+  and replace routes; never committed.
 - **Grades.** `light`, `standard` or `heavy` per task or subtask, else the tier's; the lead grades subtasks by
   `models.rubric`, with the reason.
+- **Fix rounds.** Implement runs `fix-1` after a task's first FAIL, `fix-2` after the second; a third FAIL is BLOCKED
+  and goes to the run lead, who may continue with `--fix-round`.
+- **Lead handoff.** A task lead runs `factory-pipeline.py context` after each subtask commit and verdict; at HANDOFF
+  (`models.lead.handoff_at`) it writes its handoff state, records it with `report` and asks the run lead for a fresh
+  lead.
+- **Cost.** `cost <plan>` sums the plan's tokens per task and model, priced by `prices`, else weighted by
+  `token_weights`, for the section 8 Cost ledger.
