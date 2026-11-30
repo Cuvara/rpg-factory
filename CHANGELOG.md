@@ -462,6 +462,11 @@ VFX Graph production for the UnityVFX package (vfx-graph skill, recipes, capture
 - **Backlog.** `docs/plans/backlog.md` topic `vfx-graph-production-followups` lists ten follow-ups from the
   vfx-graph-production plan.
 - **Pipeline gate.** `factory-pipeline.py gate` now also checks each run lead file (plan, report, backlog) on the integration HEAD with the English-only rule of `scripts/lib/english.py`, honouring `tests/fixtures/english-allow.txt` from the same HEAD, and blocks with the file, the first offending line number and the rule, so a non-English line is caught before the PR and not only by CI. `status` shows the same blockers as `gate blocker:` notes.
+- **VFX craft knowledge.** `vfx-graph` gains `references/critique.md`, a graded PASS/WARN/FAIL rubric (A gameplay read,
+  B craft, D VFX Graph) adapted from scenario-labs/skills with a VFX Graph 17.3 to 17.6 version note; `vfx` gains
+  `references/techniques.md`, layered technique recipes per effect family and timing, each line citing its source;
+  `recipe-format.md` lists recipe pitfalls from vfxagent and akiojin. `THIRD-PARTY.md` records the sources and their MIT
+  licence. `tests/vfx-production.test.sh` checks the new files, their sources and the loop requirement.
 
 ### Changed
 
@@ -782,6 +787,12 @@ VFX Graph production for the UnityVFX package (vfx-graph skill, recipes, capture
   through `factory-cmd.py`). Only selection is narrowed (`CALLER_SUITES` in `tests/affected.py`); suite reuse hashes
   keep the conservative closure.
 - **Pin checks.** `pin-plan.py` and `pin-status.py` load `registry.json` through the shared `scripts/lib/plugin_registry.py` helper; behaviour is unchanged.
+- **vfx and vfx-graph loop.** The engine leg must compare its capture with the reference frames named in the effect's
+  `vfx-direction`, grade every `critique.md` line with the deciding frame or number and report the grades before the
+  owner review; a FAIL in A or B goes back to the recipe, and "reads" alone is never a pass. The vfx lead hands over the
+  reference frames, names layers, output types and timing beats in the direction, and shows the owner an effect only
+  when no A or B line is FAIL or ungraded. A direction with no reference frame is NEEDS_CONTEXT.
+- **vfxgraph-review.md.** Folded into `critique.md`, because a skill keeps at most 3 reference files.
 
 ### Fixed
 
