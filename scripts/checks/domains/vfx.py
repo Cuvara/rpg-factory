@@ -29,7 +29,7 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        builder, every A and B row graded with evidence and no row FAIL; no spec.critique is a WARN
                        at draft and a FAIL past draft, a critique not found is NOT_AVAILABLE); the look, readability,
                        overdraw and frame time are always HUMAN_REQUIRED (gate vfx-visual-review: a person judges them
-                       in Play mode, agents never record it)
+                       in Play mode; the record is written only after that person's explicit yes)
 """
 import hashlib
 import importlib.util
@@ -46,7 +46,8 @@ ROOT = Path(__file__).resolve().parents[3]
 LENIENT = {"draft", "rejected", "blocked", "superseded", "deprecated"}
 CLOSED = {"rejected", "superseded", "deprecated"}
 VISUAL_REVIEW = ("look, readability, overdraw and frame time are judged by a person in Play mode "
-                 "(gate vfx-visual-review); agents never record this review")
+                 "(gate vfx-visual-review); the record is written only after that person's explicit yes "
+                 "(approve-record --artifact)")
 _cache = {}
 
 
