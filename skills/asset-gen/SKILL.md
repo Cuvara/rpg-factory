@@ -21,7 +21,8 @@ verb, the data layers and the run directory). `<A>` is the authoring repo root f
 
 ## Scope
 
-Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purposes,styles,templates}/`, run directories `runs/<run-id>/`, style lock (`project.json`, `styles/<style-id>/` anchors and rejections). Core data (`templates/assetgen/`) changes only through a plugin task. Drives the handoffs `assetgen-to-art2d`, `-art3d`, `-ui` and `-vfx`. Effect textures use the vfx purposes `vfx-flipbook`, `vfx-noise-tileable`, `vfx-trail` and `vfx-sprite` (the vfx-style profile's `assetgen_style`), handed after approval to `rpg-factory:vfx` through `assetgen-to-vfx`.
+Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purposes,styles,templates}/`, run directories `runs/<run-id>/`, style lock (`project.json`, `styles/<style-id>/` anchors and rejections). Core data (`templates/assetgen/`) changes only through a plugin task. Drives the handoffs `assetgen-to-art2d`, `-art3d`, `-ui` and `-vfx`. Effect textures use the vfx purposes `vfx-flipbook`, `vfx-trail`, `vfx-sprite` and `vfx-albedo-variation` (the vfx-style profile's `assetgen_style`), handed after approval to `rpg-factory:vfx` through `assetgen-to-vfx`.
+**VFX art only:** the vfx purposes make art: shapes, flipbooks and albedo variation (`vfx-albedo-variation`). Data maps (noise, erosion, height, normal, flow) never go through AI: they come from the UnityVFX procedural generators with a provenance file (`rpg-factory:vfx-graph`). `vfx-noise-tileable` is a legacy purpose kept only so existing runs still resolve (its description says so: "Do not use for new runs"); never start a new run with it.
 
 ## Workflow delta
 
@@ -90,9 +91,11 @@ Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purpos
    **Sheet:** `finalize --rows R --cols C` (or `slice --run <run> --rows R --cols C`) slices every output as one sheet at content gutters into `outputs/<stem>-r<R>c<C>.png`; the sheet moves to `sheets/`, `sheet.json` records hashes and boxes. All-or-nothing (a wrong cell count is a FAIL row and writes nothing); a sliced sheet counts as one generation for `budget`; `manifest` adds a `- Sheet:` body line.
 8. **Record.** `assetgen.py manifest --run <run> [--title T]` writes `run.md` (`gen-run`, status `proposed`); never
    hand-edit it: fix the run, rerun `manifest`. Run the fast checks (validation delta). A person approves (gate below):
-   only on their explicit word, quoted in the report, `assetgen.py approve-record --run <run> --by <their name> [--note
-   T]` writes the approval record and status `approved`; the person commits both in one SSH-signed commit as that name
-   (until then `HUMAN_REQUIRED`), and `manifest` keeps `approved` only while `run.md` stays byte-identical. Then hand
+   only on their explicit yes in chat, quoted in the report. After that yes the run lead (never a task session, never
+   without the quote) runs `assetgen.py approve-record --run <run> --by <their name> [--note T]` (writes the approval
+   record and status `approved`) and commits `run.md` and the record in one SSH-signed commit (`git commit -S`) with the
+   person's key, whose signer principal is that name (the registered approver `principal`); until then
+   `HUMAN_REQUIRED`. `manifest` keeps `approved` only while `run.md` stays byte-identical. Then hand
    off to the lead of `spec.handoff_domain` through its contract (art2d, art3d, ui, vfx: `rpg-factory:art-2d`, `art-3d`,
    `ui-ux`, `vfx`) with the gen-run ID, output paths and SHA-256. Before approval the images are concept drafts only.
 9. **Promote** a tuned purpose, style or template into the game layer (`extends` with only the changed fields) only
@@ -115,7 +118,7 @@ Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purpos
 - `<run>/spec.json`, `workflow.json`, `workflow.ui.json`, `references/anchor-*.png`, `outputs-raw/` (`pixelgrid/`), `outputs-rejected/`, `sheets/`, `raw/`, `previews/`, `defringe.json`, `pixelgrid.json`, `sheet.json`, `discards.json`, `finalize.json`, `qa.json`, `review/*.png` (tile and composite previews), `run.md`: `assetgen.py`.
 - `<run>/review-prompt.json`, `review-image.json`: the reviewer's (`-o` of the printed command); `review-image-claude.json`, `fetch.json`: yours.
 - `<run>/outputs/*.png`: comfy-mcp `fetch_outputs`, then only `finalize` or `discard` (filter to `previews/`, slice, fit, defringe, pixel-grid, embed); the SHA-256 after it is the record.
-- `approvals/AGEN-<run_id>/`: `approve-record` on a person's explicit word; the person commits and signs it.
+- `approvals/AGEN-<run_id>/`: `approve-record` after a person's explicit yes in chat (quoted); the run lead then makes the SSH-signed commit with the person's key.
 - `assetgen/styles/<style-id>/anchors/`: `promote-anchor` writes `proposed`; only a person sets `active`,
   `approved_by`, `approved_on`. `rejections/`: `reject`, on a person's word.
 
@@ -130,8 +133,9 @@ Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purpos
 
 ## Human gates
 
-- `assetgen-approval`: a person approves the gen-run; stop at `proposed` and ask. Agents never approve on their own:
-  `approve-record` only on the person's explicit word (quote it), and only the person commits and signs it.
+- `assetgen-approval`: a person approves the gen-run; stop at `proposed` and ask. The decision is the person's and no
+  agent approves on its own: `approve-record` and the SSH-signed commit with the person's key run only after their
+  explicit yes in chat, quoted in the report, and only the run lead runs them; a task session stops at `proposed`.
 - Anchors: a person picks and activates them; `project.json` and a new style version only on the user's request.
 - Generating spends credits on the user's provider; a batch beyond the task's request or over `budget` needs their yes.
 
@@ -151,7 +155,7 @@ Run id and gen-run ID, purpose / style / template with their layer, the prompt, 
 reviewers (SAME_MODEL named), the review tier, tool states (comfy-mcp, codex), outputs (path, size, SHA-256), QA table,
 your visual findings, budget line, regenerations and failed attempt ids, discards (output, reason), finalize (defringe state, pixel-grid state, sheet rows x cols, a FAIL's step), style
 ref, family, override, selected anchors (cross-family named), drift items, publish state, an outdated `comfyui_9router`
-pack, record status, approval (the person's quoted word, committed and signed or not) and handoff target. A local or hybrid run adds the profile (`spec.profile`: id, source), the local models (`spec.generation.local`: checkpoint, LoRAs, hashes or "unverified") and the seed, and states "UNTESTED on RTX 5060" with no VRAM, timing or quality claim until the user confirms.
+pack, record status, approval (the person's quoted yes, committed and signed or not) and handoff target. A local or hybrid run adds the profile (`spec.profile`: id, source), the local models (`spec.generation.local`: checkpoint, LoRAs, hashes or "unverified") and the seed, and states "UNTESTED on RTX 5060" with no VRAM, timing or quality claim until the user confirms.
 
 ## Tools
 

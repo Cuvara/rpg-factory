@@ -9,9 +9,10 @@ approve_record(run_dir, by, note=None, today=None) -> {"run_md", "approval", "re
   blob id of the updated run.md (what `git hash-object` prints for it, line-ending filters applied), in the shape
   scripts/checks/artifact-trace.py approval() reads. A record is immutable: when the record of that rev exists, the
   same record is a no-op and another one (by, date or note) is refused before run.md is touched. Record fields:
-  {artifact, gate, scope, rev, date, by, note}. It never commits and never signs: the record binds only once the
-  person commits run.md and the record in one signed commit (until then the checks say "approval present but not
-  committed/signed"). A run whose status is not proposed, review, reviewed or approved is refused.
+  {artifact, gate, scope, rev, date, by, note}. It never commits and never signs: the record binds only once run.md and
+  the record are committed together in one SSH-signed commit with the person's key (the run lead makes it after the
+  person's explicit yes in chat; until then the checks say "approval present but not committed/signed"). A run
+  whose status is not proposed, review, reviewed or approved is refused.
 keep_status(old_front, new_front) -> the status a re-run manifest writes: approved stays approved while nothing the
   approval binds changed (bound_changes is empty); any other earlier status stays while the outputs are the same;
   else (and without an earlier run.md) proposed.

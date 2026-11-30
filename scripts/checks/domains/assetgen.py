@@ -612,7 +612,8 @@ def pending_approval(authoring, run_id):
 def anchor_problems(rec, stylelock, ctx, authoring):
     """(fails, warns, human) of one anchor record: well formed, a person approved it, image bytes, source gen-run
     approved in the engine view (run.md status) and by its signed approval. A retired anchor only warns. An approval
-    record that is on disk but not committed or not signed is HUMAN_REQUIRED (the person commits and signs it), the
+    record that is on disk but not committed or not signed is HUMAN_REQUIRED (the run lead commits it SSH-signed with
+    the person's key after their explicit yes), the
     grade the trace check gives."""
     data, fails, warns, human = rec["data"], [], [], []
     aid = rec["id"]
@@ -657,7 +658,8 @@ def anchor_problems(rec, stylelock, ctx, authoring):
                 pending = pending_approval(authoring, source)
                 if pending and (not pending[1] or state in ("missing", "untrusted")):
                     human.append("anchor %s: the approval of source gen-run AGEN-%s is present but not committed/signed (%s): "
-                                 "the person commits run.md and the record in one signed commit" % (aid, source, pending[0]))
+                                 "the run lead commits run.md and the record in one SSH-signed commit with the person's key after their "
+                                 "explicit yes in chat" % (aid, source, pending[0]))
                 else:
                     fails.append("anchor %s: the approval of source gen-run AGEN-%s is %s (%s)" % (
                         aid, source, state, "; ".join((verdict or {}).get("reasons") or [] if isinstance(verdict, dict) else [])))

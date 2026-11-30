@@ -2754,8 +2754,8 @@ AG approve-record --run "$ar" --by Dana --note "edges clean on dark and light" >
 rev=$(git -C "$APA" hash-object assetgen/runs/fringe-icon-001/run.md); recf="$APA/approvals/AGEN-fringe-icon-001/assetgen-approval-$rev.json"
 [ $rc -eq 0 ] && [ "$(sed -n '/^---json$/,/^---$/p' "$ar/run.md" | sed '1d;$d' | jq -r .status)" = approved ] && grep -qx -- "- Status: approved (approval is human-only)" "$ar/run.md" \
   && [ "$(jq -r '[.artifact, .gate, .scope, .rev, .by, .note] | join("|")' "$recf")" = "AGEN-fringe-icon-001|assetgen-approval|assetgen|$rev|Dana|edges clean on dark and light" ] \
-  && grep -qF "Dana commits run.md and this record together in one SSH-signed commit (git commit -S) whose signer principal is Dana" "$TMP/o" \
-  && ok "approve-record --by Dana: run.md approved, record {artifact, gate, scope, rev = git blob of run.md, by, note}, says to commit both SSH-signed as Dana" \
+  && grep -qF "the run lead commits run.md and this record together in one SSH-signed commit (git commit -S) with Dana's key, whose signer principal is Dana" "$TMP/o" \
+  && ok "approve-record --by Dana: run.md approved, record {artifact, gate, scope, rev = git blob of run.md, by, note}, says the run lead commits both SSH-signed with Dana's key" \
   || no "approve-record rc=$rc" "$(cat "$TMP/err" "$TMP/o"; ls -R "$APA/approvals" 2>&1)"
 AG manifest --run "$ar" --prompt-author robin > "$TMP/o" 2>&1; rc=$?
 [ $rc -eq 0 ] && grep -q "AGEN-fringe-icon-001 approved$" "$TMP/o" && [ "$(git -C "$APA" hash-object assetgen/runs/fringe-icon-001/run.md)" = "$rev" ] \

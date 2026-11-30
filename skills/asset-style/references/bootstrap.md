@@ -56,8 +56,8 @@ For each pick: `assetgen.py promote-anchor --run <run> --output N --family F --d
 to it; it refuses an output that does not match `run.md` or `qa.json` (run `qa` and `manifest` again first).
 
 Then the human gates, which an agent never performs: the source gen-runs need the signed approval (`asset-gen` gate
-`assetgen-approval`: on the person's explicit word, quoted in the report, `approve-record --run <run> --by <their
-name>`, the person commits it), and **a person** edits each anchor to `status: active` with `approved_by` (their name)
+`assetgen-approval`: the person's explicit yes in chat, quoted in the report; then the run lead runs `approve-record
+--run <run> --by <their name>` and the SSH-signed commit with the person's key), and **a person** edits each anchor to `status: active` with `approved_by` (their name)
 and `approved_on`. An anchor approved by `claude`, `codex`, `gpt*` or any name in `scripts/assetgen/stylelock.py`
 `AGENT_FAMILIES` fails the quality check `gen-run-style`. Tell the person which anchors await activation; do not edit
 them.
