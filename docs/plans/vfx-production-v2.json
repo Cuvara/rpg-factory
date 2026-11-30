@@ -177,7 +177,9 @@
         "skills/asset-style/SKILL.md",
         "skills/asset-style/references/bootstrap.md",
         "templates/vfx/vfx-style.md",
-        "tests/vfx-workflow.test.sh"
+        "tests/vfx-workflow.test.sh",
+        "tests/run-all.sh",
+        "tests/affected.py"
       ],
       "exclusions": [],
       "deps": [
@@ -189,7 +191,10 @@
         "tests/skill-citations.test.sh",
         "tests/vfx-production.test.sh",
         "tests/assetgen.test.sh",
-        "tests/routing.test.sh"
+        "tests/routing.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "tests/commands.test.sh"
       ],
       "acceptance": [
         "vfx_plan.py reports the eight steps; the critic step cannot be DONE with grader == builder",
