@@ -26,6 +26,40 @@ def config():
         return {}
 
 
+def hooks_state():
+    """Read-only view of the Codex hook trust table (`[hooks.state.'<key>']` in config.toml).
+
+    Returns (table, None) with table = {key: {'enabled': bool, 'trusted': bool}}: `enabled` is False only when the
+    entry sets enabled = false (Codex runs the hook otherwise), `trusted` says whether a non-empty `trusted_hash` is
+    stored. Returns (None, why) when the config cannot be read. Never returns, compares or computes a hash value."""
+    try:
+        import tomllib
+    except ImportError:
+        return None, 'no tomllib (Python 3.11+ reads the Codex config)'
+    path = config_path()
+    try:
+        with open(path, "rb") as fh:
+            data = tomllib.load(fh)
+    except FileNotFoundError:
+        return None, 'no Codex config at ' + path
+    except OSError as e:
+        return None, 'Codex config unreadable (' + type(e).__name__ + ')'
+    except ValueError:
+        return None, 'Codex config is not valid TOML'
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    state = hooks.get("state") if isinstance(hooks, dict) else None
+    if not isinstance(state, dict):
+        return {}, None
+    out = {}
+    for key, entry in state.items():
+        if not isinstance(entry, dict):
+            continue
+        digest = entry.get("trusted_hash")
+        out[str(key)] = {"enabled": entry.get("enabled") is not False,
+                         "trusted": isinstance(digest, str) and bool(digest.strip())}
+    return out, None
+
+
 def enabled_plugins():
     if not is_codex():
         return set()
