@@ -28,7 +28,7 @@
 # case-map: tier-xs scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::implementer_of scripts/factory-pipeline.py::task_context scripts/factory-pipeline.py::validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
 # function selects only the groups that name it or a symbol that reaches it (a group names the `cmd_*` verb functions its
@@ -3434,6 +3434,7 @@ expect "task lead: rule 7 is the lead's subagent rule" 0 "^7\. Subagents: read-o
 expect "task lead: the push rule is now rule 8, after the subagent rule" 0 "^8\. Never push, tag, merge into the integration branch" dispatch "$OK" --task gw --phase lead
 expect_spec "task lead (orca handoff spec): rule 7 is the subagent rule" "^7\. Subagents: read-only scouts only, at most 2 in parallel" dispatch "$OK" --task gw --phase lead --runner orca
 expect_spec "task lead retains delivery reference" "Task lead for task .*references/delivery\.md" dispatch "$OK" --task gw --phase lead --runner orca
+expect_spec "task lead runs context at each boundary and hands off on HANDOFF" "At each boundary \(after each subtask commit and each verdict\) run .<pipeline> context.; once it prints HANDOFF, write the handoff state .* ask the run lead for a fresh lead session instead of continuing" dispatch "$OK" --task gw --phase lead --runner orca
 expect "task lead --runner agent runs claude: the claude subagent clause" 0 "7\. Subagents: read-only scouts only, at most 2 in parallel.*use Agent subagent_type rpg-factory:factory-explorer with model sonnet \(claude-sonnet-5-5\)" dispatch "$OK" --task gw --phase lead --runner agent
 expect "Unity task lead: rule 7 is the subagent rule" 0 "^7\. Subagents: read-only scouts only, at most 2 in parallel" dispatch "$OK" --task c1 --phase lead
 refute "Unity task lead prompt has no double period after the reason" "\.\. " dispatch "$OK" --task c1 --phase lead
@@ -7453,8 +7454,9 @@ CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "context: w
 CLAUDE_CODE_SESSION_ID=no-such-session expect "context: an own session id without a transcript falls back to the newest" 0   "^context: 26502 tokens / handoff_at 200000$" context
 python3 -B "$P" status --json "$CCP" > "$TMP/cc-status.json" 2> "$TMP/cc-status.err"
 if jq -e '.plan == "cc"' "$TMP/cc-status.json" >/dev/null && ! grep -q 'Context' "$TMP/cc-status.json" \
-    && grep -q '^Context: context: 26502 tokens / handoff_at 200000' "$TMP/cc-status.err"
-then pass=$((pass + 1)); echo "PASS  status --json: the Context line goes to stderr, never into the status JSON"
+    && ! grep -q 'Context' "$TMP/cc-status.err" \
+    && python3 -B "$P" status --json "$CCP" 2>&1 | jq -e '.plan == "cc"' >/dev/null
+then pass=$((pass + 1)); echo "PASS  status --json: no Context line on stdout or stderr (2>&1 still parses as JSON)"
 else fail=$((fail + 1)); echo "FAIL  status --json Context line"; head -c 600 "$TMP/cc-status.err"; fi
 # a fake `orca` first on PATH: `worktree list` lists $CC_ORCA_PATH, anything else fails
 CB="$TMP/ccbin"; mkdir -p "$CB"
@@ -7480,7 +7482,7 @@ CC_ORCA_PATH="$CCT" PATH="$ccpath" expect "orca-wait: the Context line after the
 cd "$ccwd" || exit 1
 # cost without prices: every model as weighted tokens by the registry token_weights (in 1, cached 0.1, write 1.25, out 5)
 expect "cost: the header names the token_weights and that no price applies" 0 \
-  '^cost: plan cc: no price date; models without a price are shown as weighted tokens by token_weights \(in=1 cached=0\.1 write=1\.25 out=5\)$' cost "$CCP"
+  '^cost: plan cc: since: all transcripts \(plan file not committed\); no price date; models without a price are shown as weighted tokens by token_weights \(in=1 cached=0\.1 write=1\.25 out=5\)$' cost "$CCP"
 expect "cost: the run lead's sonnet as weighted tokens without a price" 0 \
   '^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 -> 17630 weighted tokens \(no price\)$' cost "$CCP"
 expect "cost: haiku summed over the session and its subagent transcript" 0 \
@@ -7496,7 +7498,7 @@ refute "cost: no message text" "SECRET-FIXTURE-TEXT" cost "$CCP"
 # cost with a price for one model (personal override): USD for it, weighted tokens for the others
 printf '%s\n' '{"prices": {"as_of": "2026-11-30", "claude-sonnet-5-5": {"in": 3, "cached": 0.3, "write": 3.75, "out": 15}}}' > "$TMP/cc-prices.json"
 RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: the header names the price date" 0 \
-  '^cost: plan cc: prices as of 2026-11-30; models without a price are shown as weighted tokens' cost "$CCP"
+  '^cost: plan cc: since: all transcripts \(plan file not committed\); prices as of 2026-11-30; models without a price are shown as weighted tokens' cost "$CCP"
 RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: USD for the priced model" 0 \
   '^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 -> \$0\.05$' cost "$CCP"
 RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: an unpriced model stays weighted tokens, labelled so" 0 \
@@ -7506,10 +7508,63 @@ RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: the tot
 RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" python3 -B "$P" cost --json "$CCP" > "$TMP/cc-cost.json" 2> "$TMP/cc-cost.err"
 if jq -e '(.models["claude-sonnet-5-5"].usd * 1000000 | round) == 52890 and .models["claude-sonnet-5-5"].weighted == null
           and .tasks.t1["gpt-fixture-a"].weighted == 2440 and .tasks["run lead"]["claude-haiku-5-5"].in == 11
-          and .as_of == "2026-11-30" and (.total.weighted | round) == 5536' "$TMP/cc-cost.json" >/dev/null \
+          and .as_of == "2026-11-30" and .since == null and (.total.weighted | round) == 5536' "$TMP/cc-cost.json" >/dev/null \
     && ! grep -q 'SECRET-FIXTURE-TEXT' "$TMP/cc-cost.json" "$TMP/cc-cost.err"
 then pass=$((pass + 1)); echo "PASS  cost --json: usd for the priced model, weighted for the others, per task and in total, no message text"
 else fail=$((fail + 1)); echo "FAIL  cost --json"; head -c 1500 "$TMP/cc-cost.json"; head -c 300 "$TMP/cc-cost.err"; fi
+# usage(path, since): a record stamped before since is skipped, one at or after it and one without a timestamp count;
+# a Codex turn before since still moves the running total (its delta is not counted again later)
+cc_since() { python3 -B -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import context_usage as c
+since = c.parse_time(sys.argv[3]) if sys.argv[3] != "-" else None
+print(json.dumps(c.usage(sys.argv[2], since), sort_keys=True))' "$ROOT/scripts/lib" "$@"; }
+CCS="$TMP/cc-since"; mkdir -p "$CCS"
+cat > "$CCS/claude.jsonl" <<'JSONL'
+{"type":"user","timestamp":"2026-11-29T23:00:00.000Z","message":{"role":"user","content":"SECRET-FIXTURE-TEXT"}}
+{"type":"assistant","timestamp":"2026-11-29T23:00:01.000Z","requestId":"r1","message":{"id":"m1","role":"assistant","model":"claude-since","usage":{"input_tokens":1,"cache_read_input_tokens":10,"cache_creation_input_tokens":100,"output_tokens":1000}}}
+{"type":"assistant","timestamp":"2026-11-30T01:00:00.000+01:00","requestId":"r2","message":{"id":"m2","role":"assistant","model":"claude-since","usage":{"input_tokens":2,"cache_read_input_tokens":20,"cache_creation_input_tokens":200,"output_tokens":2000}}}
+{"type":"assistant","timestamp":"2026-11-30T09:00:00.123456789Z","requestId":"r3","message":{"id":"m3","role":"assistant","model":"claude-since","usage":{"input_tokens":4,"cache_read_input_tokens":40,"cache_creation_input_tokens":400,"output_tokens":4000}}}
+{"type":"assistant","requestId":"r4","message":{"id":"m4","role":"assistant","model":"claude-since","usage":{"input_tokens":8,"cache_read_input_tokens":80,"cache_creation_input_tokens":800,"output_tokens":8000}}}
+JSONL
+cat > "$CCS/codex.jsonl" <<'JSONL'
+{"timestamp":"2026-11-29T22:00:00.000Z","type":"session_meta","payload":{"id":"0000fixt-0000-4000-8000-0000000000ss","cwd":"C:/rpgf-fixture/since"}}
+{"timestamp":"2026-11-29T22:00:01.000Z","type":"turn_context","payload":{"model":"gpt-since"}}
+{"timestamp":"2026-11-29T23:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10},"last_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10}}}}
+{"timestamp":"2026-11-30T09:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":250,"cached_input_tokens":100,"output_tokens":30},"last_token_usage":{"input_tokens":150,"cached_input_tokens":60,"output_tokens":20}}}}
+JSONL
+cc_since_check() {  # cc_since_check <name> <want json> <file> <since or ->
+  local got; got=$(cc_since "$CCS/$3" "$4" 2>&1)
+  if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "PASS  $1"
+  else fail=$((fail + 1)); echo "FAIL  $1 (got '$got', want '$2')"; fi
+}
+cc_since_check "usage(since=None): every Claude record counts" \
+  '{"claude-since": {"cached": 150, "in": 15, "out": 15000, "write": 1500}}' claude.jsonl -
+cc_since_check "usage(since): Claude records before since are skipped (offsets compared in UTC; no timestamp counts)" \
+  '{"claude-since": {"cached": 140, "in": 14, "out": 14000, "write": 1400}}' claude.jsonl 2026-11-30T00:00:00Z
+cc_since_check "usage(since=None): every Codex turn counts" \
+  '{"gpt-since": {"cached": 100, "in": 150, "out": 30, "write": 0}}' codex.jsonl -
+cc_since_check "usage(since): a Codex turn before since is skipped, the later delta counts once" \
+  '{"gpt-since": {"cached": 60, "in": 90, "out": 20, "write": 0}}' codex.jsonl 2026-11-30T00:00:00+00:00
+# cost: since = the plan file's first commit (committed at 2026-11-30T00:00:00Z); the stamped Claude transcript in the
+# lead's project directory counts only from there (m2 at the commit time, m3, m4 without a timestamp), the fixture
+# transcripts carry no timestamp and count whole
+for pd in "$(cc_pdir "$(git -C "$CCL" rev-parse --show-toplevel)")" "$(cd "$CCL" && cc_pdir)"; do
+  cp "$CCS/claude.jsonl" "$pd/33333333-3333-4333-8333-333333333333.jsonl"
+done
+CCQ="$CCL/cc-q.json"; sed 's/"id":"cc"/"id":"cq"/' "$CCP" > "$CCQ"
+gi "$CCL" add cc-q.json
+GIT_COMMITTER_DATE="2026-11-30T00:00:00+00:00" GIT_AUTHOR_DATE="2026-11-30T00:00:00+00:00" gi "$CCL" commit -qm "plan cq"
+CCQT=$(git -C "$CCL" log --diff-filter=A --format=%cI -- cc-q.json | tail -n 1)
+expect "cost: the header names the plan file's first commit as the window" 0 \
+  '^cost: plan cq: since 2026-11-30T00:00:00(Z|\+00:00); no price date' cost "$CCQ"
+expect "cost: records before the plan file's first commit do not count" 0 \
+  "^cost: run lead claude-since in=14 cached=140 write=1400 out=14000 " cost "$CCQ"
+expect "cost: records without a timestamp still count" 0 \
+  "^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 " cost "$CCQ"
+python3 -B "$P" cost --json "$CCQ" > "$TMP/cc-cost-q.json" 2>/dev/null
+if jq -e --arg t "$CCQT" '.since == $t and .tasks["run lead"]["claude-since"].in == 14' "$TMP/cc-cost-q.json" >/dev/null \
+    && ! grep -q 'SECRET-FIXTURE-TEXT' "$TMP/cc-cost-q.json"
+then pass=$((pass + 1)); echo "PASS  cost --json: since is the plan file's first commit and older records drop out"
+else fail=$((fail + 1)); echo "FAIL  cost --json since"; head -c 800 "$TMP/cc-cost-q.json"; fi
 CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home" expect "cost: no transcript in any checkout of the plan" 0 \
   "^cost: no transcripts for the plan's checkouts$" cost "$CCP"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home"

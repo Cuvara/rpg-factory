@@ -22,9 +22,12 @@ API (used by scripts/factory-pipeline.py `context`, `status`, `orca-wait` and `c
   context(cwd, transcript, session_id)
                               {'tokens', 'source', 'model', 'transcript', 'why'}: the session of cwd (its own
                               id first, else the newest)
-  usage(path)                 {model: {'in', 'cached', 'write', 'out'}} summed over one transcript
+  usage(path, since)           {model: {'in', 'cached', 'write', 'out'}} summed over one transcript (records
+                              stamped before since skipped)
+  parse_time(text)            a timezone-aware datetime from ISO 8601, or None
   usd(counts, price), weighted(counts, weights)
 """
+import datetime
 import json
 import os
 import re
@@ -395,7 +398,30 @@ def _add(acc, model, counts):
         row[k] += counts[k]
 
 
-def _claude_usage(path):
+def parse_time(text):
+    """A timezone-aware datetime from an ISO 8601 string (a trailing Z and a naive value are UTC), else None."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    t = text.strip()
+    if t[-1:] in ("Z", "z"):
+        t = t[:-1] + "+00:00"
+    t = re.sub(r"(\.\d{6})\d+", lambda m: m.group(1), t)  # fromisoformat before 3.11 takes at most microseconds
+    try:
+        d = datetime.datetime.fromisoformat(t)
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
+
+
+def _before(d, since):
+    """True when record d carries a timestamp before since (a record without a readable timestamp counts)."""
+    if since is None or not isinstance(d, dict):
+        return False
+    t = parse_time(d.get("timestamp"))
+    return t is not None and t < since
+
+
+def _claude_usage(path, since=None):
     seen = {}
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         for n, line in enumerate(fh):
@@ -404,6 +430,8 @@ def _claude_usage(path):
             d = _loads(line)
             hit = _claude_assistant(d) if d else None
             if not hit:
+                continue
+            if _before(d, since):
                 continue
             msg, u = hit
             model = msg.get("model") if isinstance(msg.get("model"), str) and msg.get("model") else "unknown"
@@ -423,7 +451,7 @@ def _codex_totals(t):
             "write": _int(t.get("cache_write_input_tokens")), "out": _int(t.get("output_tokens"))}
 
 
-def _codex_usage(path):
+def _codex_usage(path, since=None):
     acc, model, prev = {}, "unknown", {"input": 0, "cached": 0, "write": 0, "out": 0}
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -445,16 +473,18 @@ def _codex_usage(path):
             if any(v < 0 for v in delta.values()):
                 delta = dict(cur)  # the running total restarted: the new total is the delta
             prev = cur
-            if not any(delta.values()):
-                continue
+            if not any(delta.values()) or _before(d, since):
+                continue  # a turn before since still moves the running total, it is only not counted
             _add(acc, model, {"in": max(delta["input"] - delta["cached"], 0), "cached": delta["cached"],
                               "write": delta["write"], "out": delta["out"]})
     return acc
 
 
-def usage(path):
+def usage(path, since=None):
     """Token usage per model summed over one transcript: {model: {'in', 'cached', 'write', 'out'}}; {} when the
-    format is not recognised or the file cannot be read.
+    format is not recognised or the file cannot be read. With since (a timezone-aware datetime), a record whose
+    `timestamp` (ISO 8601, on the Claude line and the Codex line alike) is before since is skipped; a record without a
+    readable timestamp counts.
 
     Claude Code: every assistant message once (deduplicated by message.id, else requestId), in = input_tokens,
     cached = cache_read_input_tokens, write = cache_creation_input_tokens, out = output_tokens; '<synthetic>' is
@@ -464,9 +494,9 @@ def usage(path):
     try:
         kind = _kind(path)
         if kind == "claude":
-            return _claude_usage(path)
+            return _claude_usage(path, since)
         if kind == "codex":
-            return _codex_usage(path)
+            return _codex_usage(path, since)
     except OSError:
         pass
     return {}

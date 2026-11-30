@@ -507,7 +507,8 @@ never print message text, only token counts, model ids and paths.
   `CLAUDE_CONFIG_DIR` (else the home `.claude`) and the newest Codex rollout under `CODEX_HOME` (else the home
   `.codex`) whose recorded cwd is D. Subagent transcripts are never the session. A Claude Code turn counts once
   however many lines it spans; synthetic API-error records are skipped; a Codex turn is the last `token_count` event.
-- The Context line: `status` (stderr with `--json`: never part of the status JSON) and `orca-wait` end with
+- The Context line: `status` (its text form only: nothing with `--json`, on stdout or stderr, since callers capture
+  `status --json 2>&1` and parse it) and `orca-wait` end with
   `Context: <context line>` for the current directory, the run lead's checkout. The task lead prompt tells a task lead
   to run `<pipeline> context` at each boundary (after each subtask commit and each verdict) and, once it prints
   HANDOFF, to write the handoff state to its report file, record it with `report` and ask the run lead for a fresh
@@ -517,12 +518,18 @@ never print message text, only token counts, model ids and paths.
   integration worktree of the plan as `status` finds them; each transcript counts once. A checkout belongs to the
   task whose branch (or child prefix `<task branch>--`) it carries, else to `run lead` or `integration`. Claude Code
   messages count once by message id; a Codex rollout counts the deltas of its running total per current model.
+- The window: the run lead's checkout also hosts the sessions of earlier plans, so only records whose `timestamp`
+  (ISO 8601, on the Claude Code line and the Codex line alike) is at or after the plan file's first commit count
+  (`git log --diff-filter=A --format=%cI -- <plan file>` in its repo, the oldest line); a record without a timestamp
+  counts. It applies to every checkout. The header names it (`since <iso>`), or `since: all transcripts (plan file not
+  committed)` when the plan file has no commit. Task worktrees removed by `cleanup` drop out of the sum.
 - Each row prints `cost: <task> <model> in=.. cached=.. write=.. out=.. -> $X.XX` where `pipeline.models.prices` has
   the model (USD per million tokens; a price without `write` charges it at the `in` rate), else
-  `-> W weighted tokens (no price)` by `pipeline.models.token_weights`. A header line names `prices as of <as_of>`
+  `-> W weighted tokens (no price)` by `pipeline.models.token_weights`. A header line names the window, `prices as of <as_of>`
   (or `no price date`) and the weights; per-model `cost: total <model> ...` lines and
   `cost: total $X.XX + W weighted tokens` follow. Without any transcript: `cost: no transcripts for the plan's
-  checkouts`. `--json` prints the same as `{plan, as_of, token_weights, note, checkouts, tasks, models, total}`.
+  checkouts`. `--json` prints the same as `{plan, since, as_of, token_weights, note, checkouts, tasks, models,
+  total}`.
   Exit 0; 1 on a broken model policy. Prices are point-in-time values the owner sets in a personal file, never in
   the registry.
 

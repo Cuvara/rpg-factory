@@ -176,7 +176,7 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         `context: UNKNOWN / handoff_at M (<why>)` without a usable transcript. The transcript: --transcript F, else the
         newest Claude Code JSONL of the project directory of D (default: the current directory) under CLAUDE_CONFIG_DIR
         (else the home .claude), else the newest Codex rollout under CODEX_HOME whose recorded cwd is D. Exit 0;
-        read-only; no message text is ever printed. `status` (stderr with --json) and `orca-wait` print the same line
+        read-only; no message text is ever printed. `status` (text form only) and `orca-wait` print the same line
         as `Context: <line>` for the current directory (the run lead's checkout); a task lead runs it at each boundary
         and hands off to a fresh lead session once it says HANDOFF.
   cost <plan.json> [--json]
@@ -184,9 +184,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         rollouts, each file counted once) of the plan's checkouts: the run lead's checkout (the git toplevel of the plan
         file's directory) and every task, child and integration worktree of the plan (as status finds them). A checkout
         belongs to the task whose branch, or child prefix `<task branch>--`, it carries, else to `run lead` or
-        `integration`. A header names prices.as_of; `-> $X.XX` where pipeline.models.prices has the model, else `-> W
-        weighted tokens (no price)` by token_weights; then per-model totals and `cost: total $X.XX + W weighted
-        tokens`. No transcript: `cost: no transcripts for the plan's checkouts`. Exit 0; 1 on a broken model policy.
+        `integration`. Only records stamped at or after the plan file's first commit count (`since <iso>` in the
+        header; `since: all transcripts (plan file not committed)` without one). A header names prices.as_of;
+        `-> $X.XX` where pipeline.models.prices has the model, else `-> W weighted tokens (no price)` by
+        token_weights; then per-model totals and `cost: total $X.XX + W weighted tokens`. No transcript: `cost: no transcripts for the plan's checkouts`. Exit 0; 1 on a broken model policy.
   dispatch <plan.json> --task ID --phase lead --placement shared|child ...
         Both placements create a task worktree beside the integration checkout (or the repo checkout if absent).
   dispatch <plan.json> --task ID --phase implement [--paths P...] [--runner ...] [--agent ID]
@@ -405,8 +406,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         worktree; merge order <D branch>, then <dependent branch> ... into <topic> (dependency first, git merge
         --no-ff); git branch -d a branch only after its merge` on D's and each dependent's row (a branch already merged
         or gone is marked so). A `sync:` note shows only for the task's current dependency.
-        Last, `Context: <context line>` (see `context`) for the current directory, the run lead's checkout (stderr with
-        --json: never part of the status JSON).
+        Last, `Context: <context line>` (see `context`) for the current directory, the run lead's checkout (the text
+        form only: nothing with --json, on stdout or stderr).
 
   cleanup <plan.json> [--after-merge] [--orca-run RUN_ID]... [--json]
         CLEAN when the run left no worktree or task branch (<topic>-*) and no settled worker of a named Orca Run
@@ -6349,8 +6350,7 @@ def cmd_status(a, reg):
             print("Workers: " + line, file=sys.stderr)
         for line in slot_lines(slots) + left_slot_lines(left):
             print("Slots: " + line, file=sys.stderr)
-        # the run lead's own context (its checkout = the current directory): never part of the status JSON
-        print("Context: " + context_line(reg), file=sys.stderr)
+        # no Context line with --json (stdout or stderr): callers capture `status --json 2>&1` and parse it
         return 0 if out["valid"] else 1
     print(f"Pipeline {out['plan']} on {out['topic']}" + ("" if out["valid"] else "  INVALID"))
     for e in out["errors"]:
@@ -6459,6 +6459,19 @@ def cost_text(counts, usd, weighted):
     return tokens + (f" -> ${usd:.2f}" if usd is not None else f" -> {round(weighted)} weighted tokens (no price)")
 
 
+def plan_since(plan_path):
+    """(datetime, iso) of the plan file's first commit (`git log --diff-filter=A`, oldest line) in its repo, else
+    (None, None): the run lead's checkout also hosts sessions of earlier plans, which cost must not count."""
+    import context_usage  # noqa: E402
+    d = os.path.dirname(os.path.abspath(plan_path))
+    out, rc = git(d, "log", "--diff-filter=A", "--format=%cI", "--", os.path.basename(plan_path))
+    if rc != 0 or not out:
+        return None, None
+    iso = out.splitlines()[-1].strip()
+    t = context_usage.parse_time(iso)
+    return (t, iso) if t else (None, None)
+
+
 def cmd_cost(a, reg):
     """cost <plan> [--json]: token usage per task and model over the transcripts of the plan's checkouts (the run lead's
     checkout plus plan_checkouts), USD where pipeline.models.prices has the model, else weighted tokens. Read-only."""
@@ -6475,6 +6488,7 @@ def cmd_cost(a, reg):
     plan_dir = os.path.dirname(os.path.abspath(a.plan))
     top, rc = git(plan_dir, "rev-parse", "--show-toplevel")
     lead = top if rc == 0 and top else plan_dir
+    since, since_iso = plan_since(a.plan)
     checkouts = {_canon(lead): lead}
     for k, v in plan_checkouts(plan, reg).items():
         checkouts.setdefault(k, v)
@@ -6491,10 +6505,11 @@ def cmd_cost(a, reg):
                 continue
             seen.add(c)
             files.append(f)
-            for model, counts in (context_usage.usage(f) or {}).items():
+            for model, counts in (context_usage.usage(f, since) or {}).items():
                 cost_add(rows.setdefault(label, {}).setdefault(model, {}), counts)
         per_checkout.append({"path": path, "label": label, "transcripts": len(files)})
-    note = ("prices as of " + as_of if as_of else "no price date") + \
+    window = f"since {since_iso}" if since_iso else "since: all transcripts (plan file not committed)"
+    note = window + "; " + ("prices as of " + as_of if as_of else "no price date") + \
         "; models without a price are shown as weighted tokens by token_weights (" + \
         " ".join(f"{k}={weights.get(k)}" for k in COST_KEYS if k in weights) + ")"
     tasks, models, total_usd, total_w = {}, {}, 0.0, 0.0
@@ -6510,7 +6525,8 @@ def cmd_cost(a, reg):
         total_usd += usd or 0.0
         total_w += w or 0.0
     if a.json:
-        print(json.dumps({"plan": plan.get("id"), "as_of": as_of, "token_weights": weights, "note": note,
+        print(json.dumps({"plan": plan.get("id"), "since": since_iso, "as_of": as_of, "token_weights": weights,
+                          "note": note,
                           "checkouts": per_checkout, "tasks": tasks, "models": models,
                           "total": {"usd": round(total_usd, 6), "weighted": total_w}}, indent=2))
         return 0
