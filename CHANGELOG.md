@@ -4,6 +4,1093 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-30
+
+VFX Graph production for the UnityVFX package (vfx-graph skill, recipes, capture and lint), asset-gen style locks and batch runs, step-chain model routing with fallbacks, bounded fix rounds, a lead context handoff and cost accounting, Codex hook trust detection, a tier XS task inside a multi-task plan, and delivery-flow fixes.
+
+### Added
+
+- **Delivery pipeline: selected-suite pre-flight.** `dispatch --phase verify|qa` prints on stderr
+  `factory-pipeline: selected N of M suites (tests/affected.py)` (N: the Affected cases suites, M: run-all's
+  `--list-suites`; `selected suites: not computed (<reason>)` without a selection) and, when N is above
+  `--suite-warn N` (default 40), a warning to narrow the task paths or its checks before QA. Advisory: the prompt and
+  the exit code are unchanged; `--suite-warn` below 1 is a usage error (exit 2).
+- **run-all: per-suite timings.** Every suite that ran records its wall seconds, exit status and case list in the
+  persistent state dir's `run-all/timings.json` (JSON Lines, one line per suite; a suite run again replaces its line),
+  for later estimates. Two runs finishing together merge under a lock (`locks/run-all-timings`, waited for at most
+  10 s, then the write is skipped), so neither drops the other's lines. A reused PASS record, a syntax line or a block is not timed, and a timings error never changes a
+  count, a result line, the exit code or suite reuse.
+- **Routing.** Cover asset style paths and confirm art2d paths do not route to asset-style.
+- **asset-style skill.** New tech skill `asset-style` (used by `asset-gen`, paths `assetgen/`): how a game project's asset-gen art style is created, versioned and tuned. It is named in the README, the factory-core skill list, the skill contract and the architecture overview, with routing, dogfood and eval touchpoints.
+- Asset generation templates can declare `anchor_target` and `primary_node` for hybrid anchor wiring and requested-size selection. UNTESTED on RTX 5060: nothing was generated or measured; the user will test on the RTX 5060 8 GB machine after merge.
+- **Asset generation.** Discard individual outputs without deleting them, or finalize a batch while setting aside QA failures; manifests and quality checks track the rejected files.
+- **Asset generation.** `docs/plans/assetgen-batch/probe.md` records the `n` greater than 1 probe of the image gateway:
+  one low-quality call returned one image for `n=2`, at 1254x1254 for a 1024x1024 request, so batch variants stay
+  separate calls and image QA reads the real size.
+- **Asset generation.** `promote-anchor --external --origin --rights-note` proposes an anchor from existing art with an `external_source` record containing its image sha256, origin, rights note and attester. A person activates the anchor and attests its source; `gen-run-style` fails agent-attested or unattested external anchors. Anchors from gen-runs continue to work as before.
+- **asset-gen.** `assetgen.py finalize --run <run> [--force] [--json]`: after `fetch_outputs` it runs defringe (only for a
+  purpose with `qa.alpha` required), embed and qa in that fixed order, so embed can no longer be skipped before qa, and
+  stops at the first FAIL naming the step. Exit codes follow qa (0 PASS, 1 FAIL, 3 NOT_AVAILABLE). It refuses an approved
+  run and a run without `spec.json`, outputs or `workflow.ui.json` before writing anything. A second finalize on an
+  unchanged run is idempotent (defringe is skipped while `defringe.json` still matches the output pixels), outputs that
+  `qa.json` or an image review already bind stop defringe unless `--force`, and the image reviews it made stale are
+  printed. The qa verb's logic moved into a function both verbs call; defringe, embed and qa keep their contracts.
+- **Asset-gen graph lint for hybrid graphs.** The workflow style guide gains the stages Models and Refine (local)
+  between Generate and Post-process, and a hybrid template must keep the reviewed prompt one
+  PrimitiveStringMultiline node feeding every positive text input. New profile rules check a template against a
+  `data/hardware.json` profile (its own `requires.profile`, or `graph-lint --profile PROFILE`): `requires.peak_vram_gb`
+  fits, no two checkpoints without a declared offload, at most one ControlNet per sampler path, batch size 1, tiled
+  VAE decode above 1024 px, no fp16 Flux under local-8gb, and a profile below the template's own is refused. Each
+  violation names the node and the profile. `graph-lint --profile` takes a hardware profile id; another value exits 2.
+  UNTESTED on RTX 5060: these rules and the local branch are static checks of a template's declarations against
+  planning thresholds; nothing was generated or measured, and no VRAM number, generation or quality result is
+  claimed. The user will test on the RTX 5060 8 GB machine after merge.
+- **`requires.offload`.** A template's requires block may declare `offload` (true or false; anything else is a lint
+  error): true says one checkpoint is unloaded before the next loads.
+- **Asset generation.** The workflow style guide is enforced by `scripts/assetgen/graphstyle.py`. The rules are: every
+  node has its own title; every node is in exactly one group; group titles come from Prompt, References, Generate,
+  Post-process, Preview, Output and run left to right in that order; each group has a Note; the reviewed prompt is
+  linked from a `PrimitiveStringMultiline` directly into `NineRouterImage.user_prompt`, and in a template that node
+  holds the `{{prompt}}` placeholder only; there is exactly one `NineRouterImage`; every `SaveImage` sits in Output
+  and has an inline filename suffix (`{{filename_prefix}}-icon`), with `PreviewImage` for intermediates; and no
+  `LoadImage` names a static file. Each violation starts with its rule id and names the node or group. The rules have
+  no exemption by file name: the style-lock anchor nodes render adds obey them like every node.
+- **Asset generation.** `render` lays the style-lock anchor nodes it adds (`LoadImage` "Anchor <id> (<strength>)" and
+  the `ImageBatch` "Reference batch N" chain) into the template's References group in `workflow.ui.json`, or into a new
+  References group with a Note placed after Prompt when the template has none. A template without a ui block or without
+  groups lays them out as before, and `workflow.json` does not change.
+- **Asset generation.** New `assetgen.py graph-lint [PATH...] [--run RUN]` checks templates and ComfyUI frontend
+  workflows (a run's `workflow.ui.json`). `--run` checks the SaveImage suffix against the run's own prefix, and a
+  workflow whose run prefix is unknown fails that rule instead of skipping it. With no path it checks every core and
+  game template. It exits 0 when clean, 1 on a violation and 2 on a usage error.
+- **Asset generation.** `assetgen.py lint` adds one `assetgen-graph-style` row per template. Legacy templates without
+  a ui block, such as the core `image-generate` and `image-edit`, get WARN, never FAIL.
+- **Asset generation.** The gen-run quality plugin adds the check `gen-run-workflow-style` for a run whose directory
+  holds `workflow.ui.json`. The check gives WARN for style violations and never FAIL in this first phase. Runs without
+  the file get no such row.
+- UNTESTED on RTX 5060: hardware documentation for the local and hybrid asset-gen branch. `docs/hardware.md` states the target machine (Windows 11, RTX 5060 8 GB, 32 GB RAM), the profiles, what runs and what does not, the model and pack list and how to save the machine profile for `resolve --profile auto`. `docs/architecture/domains/assetgen.md` lists the four local-8gb templates and gains a "Hardware profiles and routing" section, and its stale "Limits" bullet about local models is corrected. `scripts/README.md` documents the new `comfy-desktop-setup.py --check` rows and `assetgen.py resolve --profile`. Every figure for the target is marked unverified (planning estimates and template declarations; only the development machine's own check is a measurement): nothing was generated or measured on the target machine, and the user tests the local branch there after the merge (runbook `docs/plans/assetgen-hybrid/e2e-local.md`).
+- **Asset-gen hardware profiles.** UNTESTED on RTX 5060: `hardware.json` defines planning profiles and setup reports GPU, torch, profile, packs and models; the profile is printed only, never applied. No number is measured, and the checks never download models or install packs.
+- UNTESTED on RTX 5060: `docs/plans/assetgen-hybrid/e2e-local.md`, the test runbook the owner runs on the RTX 5060 8 GB machine after the merge. It holds the prerequisite check, the exact commands per hybrid and local template, what to record, a results table with every cell `NOT_RUN`, owner-approval gates for installs, downloads and generations, the credit cost (one API image per hybrid template, none for `local-variation`) and which `docs/hardware.md` row to correct on a failure. Nothing was generated or measured.
+- **Asset-gen local node registry.** UNTESTED on RTX 5060: no local generation, VRAM figure or quality result was measured; the user tests on the RTX 5060 8 GB machine after merge. `known-nodes.json` gains the local SDXL core nodes CheckpointLoaderSimple, CLIPTextEncode, CLIPTextEncodeSDXL, EmptyLatentImage, VAEEncode, VAEDecode, VAEDecodeTiled, KSampler, LoraLoader, ControlNetLoader, ControlNetApplyAdvanced, UpscaleModelLoader and ImageUpscaleWithModel (signatures from the live ComfyUI 0.45.2 `object_info`, listed in `local_model_nodes`), and the pack nodes IPAdapterUnifiedLoader and IPAdapterAdvanced (pack `comfyui_ipadapter_plus`), CannyEdgePreprocessor (`comfyui_controlnet_aux`) and InspyrenetRembg (`cut-out (BiRefNet or rembg)`) under a top-level `packs` map keyed by the `hardware.json` pack id. The pack signatures come from the pack source at pinned commits, not from a running ComfyUI: no saved `object_info` from a machine with the packs existed.
+- **Asset-gen template `requires` block.** UNTESTED on RTX 5060: the block is a declaration that lint compares with the planning thresholds of `hardware.json`, never a measured number. A template may declare `requires` with `profile`, `peak_vram_gb`, `ram_gb`, `packs` and `models` (`kind`, `name`, `size_gb`). Lint refuses a missing or unknown profile, an unknown key, a `peak_vram_gb` or `ram_gb` above the profile's `min_vram_gb` or `min_ram_gb`, a pack that is not a pack of the profile or is listed twice, an unknown model kind, a model name that is a path, a host or a link instead of a file name (source links live in the docs, never in templates or scripts), and any link, endpoint or credential inside the block. A workflow node from a registered pack needs its pack id in `requires.packs`, a local model node or pack node needs the block and a profile with a GPU (`requires.gpu` true in `hardware.json`; `api-only` has none and stays valid for a template without such a node), and a declared pack no node uses is a warning. A missing or malformed `hardware.json` is one lint error, not a traceback. Templates without the block and without local nodes lint as before; an unknown node or input is still an error.
+- **asset-gen.** New comfyui skill reference `skills/comfyui/references/workflow-style.md` for an agent that creates or
+  changes a ComfyUI workflow through comfy-mcp. It gives the stage blueprint (Prompt, References, Generate,
+  Post-process, Preview, Output groups with node titles, a Note per group and group colours), the allowed node set and
+  the limits: the reviewed prompt is wired directly into the one `NineRouterImage`, `SaveImage` is used only for
+  deliverables, and there is no static `LoadImage` and no URL.
+- **Asset generation.** Added offline `nodesync.py` to read saved ComfyUI `object_info` files and write or check registry entries with `--write` and `--check`. Added ten core image node entries from a live local ComfyUI 0.45.2 `object_info`, plus Note and MarkdownNote as `ui_only` nodes; lint rejects UI-only nodes in workflows.
+- **Assetgen.** Finalize can detect and reduce a pixel-art grid, limit colours to a style palette or a chosen maximum, preserve originals, and record the result for QA.
+- `assetgen.py resolve --profile api-only|local-4gb|local-8gb|auto` picks the template per purpose and hardware profile from `scripts/assetgen/data/template-profiles.json` (a game layer may override entries), refuses a template whose requires profile is above the chosen one, and records `spec.profile`; `auto` reads the profile saved from `comfy-desktop-setup.py --check --json`, else api-only; without `--profile` nothing changes. UNTESTED on RTX 5060: nothing was generated or measured; the user will test on the RTX 5060 8 GB machine after merge.
+- **Asset generation.** UNTESTED on RTX 5060: local and hybrid provenance binds the full graph for KSampler workflows and checks linked CLIP prompts. The run records models, LoRAs, seed, sampler settings and the requires hash; model sha256 comes from the comfy-desktop-setup hash cache when available, otherwise it is unverified and warns. The seed must be a rendered parameter. Runs without local nodes are unchanged. No generation was run or measured; comfy-desktop-setup does not write the hash cache yet.
+- **asset-gen.** Review tiers for gen-runs, computed at check time only (nothing is recorded in `run.md`, `spec.json`,
+  purpose files or `requirements_sha256`): `scripts/assetgen/data/review-tiers.json` makes the `icon`, `ui-element` and
+  `texture-tileable` purposes light, every other purpose stays full (today's behaviour). In the light tier a missing
+  `review-image-claude.json` no longer WARNs in `gen-run-claude-review`; a present file is still validated (invalid,
+  stale or by another model: WARN, FAIL verdict: missing work, `run.md` differs: FAIL). A run with selected style-lock
+  anchors is always full. The Codex prompt and image reviews are required in every tier.
+- **Assetgen.** Experimental sheet mode provides a prompt hint and content-based slicing for icon and sprite grids, preserving source sheets and recording their cells.
+- **Asset generation.** Add `qa.size.fit` and a finalize fit step to pad orientation mismatches while preserving originals.
+- **asset-gen.** An advisory spend guard in the engine (before, only the skill prose limited generations).
+  `assetgen.py resolve --max-outputs N` (default 4) records `spec.budget.max_outputs` in the spec; a value that is not a
+  whole number of at least 1 is a usage error (exit 2) and `--out` writes nothing. The new read-only verb
+  `assetgen.py budget --run <run> [--json]` (`scripts/assetgen/budget.py`) prints used versus allowed, where used is
+  the run's `outputs/*.png` plus the failed attempts of its series (lower-numbered runs of the same slug without
+  `run.md`), and exits 1 when used exceeds allowed or `spec.budget` is malformed (at the limit still exits 0).
+  `finalize` prints the budget state as its second-to-last line and as `budget` in `--json`, without changing its exit
+  code. The limit is advisory: the engine cannot stop comfy-mcp, so the asset-gen skill runs `budget` before each
+  `run_workflow`. A `spec.json` resolved before this change has no budget and counts as unlimited, never as a failure.
+- **asset-gen.** `assetgen.py style bump --authoring DIR --id ID [--list-only] [--json]` prepares version N+1 of an
+  active game style. It writes a draft copy at `assetgen/styles/<ID>/versions/<N+1>.json` (the raw style with `version`
+  N+1 and `status: draft`; not a layer file, so resolve, selection, drift and the active hash do not change) and never
+  edits an active file. The report names every anchor, run and rejection that needs re-approval under the new version:
+  valid active anchors whose PNG matches `image_sha256` are carried as NEW `proposed` anchors (`<id>-v<N+1>`, a byte copy
+  of the PNG, `approved_by` null, never `active`), other version-N anchors, the runs of version N and the rejections of
+  version N are listed with the reason. The assetgen `artifact-quality` check runs before and after the writes: a new
+  FAIL, or a check that cannot run, removes the carried anchors and limits the verb to listing, said plainly in the
+  output. A style that is a draft, deprecated, core-only or without a version, or an existing draft file, is refused
+  (exit 1, nothing written). `--list-only` writes nothing. A person activates the draft and the proposed anchors. The
+  logic lives in `scripts/assetgen/style_cmd.py`.
+- **asset-gen.** `assetgen.py style derive --authoring DIR --style ID [--family FAM] [--apply] [--json]` proposes the
+  structured fields of a game style from its valid active anchors (recorded for the style's current version, PNG present
+  and matching `image_sha256`; the others are skipped and reported): `palette.colors` (at most 8 colours from the sampled
+  opaque pixels, with `palette.text`), `tone.tolerance` and a `canvas` aspect and tolerance per family. The proposal is
+  deterministic (no clock, no randomness), so the same anchors print byte-identical output. Without `--apply` nothing is
+  written; `--apply` merges the proposal only into a style whose status is `draft` (an active style, or one without
+  anchors, is refused with exit 1 and the file untouched), validates the merged style and writes it atomically, so the
+  `style-palette`, `style-tone` and `style-canvas` QA rows can grade. The logic lives in `scripts/assetgen/style_derive.py`.
+- **asset-gen.** `assetgen.py style init --id ID --extends CORE [--family FAM=STYLE]... --authoring DIR [--title T] [--json]`
+  writes a draft game style (`assetgen/styles/<id>.json`: extends the core style, version 1, status draft) and a valid
+  `assetgen/project.json` skeleton, plus a draft stub for each family style that does not exist yet. It never overwrites
+  a file (exit 1, nothing written), refuses a family style that is a core style or a game style that does not extend the
+  project style, and never edits core data. A draft style raises no lint WARN; once it is active, lint WARNs until a
+  structured field (`palette.colors`, `tone`, `canvas`, `outline.edge_darkness`) is set. The logic lives in
+  `scripts/assetgen/style_cmd.py`.
+- **asset-gen.** `assetgen.py style report --authoring DIR [--style ID] [--json]` is a read-only report of how a game
+  style performs: per style and family, the tone (mean luminance and saturation) and palette (share within
+  `max_distance` and the distance each output needs) spread over the outputs of the approved runs, the WARN and FAIL rate
+  of each `style-*` QA row over the runs' `qa.json`, the rejections by reason, and suggested thresholds
+  (`palette.max_distance`, `tone.tolerance`) printed only together with the numbers behind them and marked as a
+  suggestion that is not applied. It writes nothing, is deterministic (byte-identical output for the same data) and exits
+  0 when the report is printed. It is also a read-only verb of `/rpg-factory:assetgen`. The logic lives in
+  `scripts/assetgen/style_report.py`.
+- **Asset generation.** Templates can supply an optional UI block with groups, notes as Note nodes, node colors, and row hints. The frontend workflow lays groups out left to right while workflow.json remains unchanged.
+- **Effect texture purposes.** Asset-gen gains four core purposes for VFX textures, each with handoff domain `vfx`,
+  default family `vfx` and an opaque pure-black background: `vfx-flipbook` (4 x 4 grid of frames), `vfx-noise-tileable`
+  (grayscale noise, tileable on both axes), `vfx-trail` (landscape strip, tileable on the x axis only) and `vfx-sprite`
+  (one centred glow, flare, puff or debris shape). Alpha extraction, channel packing and power-of-two resize stay with
+  the consuming package's import tool, because the gen-run binds the output hashes and the image service ignores the
+  requested size.
+- **Effect texture QA.** New checks `png-flipbook-grid` (declared columns and rows, dark gutters, no blank cell) and
+  `png-black-background` (border luminance below a threshold, optionally per edge), and an `axis` option for the
+  `qa.tileable` check (`x`, `y` or `both`).
+- **CI plan.** `scripts/ci-plan.py` plans the CI suites from `tests/affected.py`: one matrix row per `{suite, os}`, and
+  anything unsure (no usable base, an `affected.py` error, a changed workflow, action, `tests/run-all.sh`,
+  `tests/affected.py` or plan file) plans every suite. Covered by `tests/ci-plan.test.sh`.
+- **Inline-only run.** `tests/run-all.sh --inline-only` runs only the inline checks (JSON parse, `bash -n`,
+  `py_compile`, executable bits, wording greps), so a PR that selects no suite still gets them.
+- **Windows suites.** `tests/ci-windows-suites.txt` lists the suites that also run on `windows-2025`; every suite runs on
+  `ubuntu-24.04`.
+- **asset-gen setup.** New tech skill `comfy-desktop-setup` and `scripts/comfy-desktop-setup.py`: `--check` (read-only, default) and `--apply` set up a local Comfy Desktop instance, the 9router image node (vendored under `templates/assetgen/comfy-node/comfyui_9router/`, signature pinned to `known-nodes.json`) and comfy-mcp for Claude and Codex with the instance's real port; `--generate-test` runs one low-quality image. Never prints the provider key. Windows verified; macOS and Linux paths unverified. Covered by `tests/comfy-desktop-setup.test.sh`, a routing scenario, a dogfood scenario and an eval.
+- **Dispatch notes.** Repeatable session notes travel into dispatch specs and onward from task leads; Windows specs
+  also flag the Microsoft Store `python3` alias and name the dispatch interpreter when the Store alias is the
+  `python3` on PATH or exists in WindowsApps (also behind a `python3` shim). A task lead's `<dispatch>` forwards each
+  note as one `--note=<value>` token, so a note starting with `-` survives.
+- **Report language.** Registry `workspace.report_language` (Vietnamese here) and `workspace.language_allow` (globs for
+  localisation data that may hold non-English text); `skills/delivery/pipeline-defaults.json` carries the matching
+  optional setting for workspaces without a registry (unset means the user's own language).
+- **Language line.** Every snapshot (not only `--full`) and every spec kind printed by `factory-pipeline.py` carries a
+  `Language:` line with the English and report-language halves.
+- **Advisories.** `file-guard.py` (Write, Edit, MultiEdit, NotebookEdit into a registered repo, the plugin, a
+  `docs/plans/` directory, or a harness plan or memory directory) and the git guard (`git commit` message, `gh pr` and
+  `gh issue` text, `orca orchestration send` and `orca agent launch` text) emit an `rpg-factory advisory (warn)` naming
+  rule `english-only` and the first offending line. The `hooks/hooks.json` PreToolUse matcher `Agent|Task` runs the same
+  check on the prompt an agent is launched with. Advisory only: no hook blocks or asks.
+- **Shared detection.** `scripts/lib/english.py` holds the english-only detection used by
+  `scripts/checks/english-only.py`, `file-guard.py` and the git guard.
+- **Pipeline.** `dispatch --note-file FILE` (repeatable) adds the file's text to the session spec verbatim under
+  `Session note file <path>:`; a missing, unreadable or blank file exits 2. The lead spec forwards it as
+  `--note-file=<path>`.
+- **Pipeline model scope.** A plan may carry an optional `model_scope_widen` list (`agent`, `model`, `efforts`, `basis` `owner-approved` or `necessary`, `reason`) that widens `pipeline.models.scope` for that plan alone, after the registry and the narrow-only personal override. `validate` rejects a malformed entry, `dispatch --model/--effort` accepts a widened model and prints the widening and its basis, and `validate`, `status` and `gate` list every widening so the final report shows it.
+- **Portable paths.** Report machine-specific paths in tracked repository text, with an enforcement check and documented exceptions.
+- **Delivery pipeline: structured `status --json` fields.** Each task carries `lead_report` (`at`, `sha`, `summary`,
+  `current`, or null without a `report` record) and `ready_for_pr` (`ready`, `missing`: the first missing reason, or
+  null where no `READY_FOR_PR` note applies), and the top level carries `model_scope_widen` (the plan's widenings,
+  `[]` when none), all typed in `docs/schemas/pipeline-status.schema.json`. A run lead no longer parses the task row
+  notes or stderr for them; the text output and the stderr `model scope widening:` lines are unchanged.
+- **Delivery pipeline docs.** `docs/pipeline-cli.md` documents the `report` verb, the `lead report:` and
+  `READY_FOR_PR:` notes of `status` with their conditions, the new `status --json` fields, the `BUSY?` candidates and
+  `SLOT` lines of `cleanup`, and every exit code of `scripts/orca-wait.sh`, including exit 6 when its parent process
+  is gone.
+- **asset-gen model hashes follow extra model paths.** `assetgen.py model-hashes` also hashes the model folders that
+  ComfyUI extra model path files name for the hashed kinds (checkpoints, loras, controlnet, upscale_models,
+  annotators): `<comfy root>/extra_model_paths.yaml`, the Comfy Desktop `<data dir>/instance-model-paths/<instance id>.yaml`
+  of the picked instance, and every `--extra-model-paths FILE` (repeatable; `--no-extra-model-paths` turns off only the
+  auto-discovery). The reader covers the subset ComfyUI and Comfy Desktop write (named sections, `base_path`,
+  `is_default`, block scalars with several folders per kind) with the standard library only. Folder order follows
+  ComfyUI (`is_default` folders first, the last declared first, then the main folder, then the rest); a model name already taken by an earlier
+  folder is skipped with a warning, and rows are still reused by size and mtime. A malformed or unreadable file is a
+  warning (`extra model paths <file>: ...; file ignored`), not a crash or a failure; an explicit file that does not exist
+  exits 2. `--json` gains an additive `extra_model_paths` field and the cache schema is unchanged.
+- **Pipeline.** `factory-pipeline.py plan-edit <plan.json> --from <edited copy> [--commit [--message <text>]]` makes the
+  atomic plan edit of delivery.md section 8 enforceable: it validates the copy with the `validate` code path and
+  replaces the plan (temp file plus `os.replace`) only when there is no error. With `--commit` it stages and commits
+  only the plan file, never pushing. An invalid copy leaves the plan, HEAD and the index untouched (exit 1), and a
+  missing copy, an `id` mismatch or `--commit` outside a git checkout exits 2. It prints the tasks added, removed and
+  changed (paths, acceptance, deps) and the staleness note. This closes the case where `validate | grep && git commit`
+  committed an invalid plan because `grep`'s exit code decided.
+- **asset-gen model hashes.** `assetgen.py model-hashes [--models-dir DIR | --comfy-dir DIR] [--desktop-dir DIR] [--instance NAME|ID] [--kind K]... [--json]`
+  writes the model sha256 cache that `manifest` reads (`<persistent state dir>/comfy/model-hashes.json`, or
+  `ASSETGEN_MODEL_HASHES`), so the local-stage manifest records checkpoints, LoRAs, ControlNet, upscale and annotator
+  models as verified instead of unverified. It resolves the models directory from `--models-dir`, a headless
+  `--comfy-dir`, or the Comfy Desktop instance (`--desktop-dir`, `COMFY_DESKTOP_DIR`, the per-OS default), exits 2 with a
+  one-line message when none exists, and writes only Factory state through `fstate`. Files are hashed in 1 MiB chunks, and a
+  row is reused without reading the file while its size and mtime are unchanged. The schema stays
+  `rpg-factory.comfy-model-hashes/1`: `size` and `mtime_ns` per row and `models_dir` are additive fields the reader ignores.
+  A backslash in a model name (ComfyUI on Windows) now reads as `/` in the cache key and the manifest lookup.
+- **Pipeline status slots.** `factory-pipeline.py status --json` has a `slots` field (in
+  `docs/schemas/pipeline-status.schema.json`): one entry per test slot held by a run in one of the plan's checkouts,
+  with slot, pid, winpid, alive, checkout, started and the holder's last progress (check, result, passed, failed,
+  updated, age_seconds; null before the first one), the same entries as `cleanup --json`. The stderr `Slots:` lines and
+  the text output are unchanged; status still never stops a holder.
+- **Run-all slot progress.** `tests/run-all.sh` keeps a `progress` file in its test slot (the check that is running or
+  last finished, its result, the passed and failed counts so far, a UTC time); it goes with the slot.
+  `factory-pipeline.py status` shows each slot holder's last check, counts and the age of the update, so a live run is
+  not mistaken for an orphan. The line still says the user decides and the run never stops it.
+- **Pipeline model policy.** `scripts/lib/model_policy.py` gains `resolve_step(policy, step, available_agents,
+  avoid=None, prefer=None)`: the first chain entry whose agent is available and in scope, with `avoid` (the
+  implementer's family, for review and QA) falling back to `SAME_MODEL (fallback: <agent> unavailable)` when only that
+  family is left, `prefer` picking that agent's first entry, and a `why` that names every skipped entry. One role ->
+  step table (`step_for`) maps implement grades, QA, review, fix rounds 1 and 2 (risk variants for heavy), subagents,
+  lead and planner to their step. `pipeline.models` also gains `lead.handoff_at` (200000), `prices` (empty: the owner
+  fills point-in-time USD prices in a personal file) and `token_weights` for a model without a price.
+- **Personal routing file.** `$RPG_FACTORY_ROUTING`, else `<state>/routing.json`, in the dev-flow routing format
+  (`backend`, `lead.handoffAt`, `prices`, `efforts`, `steps`; `$comment` keys ignored) is translated into the model
+  policy before the override file: `steps` replace routes, `efforts` narrow the scope per model, `backend` orca or cli
+  sets the runner orca or agent. An unknown key, a model outside the registry scope or a bad effort fails with the
+  file and key named. Tests: `tests/model-policy.test.py`.
+- **Pipeline dispatch.** `dispatch --step <step>` sets the session's step (implement `mechanical`, `impl`,
+  `impl-risk` or `ui-draft`, review and verify `review` or `ui-review`, qa `qa` or `qa-risk`; a step that does not fit
+  the phase is exit 2), and the optional plan task field `step` (`ui-draft`: implement on `ui-draft`, review on
+  `ui-review`; `ui-review`: review only) is its default.
+- **Fix rounds.** `dispatch --phase implement` after one FAIL candidate of the task (a subtask: its own plus the
+  task's) runs step `fix-1`, after two `fix-2` (heavy: `fix-1-risk`, `fix-2-risk`), and after a third FAIL with no later
+  PASS refuses with exit 1 `BLOCKED: task <id> has <n> FAIL verdicts (two fix rounds spent): report to the run lead`,
+  dispatching and recording nothing (a later PASS keeps it at `fix-2`). `--fix-round N` (0-2) overrides the count.
+  `status` shows the same BLOCKED note with no next command, for a task and for a subtask with verdict records.
+  Docs: `docs/pipeline-cli.md` "Fix rounds".
+- **Routing verb.** `factory-pipeline.py routing check [--file F]` validates the registry routes plus the personal
+  routing and override files, or one dev-flow routing file over the registry (exit 0 `routing: OK`, exit 1 with one
+  `routing: ERROR` line per problem); `routing show [--plan P] [--file F]` prints each agent's availability and each
+  step's resolved entry with the skipped entries. Docs: `docs/pipeline-cli.md` "routing".
+- **Pipeline.** `factory-pipeline.py context [--cwd D] [--transcript F]` prints the context size of a session's last
+  turn against `pipeline.models.lead.handoff_at` (`context: N tokens / handoff_at M`, `HANDOFF` at or over it,
+  `UNKNOWN` with the reason without a usable transcript), read from the newest Claude Code transcript of the directory
+  (`CLAUDE_CONFIG_DIR`, else the home `.claude`) or the newest Codex rollout whose recorded cwd matches (`CODEX_HOME`,
+  else the home `.codex`); `status` and `orca-wait` end with the same `Context:` line for the run lead's checkout, and
+  the task lead prompt hands off to a fresh lead session once it says HANDOFF, so a long lead no longer runs into its
+  context limit unnoticed.
+- **Pipeline.** `factory-pipeline.py cost <plan> [--json]` sums token usage per task and model over the transcripts of
+  the plan's checkouts (the run lead's checkout and every task, child and integration worktree), in USD where
+  `pipeline.models.prices` has the model and as weighted tokens by `token_weights` otherwise, labelled as such. Both
+  verbs are read-only and never print message text (`scripts/lib/context_usage.py`; tests in `tests/pipeline.test.sh`
+  case `context-cost` on synthetic transcripts under `tests/fixtures/context-usage/`).
+- **run-all result record.** Every admitted `tests/run-all.sh` run (past the lock or slot) writes its arguments into its slot or lock directory at start
+  and a JSON result record (checkout, arguments, start and end time, exit status, pass, fail and skip counts, summary
+  line, failed check names and the last 40 output lines of each failure) under the persistent run-all state directory at exit, also when the wrapping command was
+  stopped (INT, TERM, HUP). The newest 20 records of a checkout are kept.
+- **`tests/run-all.sh --last-result [--checkout DIR]`.** Prints the newest result record of a checkout read-only, so a
+  later session reads the result of a run whose terminal is gone.
+- **Duplicate run guard.** A second targeted run of the same checkout with the same arguments while the first is alive
+  starts no copy: it names the holder (slot, pid, winpid, started, arguments) and exits 4; with `--attach` it waits for
+  the holder, prints its record and exits with its status (5 when the holder died without a record).
+- **Operating lesson.** `parallel-work.md` tells sessions to check the slot directories and read the result record
+  before rerunning a tier command whose wrapper is gone.
+- `tests/run-all.sh` names its persistent result record in its last output line, so a caller that keeps only the tail
+  of a run's output can still find the FAIL blocks (`tests/run-all.sh --last-result`).
+- **Pipeline.** `nudge <plan>` also lists STALLED Orca workers of the task leads' Runs (task `orca_run`, or the new
+  repeatable `--orca-run RUN_ID`): a running worker whose agent terminal has been silent for at least `--stall` seconds
+  (default 900) and that no human prompt holds (`observation.agentWait`) prints
+  `<run>  <dispatch>  idle <n>s  STALLED  no turn start` (its dispatch input ended `turn_unobserved`) or
+  `... turn ended without worker_done`, followed by re-dispatch advice (read the terminal, `worker-stop`, dispatch a
+  fresh session with the same phase, `worker-release`). Settled or released workers are skipped, a recently active one
+  is `ok  active`, missing data is no opinion. The check is read-only: `--send` still applies only to an unsubmitted
+  start prompt, nothing is written for a STALLED row and the exit code is unchanged.
+- **Tests.** `tests/run-all.sh` has a suite registration inline check (it runs with every mode that runs the inline
+  checks, including `--affected` and `--inline-only`): every `tests/*.test.sh` must be named on a run line or listed in
+  the commented `SUITE_EXEMPT` list with its reason, and an exemption whose file is missing or that also has a run line
+  fails too. The only exemption is `tests/orca-wait.test.sh`, which `tests/parallel-policy.test.sh` runs nested (case
+  `orca-wait`). `tests/run-all-parallel.test.sh` covers the guard on a temp tree.
+- **vfx-graph skill.** New tech skill `rpg-factory:vfx-graph` (used by `unity-package` and `vfx`): how an effect is
+  authored with com.cuvara.vfx - the recipe format and ops, catalog before writing, describe to learn from existing
+  graphs, build and apply, texture import, the Sandbox project and the `Tools~/vfxcli.py` sequence, deterministic
+  capture, reading a contact sheet and `stats.json`, and a review checklist. References `recipe-format.md`,
+  `capture.md` and `vfxgraph-review.md`; every pitfall cites a recorded failure in UnityVFX
+  `Documentation~/AUTHORING.md`. A route for a UnityVFX recipe or `.vfx` path names lead `unity-package` and tech
+  `vfx-graph`.
+- **Pipeline.** `factory-pipeline.py agents` reports whether Codex trusted the plugin's Codex hooks
+  (`hooks/codex-hooks.json`) for each plan checkout that has them: one warning line
+  `codex hooks: RECORDED|UNTRUSTED|UNKNOWN in <checkout>: <note>` after the availability table, and with `--json` the
+  same rows in `codex.codex_hooks_trust` (under the codex entry, so every top-level value stays an agent). A Codex
+  session in a checkout whose hooks it has not trusted stops at "Hooks need review"; the UNTRUSTED note names the
+  events and the one-time trust step (or `agents --down codex` and dispatch on Claude). The check reads the
+  `[hooks.state.'<key>']` tables of the Codex config only: it never writes the config, never prints a hash and never
+  changes Codex availability; an unreadable config or hooks file reports UNKNOWN with the reason
+  (`docs/codex.md` "Hooks trust prompt").
+- **Delivery pipeline: stacked handoff and merge order.** `dispatch --phase lead` for a stackable task prints
+  `git worktree add --no-track -b <topic>-<id> <path> <dependency tip SHA>` for a sibling worktree beside the
+  integration checkout (never a child of the dependency's worktree), `orca worktree set` with the integration checkout
+  (else the main checkout) as parent, then the launch; the lead prompt says to implement now and run no verify, review
+  or QA dispatch before `status` clears it. `status` notes and `cleanup` `STACK` lines (`stacked` in `--json`) name the
+  stacked siblings and the merge order into the topic: dependency first, then each dependent (`git merge --no-ff`),
+  `git branch -d` only after its merge. Tier XS and no-worktree tasks keep the unchanged handoff.
+- **Delivery pipeline: stacked dispatch gate.** A stacked task's `dispatch --phase verify|review|qa` exits 2 until its
+  dependency's review PASS SHA is in the candidate (the reason names the `git merge`, never a rebase), and `verdict`
+  refuses a review or QA PASS on such a SHA (FAIL is still recorded). The gate blocks a dependent integrated before (or
+  together with) its dependency and a dependent whose review PASS lacks the dependency's PASS SHA; a clean merge of the
+  dependency into the dependent is a sync merge and no longer makes the dependency's review STALE (its conflict
+  resolutions still do). `status` notes `verify waits: <reason>` with the merge as next, and `integrate <dep> first`
+  for a reviewed dependent whose dependency is not integrated yet (dependency first, then `git merge --no-ff`).
+- **Delivery pipeline: stacked dispatch (base, record, status).** A task whose one dependency in the same repo is still
+  a candidate or reviewed (every other dependency integrated) no longer waits: `factory-pipeline.py status` lists it as
+  ready with `stackable on <dep>@<sha>`, and `dispatch --phase lead` starts its task branch from that dependency's tip
+  and records the SHA in `<task>__stack.json` (outside the task fingerprint, so verdicts stay valid). Review, verify and
+  per-task QA of a stacked task use the newest dependency SHA in its HEAD as `--affected --base`, so they see only the
+  task's own delta. `status` shows `stacked on <dep>@<sha>` and, when the dependency moved, `<dep> now at <sha> not in
+  HEAD` with the `git merge` command as next. Two in-flight dependencies, tier XS and no-worktree repos never stack.
+- **Delivery pipeline: sync of a moved dependency.** New verb `sync <plan.json> --task D [--send]`: for each stacked
+  dependent whose HEAD lacks D's latest SHA (its task branch tip, else its review PASS) it prints the `git merge` the
+  dependent needs (never a rebase) and records `<dependent>__sync.json`; `--send` also sends an Orca `status` message to
+  the dependent's lead (`run:<task orca_run>`, else `@worktree:<id>`). `status` shows `sync: D moved to <sha>` until the
+  dependent's HEAD contains the SHA, a stacked task lead merges it at each subtask boundary, and every task lead in a
+  worktree repo runs `sync --send` after each new candidate. Without Orca it prints the commands and exits 0.
+- **Pipeline.** `factory-pipeline.py nudge <plan.json> [--task ID] [--idle SECONDS] [--send]` finds a session whose start
+  prompt stayed unsubmitted in its Orca terminal (a verify session once sat idle for about 30 minutes until the run lead
+  pressed Enter). For each task with a live worktree it lists the Orca terminals of that worktree and marks one `STUCK`
+  only when its screen still shows `Read your task spec at <a spec file of this plan>` (also when Orca wraps the line),
+  it has had no output for the idle time (default 120 seconds), and the task made no commit, report or verdict since
+  that spec file was written. Without `--send` it prints one row per terminal and the exact `orca terminal send`
+  command; with `--send` it sends one carriage return per stuck terminal and records it in `<task>__nudge.json`. A spec
+  that was already nudged is never sent again and is reported as `nudged, still stuck: relaunch the session`; `status`
+  then shows a `stuck?` note on that task until it makes progress. Without Orca the verb prints a note and exits 0.
+- **doctor.** `doctor` names the two machine-setup faults that made task QA report NOT_RUN on Windows: `python3` in Git Bash resolving to the Microsoft Store stub (WindowsApps) and a missing `jq`, each with a fix hint (a PATH shim).
+- **scripts/README.md.** Lists `tests/assetgen.test.sh` with its `--case` groups (`--list-cases`) and names the two conventions a new check must meet: the UTF-8 stdio block (`tests/compat.test.sh`) and the workspace reader guard (`tests/workspace-default.test.sh`).
+- **run-all: `--affected --base B --within L` (scoped task QA).** Only the comma-separated suites and gated scripts in
+  `L` run (the names `--only-suites` accepts), each limited to its affected cases (`--case`, as `--affected` passes
+  them; every case when `tests/affected.py` gives none). A named suite the change does not reach still runs with all
+  its cases: it is the task's explicit check. The suites the import closure selects outside `L` do not run and count as
+  not affected; one line before the checks names them (`left to CI: N suites (a, b)`, or `left to CI: no base found`
+  when no base resolves and only `L` runs). The inline checks keep the `--affected` rule. Exit 2 without `--affected`,
+  with an empty list, with an unknown or release-only name, and together with `--only-suites`, `--only-cases`,
+  `--inline-only`, `--release`, `--workspace-only` or `--list-suites`.
+- **run-all: `--workspace-only --base B` (scoped integration QA).** Runs only the workspace checks the change reaches:
+  each is gated like a suite by its inputs, and the two `claude plugin validate` lines by the key
+  `claude-plugin-validate`; the others count as not affected. A change that reaches none of routing, skill or registry
+  inputs no longer pays for the routing replay, the routing properties and the facts re-probe. It takes no test slot.
+  Without `--base` (or when no base is found) every workspace check runs as before, and `--release` still runs
+  everything.
+- **run-all: per-check durations.** The result record (`rpg-factory.run-all-result/1`) gains `durations`, a list of
+  `{name, seconds, status}` (`pass`, `fail` or `skip`) in run order: one entry per check line and one per block
+  (`block <function>`); syntax lines, lines inside a block and suites reused from a PASS record have no entry. The end
+  summary prints `slowest checks:` with the five slowest after the wall-time line. Both work at `-j 1` and `-j N`, and
+  an interrupted run's record holds the checks that ended before it.
+- **Asset generation.** Add the staged turnaround template with grouped stages and mild sharpening, plus the ref-3d-character and prop-2d purposes. The prop-2d purpose renders with staged-icon.
+- **Staged image edit.** Added Prompt, References, Generate and Output groups with a Note each; style-lock anchors still batch after the reference.
+- **Staged sprite.** Added Prompt, Generate and Output groups; defringe remains in finalize.
+- Added staged-environment for wide concepts and scenes with a thumbnail readability preview, staged-texture with a square tile resize and raw preview, and the scene-2d purpose for wide environments or scenes with an art2d handoff, forbidden alpha, and area size QA.
+- **Asset generation.** Add the core template `hybrid-character` for the purposes ref-3d-character, ref-3d-turnaround and sprite-2d, the template `resolve --profile local-8gb` routes them to (`scripts/assetgen/data/template-profiles.json`). The API image node makes the base sheet or pose; a local SDXL stage refines it at 1024 px wide with IPAdapter conditioning from the approved character anchors (`anchor_target`) and one Canny ControlNet, batch 1 and a tiled VAE decode, then a 4x upscale model, a resize to `output_width` and a cut-out feed the one SaveImage. The reviewed prompt is one node feeding the image node and the positive encoder; the seed is a render param; the requires block declares profile local-8gb, the three node packs and the model files by name. The cut-out pack downloads its own InSPyReNet weight on its first run, which `requires.models` cannot declare, so get the user's yes or place the weight before the first run. A pose or depth ControlNet is the intended swap once known-nodes has that preprocessor. UNTESTED on RTX 5060: the local branch is untested on the RTX 5060 8 GB target hardware; nothing was generated or measured, sampler values are starting points to tune in the live task, and the user will test on that machine after merge.
+- Added the core template hybrid-environment for scene-2d, concept-2d and texture-tileable under the local-8gb profile: the 9router image node makes the API base, a local SDXL refine at 1024 px adds the IPAdapter style anchors (the template's anchor_target) and one Canny ControlNet at strength 0.45, then a tiled VAE decode, a 4x model upscale, previews and one SaveImage, with no cut-out; one reviewed prompt feeds the image node and the positive local encoder. The local branch is UNTESTED on the RTX 5060 8 GB target machine: nothing was generated or measured, peak_vram_gb and the sampler values are declared starting points, and the user tests it on that machine after the merge.
+- **Asset-gen template `hybrid-icon-ui`.** A core workflow template for the icon and ui-element purposes under the
+  local-8gb profile: the API image node makes the base image, a local SDXL stage refines it at low denoise with
+  IPAdapter conditioning from the approved style-lock anchors (`anchor_target` is the IPAdapter image input, no
+  ControlNet), then a tiled 4x upscale, a downscale to 2048 px and a cut-out that gives the saved image its alpha.
+  Previews show the API base, the refined image and a 64 px view; exactly one SaveImage writes the `-final` file. The
+  one reviewed prompt node feeds the API node and the positive encoder, and the template declares its `requires`
+  block (profile, packs and model files by name). UNTESTED on RTX 5060: the local branch is untested on the target
+  hardware (RTX 5060 8 GB); nothing was generated or measured, `requires.peak_vram_gb` is a planning estimate, and the
+  sampler values (IPAdapter weight, steps, cfg, sampler, scheduler, denoise) are starting points to tune in the live
+  task. The user will test on the RTX 5060 8 GB machine after merge.
+- **Asset generation.** Added staged-icon and staged-ui-element workflows. The icon workflow previews readability at 64 px, and the UI workflow previews a 256 px top-left crop for the nine-slice border.
+- **asset-gen.** Core template `local-variation` for `prop-2d` and `image-edit` (choose it with `--template
+  local-variation`): a seeded low-denoise SDXL variation of an approved base image with IPAdapter style anchors
+  (`anchor_target` IPAdapterAdvanced.image), fixed seed and sampler as rendered params, tiled VAE decode, the base
+  alpha joined back, previews and one SaveImage; no API call and no credit; requires profile local-8gb. UNTESTED on
+  RTX 5060: the local branch has not run on the target hardware, nothing was generated or measured; the owner tests
+  it on the RTX 5060 8 GB machine after merge.
+- **Tests.** `tests/assetgen.test.sh` reads a variant's own cases file `cases/<purpose>--<template>.json`, converts
+  every variant's workflow.ui.json back to workflow.json, renders every core template that declares `anchor_target`
+  with style-lock anchors (anchors reach the target, graph-lint --run passes, render --run is byte-identical on
+  repeat), and expects a core template with a local `requires.profile` to FAIL `graph-lint --profile api-only`.
+- **UnityVFX repo.** The UnityVFX repo (`com.cuvara.vfx`) is registered: `repos.unityvfx` and the engineering
+  modules `unityvfx.runtime`, `unityvfx.editor`, `unityvfx.sandbox`, `unityvfx.tests`, `unityvfx.package` and the
+  fallback `unityvfx.root`, with `.meta`, asmdef, recipe and package checks, the external checks `sandbox-capture`
+  and Unity tests (NOT_RUN or HUMAN_REQUIRED without an editor), and the obligation that a recipe change rebuilds
+  its `.vfx` and its capture. Facts record the Sandbox editor, VFX Graph and Sandbox Unity-MCP versions; the dev tool
+  `unity-mcp-cli` and the known issues `vfx-graph-internal-api` and `unityvfx-untagged` are added.
+  `unity-package` owns the modules and documents the package (scope row and package map).
+- **Untagged packages in the status scripts.** `factory-status.py`, `pin-plan.py` and `package-ready.py` know
+  `com.cuvara.vfx` and report a package with no tag and no client pin as untagged and unpinned, instead of failing
+  or reporting it READY.
+- **VFX commands.** `/rpg-factory:vfx-plan` (also `factory-cmd.py vfx-plan`) prints the deterministic plan of one VFX
+  effect through its five production steps (style profile, textures, recipe, capture, record) from
+  `scripts/vfx/vfx_plan.py`, and `/rpg-factory:vfx-lint` (`factory-cmd.py vfx-lint`) lints a
+  `<Name>.vfxrecipe.json` against the project's vfx-style profile with `scripts/vfx/vfx_style.py lint`. Both are
+  read-only and support `--json`. `vfx-lint` resolves a relative `--style` or `--spec` under the workspace authoring
+  repo, prints a short summary (or the `rpg-factory.vfx-lint/1` JSON) with the lint exit code, and refuses every
+  writing option (`--out`, `--output`, `--write` and their prefixes). Both verbs are listed in `help` with an example.
+- **VFX style profile.** New artifact kind `vfx-style` (`docs/schemas/kinds/vfx-style.schema.json`, skeleton
+  `templates/vfx/vfx-style.md`): one binding profile per project with the palette and colour ramps per element, HDR
+  intensity bands per importance tier (primary, secondary, ambient), phase timing ratios (anticipation, impact,
+  dissipation), texture conventions, allowed outputs, blend modes and shaders, per-platform budgets, the capture
+  viewing conditions and the asset-gen style the effect textures use. `docs/schemas/vfx-capture.schema.json` mirrors
+  the com.cuvara.vfx capture statistics (`cuvara.vfx-capture/1`).
+- **Registered kind `vfx-style`.** `registry/domains/vfx.json` lists `vfx-style` in the VFX domain's artifact kinds,
+  maps it to its kind schema and gives it the VFX direction lifecycle, so `artifact-lint` accepts the template and
+  profiles; `tests/vfx-workflow.test.sh` lints the fourth VFX template.
+- **VFX lint.** `scripts/vfx/vfx_style.py show` prints the resolved profile; `lint --style <profile> --recipe <file>
+  [--inspect <file>] [--stats <file>] [--spec <file>]` grades one effect against it and prints
+  `rpg-factory.vfx-lint/1` with one row per rule (recipe schema and VFX Graph version, timing sum and ratios, HDR
+  intensity, palette, texture size, flipbook grid and colour space, output type, blend mode, shader, capacity, system
+  count, texture memory and alive peak against each platform budget, capture conditions, recipe hash, spec match),
+  each PASS, FAIL, WARN or NOT_AVAILABLE when its input is absent. Exit 0 no FAIL, 1 a FAIL, 3 a required input
+  missing, 2 usage. The result names the recipe it graded (`inputs.recipe` with `path` and `sha256`).
+- **VFX production plan.** `scripts/vfx/vfx_plan.py` (`rpg-factory.vfx-plan/1`, rules in `scripts/vfx/data/plan.json`)
+  reports for one effect the state of the five production steps (style profile, texture gen-runs, recipe and built
+  asset, capture and lint, vfx-asset record; a lint result of another recipe is STALE), the missing inputs and the lead route, and writes nothing. Exit 0 PLAN
+  or NOT_VFX, 3 NEEDS_CONTEXT, 2 usage.
+- **VFX Graph adapter.** `scripts/adapters/vfx/vfxgraph.py` reads a text-serialized `.vfx` asset and its `.meta`
+  (asset GUID, system capacities, referenced GUIDs) and optional capture statistics, and checks that the statistics
+  belong to the asset; `scripts/adapters/vfx/unity.py` stays for Shuriken prefabs. None of the scripts needs Unity or
+  the network.
+- **Suite `tests/vfx-production.test.sh`.** A PASS and a FAIL case for every lint rule, NOT_AVAILABLE and the exit
+  codes, the plan states and step states, that the plan writes nothing, the adapter on a fixture `.vfx`, and a
+  sandbox in which any socket or subprocess use fails.
+- **VFX style module.** Module `authoring.vfx-style` (authoring `vfx/style/`) holds the project's `vfx-style`
+  profile, with the artifact-lint, artifact-trace and VFX quality checks of the other VFX modules.
+- **Gate `vfx-visual-review`.** New human gate in `registry/core.json`, listed in `domains.vfx.human_gates`: a person
+  judges the look, readability, overdraw and frame time of an effect in Play mode; agents never record this review.
+- **UnityVFX effects modules.** `registry/engineering/unityvfx.json` registers `unityvfx.effects` (`Effects/`, with
+  the recipe lint and the obligation that a recipe change rebuilds the `.vfx` and its capture), `unityvfx.library`
+  (`Library/`) and `unityvfx.samples` (`Samples~/`), owned by `unity-package`. The `vfx-spec-to-impl` handoff gains
+  the copy `unityvfx:Effects/`.
+- **Showcase event ids.** `domains.vfx.engineering_event_ids` gains `vfx.showcase.chain-lightning` and
+  `vfx.showcase.ground-slam`, described in the new `engineering_event_descriptions` map as showcase triggers of the
+  UnityVFX Showcase scene, not gameplay bindings.
+- **Production evidence on `vfx-asset`.** Optional `capture` (stats hash, seed, alive peak, contact sheet hash),
+  `style` (profile id and blob revision), `textures` (gen-run id, output hash, named transform, game texture hash)
+  and `lint` (state, report hash); `vfx-spec` gains an optional `style` profile id. The VFX templates show the
+  fields.
+- **VFX quality checks.** `scripts/checks/domains/vfx.py` adds `vfx-style-profile` (the profile resolves with
+  `scripts/vfx/vfx_style.py`, is binding and the only live one), `vfx-spec-style` (spec budgets and phase shares within
+  the profile's bands), `vfx-asset-capture` (capture evidence well formed and equal to its `stats.json` when found;
+  a `.vfx` asset without capture evidence is HUMAN_REQUIRED), `vfx-asset-style-lint` (the lint is bound to the
+  profile's current blob revision and the capture's stats hash and is recomputed with `vfx_style.py lint`; a mismatch
+  is FAIL) and `vfx-asset-textures` (every game texture traces to an approved gen-run that recorded its output hash,
+  else FAIL past draft). Look, readability, overdraw and frame time stay HUMAN_REQUIRED for every `vfx-asset`
+  (`vfx-visual-review` for non-`.vfx` assets).
+- **VFX production architecture doc.** `docs/architecture/vfx-production.md` describes the chain from the vfx-style
+  profile through textures, recipe, capture and vfx-lint to the human review and the `vfx-asset` record: which repo
+  owns each leg and what stays `HUMAN_REQUIRED`. `docs/architecture/README.md` links it.
+- **vfx-graph touchpoints.** `rpg-factory:vfx-graph` is named in the factory-core skill table, the skill-contract
+  diagram, the README diagram, tables and counts, and `docs/architecture/overview.md`.
+- **vfx-graph routing and dogfood coverage.** `tests/routing.test.sh` has scenarios for a UnityVFX recipe and `.vfx`
+  build (unity-package leads, tech vfx-graph), an editor verb, runtime-only code (no vfx-graph) and an authoring
+  `vfx/assets` path; `tests/fixtures/routing-golden.json` carries the new cases; `tests/dogfood.sh` gains the
+  `tech-vfx` effect scenario; `evals/vfx-graph-effect/` adds a prompt and five graders.
+- **Operating lesson.** `skills/factory-core/references/parallel-work.md`: a `terminal_handle_stale` answer from
+  `orca terminal read` does not prove a task lead ended; check `orca orchestration worker-list --run <its run>` and
+  the lead's own Run messages before dispatching a replacement lead.
+- **Backlog.** `docs/plans/backlog.md` topic `vfx-graph-production-followups` lists ten follow-ups from the
+  vfx-graph-production plan.
+- **Pipeline gate.** `factory-pipeline.py gate` now also checks each run lead file (plan, report, backlog) on the integration HEAD with the English-only rule of `scripts/lib/english.py`, honouring `tests/fixtures/english-allow.txt` from the same HEAD, and blocks with the file, the first offending line number and the rule, so a non-English line is caught before the PR and not only by CI. `status` shows the same blockers as `gate blocker:` notes.
+
+### Changed
+
+- **Affected suites.** A change to `scripts/lib/rpgf_guard/__init__.py`, the package `scripts/lib/gitguard.py` loads by a
+  static `spec_from_file_location` path, now selects the suites that reach `scripts/lib/gitguard.py` instead of every
+  suite: the loader gives the loaded package an importer edge. A package loaded by a computed path stays unsure, and the
+  suite reuse hashes keep the conservative rule. The lines of `tests/affected.py` are wrapped to 120 characters.
+- **asset-style.** The skill now carries the style workflow: art-bible-first bootstrap (camera, palette, lighting,
+  proportions, material rules, negative prompts), a rights-clean reference set, exploration runs, anchors and
+  rejections picked by a person, and style init, derive, bump and report. The asset-gen reference `style-lock.md` moved
+  into it, and `asset-gen/SKILL.md` now points to `rpg-factory:asset-style` instead.
+- **Asset generation docs.** The asset-gen, comfyui and asset-style skills and the assetgen domain doc document batch runs (repeated `run_workflow`, `--max-outputs`), the `discard` verb and `finalize --discard-qa-fail`, `finalize --pixel-grid`, and experimental sheet mode (`sheet-hint`, `slice`, `--rows`/`--cols`), with the full finalize step order.
+- Asset generation: the spend budget follows one rule with and without a sheet. It counts generations made, so a discarded output still counts (a discard never refunds a generation) and a sliced sheet counts as one generation whether or not its cells were discarded. `budget` text says how many counted outputs are discarded (`N used (n outputs, d discarded + f failed attempts)`); `budget --json` and finalize's `budget` key add `discarded`, and `sheet_cells_discarded` next to `sheet_cells` when the run has a sheet.
+- Asset generation: the `- Sheet:` line of `run.md` counts the cells that are still outputs and names the discarded ones separately (`-> N outputs, D discarded (sheet.json, discards.json)`).
+- Asset generation: `style report` counts distinct selected anchors and selected anchor copies separately in the `tone.tolerance` suggestion (`--json`: `anchors` and `anchor_copies`; text: `<a> selected anchor(s) (distinct); <c> selected anchor copy/copies`), so one anchor selected by two runs is one anchor and two copies.
+- Asset generation: the engine writes and reports fetch evidence without a host. `finalize` rewrites an older `<run>/fetch.json` so every URL keeps only its path and query (the part the output filter classifies files by), and the run record names no scheme, host or port. A `fetch.json` that still has hosts keeps working, and a host-free one filters the same files.
+- Asset generation: a model kind `annotators` (preprocessor and annotator models, for example the `DepthAnythingPreprocessor` and `DWPosePreprocessor` files) is part of the local node registry, an extra model kind a template may name in `requires.models` (like `loras` and `vae`, it is not in the hardware profiles' model list, so the ComfyUI Desktop setup check is unchanged) and the local provenance record, so such a model is recorded with its node, name and sha256 like a checkpoint, LoRA or upscaler, and an unknown preprocessor kind, node or undeclared pack still fails lint. The disabled DWPose model inputs (`None`) are not recorded as models.
+- Asset generation: provenance and the graph style lint treat `KSamplerAdvanced` like `KSampler`: the sampler row (its `noise_seed` is recorded as `seed`, with steps, cfg, sampler and scheduler), the generation inputs, the requested size, the literal CLIP text check, the ControlNet and tiled-VAE walks and the local registry all cover it.
+- Asset generation: `lint` reads `known-nodes.json` once per invocation instead of once per template; the lint and graph-style results are unchanged.
+- Asset generation: the `- Fit:` line of `run.md` and the fit and defringe docstrings in `assetgen.py` describe what the code does (fit pads alpha-channel outputs with a mismatched orientation and keeps the originals in `raw/`; defringe keeps its input in `outputs-raw/`).
+- Asset generation templates: `ui.positions` places chosen nodes of a template's `workflow.ui.json` layout. The hybrid and local templates (`hybrid-character`, `hybrid-environment`, `hybrid-icon-ui`, `local-variation`) use it so no wire crosses an unrelated node; only node positions changed, never nodes, links, params or widget values, so the golden workflows are unchanged. A render that adds style-lock anchor nodes to such a template drops `ui.positions` and uses the computed layout, so the added References nodes never overlap the fixed groups.
+- **comfy-desktop-setup.** The skill's ordered steps now end with an explicit step 6 that saves `hardware-profile.json`
+  with the existing `comfy-desktop-setup.py --check --json` redirect (exit 3 is expected), and the skill states that no
+  command in this repo writes the model-hash cache yet, so local model sha256 stay unverified until one exists.
+  `tests/comfy-desktop-setup.test.sh` runs the documented save step into a temp state dir.
+- **Docs.** `docs/architecture/multi-discipline-factory.md` states the current number of tech skills, counted from the
+  registry.
+- **Asset-gen lint checks render targets.** `assetgen.py lint` now FAILs a template whose `anchor_target` names a
+  missing node or input or an input that cannot take anchors, or whose `primary_node` is missing or not a generation
+  node (or that has more than one NineRouterImage and no `primary_node`), with the messages render already used;
+  before, only render refused it. Render behaviour is unchanged.
+- **asset-gen.** The comfyui skill's Idioms gain an authoring rule for comfy-mcp: only the rendered graph of the
+  purpose's template (core or a game-layer `extends`) runs; it passes `lint`, `graph-lint` and a live
+  `validate_workflow` before any `run_workflow`; a graph patched with `set_workflow_slot` or edited by hand runs only
+  after a new `render`; and no free-form graph runs (a gallery template or `generate_image`). asset-gen step 6 now runs
+  `assetgen.py graph-lint --run <run>` before `validate_workflow` (exit 1: no `run_workflow`), its Rules name the
+  authoring rule, and the review checklist requires `workflow.json` to be graph-linted as well as validated live.
+- **Asset-gen skills.** `asset-gen`, `comfyui` and `comfy-desktop-setup` now state the rules for hybrid and local ComfyUI workflows: read the `gpu`, `torch` and `profile` rows of `comfy-desktop-setup.py --check` first, resolve with `--profile`, never run a local template on a lower profile, graph-lint the template with `--profile`, never install a pack or download a model without the user's yes, and report the profile, the local models and the seed. The old "no local models" sentence is superseded for machines whose profile meets a template's `requires.profile`. A post-process node may now produce the deliverable when the purpose needs it, named per template. `comfy-desktop-setup` documents the new `comfy-cli`, `gpu`, `torch`, `profile`, `packs` and `models` rows and the exact command that saves `--check --json` as `<state>/assetgen/hardware-profile.json`, which `resolve --profile auto` reads and nothing else writes.
+- **Untested on target hardware.** The local and hybrid branch is UNTESTED on RTX 5060 (8 GB): the user tests it after merge. No generation, VRAM number or quality result is claimed.
+- **asset-gen.** The `asset-gen` (step 6) and `comfyui` run sequences call `fetch_outputs` again with `url_only=true`
+  right after the fetch and save its result verbatim as `<run>/fetch.json`; the domain doc states the observed
+  PreviewImage behaviour and the `previews/` rule instead of calling it unverified.
+- **Asset generation.** Icon and sprite-2d outputs are padded to the expected aspect when needed.
+
+- **Asset generation.** Lint refuses a game layer inheriting `qa.size.fit` pad from icon or sprite-2d while overriding `qa.size.mode`, alpha or allow_swap incompatibly; set `qa.size.fit` none in that game layer.
+- **asset-gen.** `assetgen.py` hooks `style derive` up through the return value of `style_cmd.add_parsers` instead of
+  reading argparse private attributes (`_actions`, `_SubParsersAction`); `style derive` behaves as before.
+- **Asset generation docs.** The asset-gen domain doc and `scripts/README.md` now document `assetgen.py style init`, `derive`, `bump` and `report` and the external anchor (`promote-anchor --external`) with its human gate: a person activates the anchor and attests its source.
+- **Asset-gen tests.** `tests/assetgen.test.sh` reads the core purposes, styles and templates from
+  `templates/assetgen/` instead of hard-coded lists: the core list count, the full lint PASS count, the listed-id
+  check, the golden render and `workflow.ui.json` loops, the template prompt-link loop and the style lock data
+  checks. Extra render params (the `image-edit` reference image) come from an optional
+  `tests/fixtures/assetgen/cases/<purpose>.json`, which can also name template variants rendered against
+  `golden/<purpose>--<template>.json`. A new core purpose or template no longer needs an edit of the test; the
+  assertions and the pass count are unchanged.
+- **asset-gen.** The asset-gen and comfyui skills, the asset-gen domain doc and `scripts/README.md` now describe
+  `finalize` in place of the separate defringe, embed and qa chain, the light review tier, and the `budget` check
+  before each `run_workflow`; the comfyui skill and the domain doc state that image QA reads the real returned size.
+  The conclusion of `docs/plans/assetgen-batch/probe.md` is reworded to one unambiguous decision: the optional node
+  `n` parameter is dropped (the gateway ignored `n` greater than 1) and batch variants are separate calls.
+- **asset-gen.** The domain doc `docs/architecture/domains/assetgen.md` gains a "Generation data" section: the ten core
+  purposes with their default template and handoff domain, the seven staged templates and the legacy `image-generate`
+  and `image-edit`, the template ui block, the workflow style guide with every `graph-lint` rule id, the node registry
+  and `nodesync.py`, and the limits (API and core image nodes only, no generation quality from extra nodes,
+  `PreviewImage` files through `fetch_outputs` unverified until the live end-to-end run). Its quality rules add
+  `gen-run-workflow-style` (WARN), and the skills section names `graph-lint --run` before `validate_workflow` and the
+  comfyui authoring rule.
+- **asset-gen.** The domain doc moves `finalize` out of the gen-run record fields into its own paragraph, and the
+  fringe repair now reads `defringe --force`, then `finalize`, then both image reviews again, as the skills do.
+- **asset-gen.** `scripts/README.md` names the new `assetgen.py` verbs and modules.
+- **asset-gen.** The `asset-gen-icon` eval criteria follow the staged template flow: `graph-lint --run` before
+  `validate_workflow`, `budget` before `run_workflow`, `finalize` after `fetch_outputs`, and the light review tier in
+  which Claude's own image review is optional.
+- **Suite jobs run the planned cases.** A CI suite job passes the cases `scripts/ci-plan.py` planned to
+  `tests/run-all.sh --only-cases` (handed to the suite as `--case`), so a suite with a case map runs only the affected
+  cases; a plan row with `ALL` runs every case, and a case subset publishes no suite PASS record.
+- **Dispatch base.** `workflow_dispatch` gains a `base` input (a sha or a ref the checkout has, e.g. `origin/main`) used
+  when `full` is false, so such a run plans only the suites affected since that base; an empty or unusable base still
+  plans every suite.
+- **CI workflow.** `.github/workflows/tests.yml` runs one matrix job per affected suite (`plan` job, then `suite`) instead
+  of the whole `run-all` on every PR; the inline checks run on both OSes. `workflow_dispatch` with `full=true` (the
+  default) runs every suite. A release runs the full matrix on its commit besides the local
+  `tests/run-all.sh --release` gate (`docs/releasing.md`).
+- **Required check.** `ci-ok` is the single required check: branch protection must require only `ci-ok`. The old
+  `run-all (no workspace, <os>)` checks no longer exist, and the per-suite job names change with every plan.
+- **QA policy wording.** `factory-pipeline.py` QA specs and the `qa_tiers` description follow the
+  affected-only CI: CI runs the affected suites per change, `ci-ok` must be green before merging, and
+  `workflow_dispatch` with `full=true` runs every suite.
+- **Merge gate wording.** `skills/delivery/references/delivery.md` calls CI the merge gate (`ci-ok`) in the QA tiers
+  table and bullet, because CI runs only the suites a change affects.
+- **Pipeline.** Detect Codex availability from its Orca account, login, or authenticated API provider.
+- Pipeline routing reads the Codex config through the shared codexconfig reader; behaviour is unchanged.
+- **Registry.** The `comfyui` and `comfyui-desktop` service ports are marked as hints (Desktop picks a free port per start); `comfyui` Setup points to `comfy-desktop-setup`.
+- **Delivery policy: stacked dispatch.** `skills/delivery/references/delivery.md` section 4 "Stacked dependents"
+  (`policy:stacked-dispatch`) states when a dependent task stacks on its one in-flight dependency (a sibling
+  `<topic>-<id>` worktree cut from the dependency's tip), that it implements at once but verifies only after the
+  dependency's review PASS SHA is in its HEAD, merges the dependency (never rebases) and is integrated after it.
+  `docs/pipeline-cli.md` documents the `sync` verb, the stacked `status` notes and `cleanup` lines, the dispatch and
+  verdict refusals, the gate rules and the selected-suite pre-flight; `skills/factory-core/references/parallel-work.md`
+  records the operating lessons with their reasons.
+- **QA.** The affected-suite selection of the workspace reader guard (`scripts/checks/workspace-readers.sh`) is verified
+  against what the guard reads: it greps only `scripts/` and `tests/` under its root, so a change there (nested fixtures
+  and the guard itself included) selects it, hooks and registry fragments select it as global inputs, and a skills or
+  docs change does not. `tests/affected.test.sh` covers each of these cases.
+- **Delivery.** `skills/factory-core/references/parallel-work.md` records that a message sent to an Orca dispatch that
+  has already finished starts a follow-up worker: lead messages go only to the run of a live task lead, and a session's
+  context goes into its start prompt.
+- `factory-pipeline.py validate` now prints a `NOTE` (also in `--json` `notes`) for each recorded review or QA verdict of
+  a task, or integration QA of a repo, that a later plan change made stale (objective, paths, acceptance, checks or
+  agents changed since it was recorded), as `plan-edit` already did. Read-only: a note, never an error or another exit
+  code; no record, no note.
+- `factory-pipeline.py plan-edit` reads the edited copy once through `read_plan` (same `cannot read edited copy` error,
+  same `no_worktree_markers` handling) and writes exactly the bytes it validated. No behaviour change.
+- **Pipeline gate.** `factory-pipeline.py gate` keeps the integration QA (or the tier XS lead QA) current when every
+  file changed since its SHA, an ancestor of the integration HEAD, is a run lead file (the plan file, its `report.md`,
+  the `backlog.md` beside it), and prints a NOTE: a report-only commit no longer forces a workspace QA rerun. Any other
+  file, a non-ancestor QA SHA or a git failure still marks it STALE.
+- **Pipeline gate.** The gate blocks a run lead file on the integration branch that holds machine-specific path text,
+  naming the file. The rule lives in `scripts/lib/plan_paths.py` and is shared with the portable-plans case of
+  `tests/parallel-policy.test.sh`, so CI and the gate cannot drift.
+- The generic pipeline defaults (`skills/delivery/pipeline-defaults.json`, used with `--registry none`) name the built-in Claude Code subagent type `Explore` for read-only scouts instead of the RPG plugin's `rpg-factory:factory-explorer`, so a dispatch in a project without the plugin names an agent type that exists there; the RPG registry keeps `rpg-factory:factory-explorer`. `tests/delivery-generic.test.sh` checks both types, the subagent policy of both, and the type a lead and implement dispatch names.
+- **Language policy.** The registry `english-only` global rule now covers everything written: code, comments, docs,
+  changelogs, commit messages, PR and issue text, plan files (including the harness plan-mode file), briefs and specs
+  for agents, messages between sessions, artifacts and memory files. Only the report to the owner (chat replies, status
+  updates, questions, the final report) uses the workspace report language. `report.md`, `delivery.md` section 3 and
+  the plugin `CLAUDE.md` state the policy.
+- **Pipeline.** Launch notes travel through the spec file, never the `--prompt` command line: the Orca prompt is only
+  `Read your task spec at <path> and follow it.`, and the planner's request and every session note live only in the
+  spec, covered by the spec file name's digest. cmd.exe misreads parentheses and quotes on the command
+  line, which once failed a lead launch with `unknown option '-FilePath'`.
+- **Affected suites.** `tests/affected.py` no longer treats every `scripts/lib` module that touches `sys.path` or
+  `importlib` as unsure for selection. It resolves the plugin's own idiom statically (`sys.path.insert/append` of a
+  directory built from `__file__` and string literals, and the `rpgf_guard` package loader in `gitguard.py`), so a
+  change to `scripts/lib/workspace.py` or `scripts/lib/fstate.py` selects the suites of their real importers
+  instead of every suite (75 to 55 and 75 to 50 suites). Computed entries, `importlib.import_module` and
+  `__import__` stay unsure, and the suite reuse hashes keep the conservative rule.
+- **docs: integration QA treats run-all exit 6 as NOT_RUN and falls back to the no-base run.** `delivery.md` (section
+  10 "QA tiers", row Integration QA), `parallel-work.md` ("Integration QA is scoped too") and `docs/pipeline-cli.md`
+  (integration QA paragraph) now say that exit 6 from `tests/run-all.sh --workspace-only --base <plan base>`
+  (nothing the change reaches) is NOT_RUN, never a pass, and that integration QA then runs
+  `tests/run-all.sh --workspace-only` without a base and grades that run, as the integration QA spec of
+  `factory-pipeline.py dispatch` already says.
+- **run-all: an affected run that reaches no check is NOT_RUN (exit 6), never a pass.** With a base (`--affected`,
+  `--inline-only` or `--workspace-only --base`), a run with 0 passed, 0 failed and every skip counted as not affected
+  still prints `run-all: nothing the change reaches: no check ran (not affected: N)` after the summary, then
+  `run-all: exit 6 = NOT_RUN: no evidence; run without --base (or with --only-suites) for a verdict`, and exits 6
+  instead of 0: nothing ran, so there is no evidence to grade. The result record's exit is 6 and no suite PASS record
+  is written; exit codes 0-5 keep their meaning.
+- **run-all: an affected run that reaches no check passes.** With a base (`--affected`, `--inline-only` or
+  `--workspace-only --base`), a run with 0 passed, 0 failed and every skip counted as not affected now exits 0 and
+  prints `run-all: nothing the change reaches: no check ran (not affected: N)` after the summary. Any other run with
+  0 passes (a skip for another reason, no base, `--only-suites` or `--within` alone, a full run) and any failure still
+  exit 1; such a run publishes no suite PASS record.
+- **Guards.** The english-only advisory now covers every rpg-factory checkout and each of its linked worktrees,
+  wherever they lie on disk: the git guard (commit, gh, orca text and the Agent tool prompt, also `git -C <checkout>`
+  from an unrelated directory) and the file guard share one checkout detector (`workspace.plugin_checkout`, no git
+  call). The file guard no longer treats another plugin's checkout as governed; unrelated directories still get no
+  opinion.
+- **QA.** The workspace reader guard (jq readers map the registry default workspace on the same line, Python readers use the shared helper) is now the read-only check `scripts/checks/workspace-readers.sh [ROOT]`, a run-all guard line that `--within` task QA also runs when the change reaches it. The `tests/workspace-default.test.sh` self-test calls the script and asserts its exit codes.
+- **Pipeline: fewer subprocesses per verb.** `factory-pipeline.py` computes `git rev-parse` and `git worktree list` once
+  per repo and probes each agent once per process (never cached across processes), so `status`, `gate`, `dispatch` and
+  `verdict` start fewer processes with byte-identical output.
+- **Pipeline: a re-QA after a QA FAIL runs only what the failure needs.** With `--failed-suites`, the QA and re-verify
+  command is `tests/run-all.sh --affected --base <failed candidate> --within <failed suites + task check suites the fix
+  delta reaches> -j 1`, no longer all the task check suites joined with the failed ones (`docs/pipeline-cli.md`).
+- **Pipeline: the guard scripts are no longer listed as left to CI.** The `Left to CI (N affected suites ...)` line of
+  the dispatch spec and the QA tier command leave out `scripts/checks/english-only.py` and
+  `scripts/checks/portable-paths.py` (`WITHIN_GUARDS` in `tests/run-all.sh`), which `--within` already runs.
+- **Task QA.** Scoped task QA (`tests/run-all.sh --affected --base <b> --within <suites>`) also runs the English-only and
+  portable-paths enforcement lines when the change reaches them, so a breach fails task QA instead of only the merged tree.
+- **Affected selection.** A change to `scripts/checks/netcode-headless.sh` now selects `tests/run-all-parallel.test.sh`
+  (the netcode evidence prune case) through an explicit `EXTRA` mapping, not through a literal path mention.
+- **Symbol-level case reach.** A case map may name a top-level function, class or module-level name of a Python file
+  (`PATH::NAME`, `PATH::*` for the whole file). `tests/affected.py cases [--base REF]` maps the changed lines
+  (`git diff -U0` against the merge-base) to top-level functions and classes with ast. It then selects only the case
+  groups whose named entries reach them through the file's own scope-aware static references. So a change inside one
+  `cmd_*` verb of `scripts/factory-pipeline.py` no longer runs every case group of `tests/pipeline.test.sh`. Anything
+  unsure keeps the file-level reach: module-level code, imports, decorators, an added, deleted or renamed function, a
+  parse failure, a helper `main()` or other import-time code reaches, an unnamed helper of a module with dynamic name
+  lookup, or a file list that is not the changed set from that base.
+- **run-all passes its base to case selection.** `tests/run-all.sh --affected --base B` hands `--base B` to
+  `affected.py cases`, so the changed line ranges come from the same merge-base as the changed files.
+- **Pipeline model policy.** `pipeline.models` (registry and `skills/delivery/pipeline-defaults.json`) replaces
+  `profiles` with `routes`: each step (`lead`, `planner`, `explore`, `mechanical`, `impl`, `impl-risk`, `ui-draft`,
+  `qa`, `qa-risk`, `fix-1`, `fix-1-risk`, `fix-2`, `fix-2-risk`, `review`, `ui-review`) names a `use` and a `chain` of
+  `{agent, model, effort}` entries, the first the default and the rest fallbacks, taken from the dev-flow routing
+  sample. `scope` is widened to every model and effort the default routes use, and `check()` rejects a chain entry
+  outside the scope, an unknown or missing step, an empty chain and an agent not in `pipeline.agents`; a policy that
+  still carries `profiles` fails. `resolve(policy, agent, role)` stays as a thin wrapper over the routes, so current
+  callers keep working. The personal override file (`$RPG_FACTORY_MODEL_POLICY`, else `<state>/model-policy.json`)
+  may carry `routes`, `lead` and `prices` instead of `profiles`.
+- **Pipeline dispatch.** Every session `planner` and `dispatch` start (planner, task lead, implement, review, verify,
+  task QA and integration QA) resolves through the step routes (`model_policy.resolve_step`) over the agents
+  available now, replacing the profiles and `review_pairing` as the model source. Implement runs the grade's step
+  (`mechanical`, `impl`, `impl-risk`) and prefers the planned implementer; review and verify run `review` and prefer
+  an explicit reviewer; QA runs `qa` (`qa-risk` for heavy work, and for integration QA when a task of the repo is
+  heavy). Review and QA avoid the implementer's family; when only that family is up the route is the same-model
+  fallback `SAME_MODEL (fallback: <agent> unavailable)` and the reviewer record keeps it as before, so `verdict` and
+  the gate handle SAME_MODEL unchanged. Each dispatch prints
+  `model: <task> <role> -> <agent> <model> <effort> (step <step>: <why>)` with the skipped entries in the why;
+  `status`, `validate` and `subplan validate` print the step routes too (`--json` model entries carry `step` and
+  `why` and no longer the `role` key).
+  `--agent`, `--model` and `--effort` stay explicit overrides inside the scope (an unavailable `--agent` is still
+  dispatched, with a stderr warning). Docs: `docs/pipeline-cli.md`
+  "Model routing".
+- **Delivery policy.** `skills/delivery/references/delivery.md` section 10 states step routing: the "Which model"
+  table maps each role to a step, the agent comes from that step's chain (preferring the agent `agent_routing` names),
+  and review and QA avoid the implementer's family. "Model choice" covers the routes and their scope, the personal
+  override and the dev-flow routing file, fix rounds (`fix-1`, then `fix-2`, then BLOCKED for the run lead), the lead
+  context handoff at `handoff_at` and cost; the detail lives in `docs/pipeline-cli.md`. Profiles are no longer named
+  as the model source there, in `skills/factory-core/references/parallel-work.md` or in `scripts/README.md`.
+- **Delivery.** `skills/delivery/references/delivery.md` and `docs/pipeline-cli.md` document `factory-pipeline.py nudge`
+  and `dispatch --note-file`: the run lead nudges a session that shows no progress a few minutes after launch, and
+  extra notes go through `--note` or `--note-file`, never appended to `--prompt`.
+  `skills/factory-core/references/parallel-work.md` gains the two lessons behind them (a start prompt left unsubmitted
+  for about 30 minutes; `unknown option '-FilePath'` when a note with quotes was appended to `--prompt`).
+- **Delivery defaults (tests only).** `tests/workflow.test.sh` pins the default Agent-tool runners
+  (`pipeline.agents.<agent>.agent_runner`: `codex:codex-rescue` for Codex, `general-purpose` for Claude) in
+  `registry.json`, `registry/core.json` and `skills/delivery/pipeline-defaults.json`, and checks that a codex-routed
+  workflow node dispatches with `subagent_type` `codex:codex-rescue`. The test comment records the upstream evidence:
+  openai/codex-plugin-cc ships plugin `codex` with agent `codex-rescue` (`plugins/codex/agents/codex-rescue.md`).
+- **Pipeline.** `status <plan>` flags a test slot left by a verify dispatch: a slot whose holder is alive (or cannot
+  be checked) in a task worktree of the plan (or one of its children) after that task's verify reported (a `qa`
+  verdict, or a `review` FAIL, of the task or a subtask, recorded at or after the slot's start) or a worker of the
+  task's Orca Run in that checkout was released. It prints `Slots: LEFT BY VERIFY ...` with the slot, PID, checkout,
+  what reported or was released and when, and the stop command for that PID only, adds a note on the task row and
+  puts the command first in `next`. Status stays read-only: it never runs the command, and it reuses its one
+  `worker-list` call. With `--json` the flag is a stderr line only (the schema's slot entries take no extra field).
+- **Pipeline.** The plain `tier -- <factory-context.sh args>` and `--context-json` forms measure changed lines too,
+  against the same `pipeline.tiers.XS` `max_changed_lines` as `tier --plan` and the gate (they used to count files
+  only). With a checkout they count `git diff --numstat` over the snapshot's files plus the lines of untracked ones,
+  against the merge-base with `HEAD` of the repo's `branch_diff_base` (the branch scan), else of the `--base` of the
+  args (so `tier -- --repo <key> --paths <files> --base <b>` counts the committed lines since `<b>`), else against
+  `HEAD`. The output names what was measured: `changed lines: <n> (<basis>)` or
+  `changed lines: not measured (no checkout)`; `--json` carries `lines_basis`, and `changed_lines` only when something
+  was measured (`tier --plan` without a checkout no longer reports 0).
+- **Pipeline.** The base health hint of `dispatch --phase lead` (`gh run list --branch <base> --limit 1`, print only)
+  is also written into the lead spec as a `Base health:` line, so the task lead sees it, not only the run lead; the
+  stderr line is unchanged.
+- **vfx lead.** `skills/vfx/SKILL.md` runs the five-step production loop of one effect: the approved vfx-style
+  profile, textures through `rpg-factory:asset-gen` (stop at `assetgen-approval`), the `vfx-spec-to-impl` handoff to
+  the `unity-package` leg with `rpg-factory:vfx-graph`, capture evidence and vfx-lint (stop at the human Play-mode
+  review `vfx-visual-review`), and the `vfx-asset` record. New references `style-profile.md` and `production-loop.md`;
+  the input handoff is named `gameplay-event-to-vfx`; the vfx lead and its scripts still never launch Unity.
+- **asset-gen and unity-package.** asset-gen names the vfx purposes and the handoff to `rpg-factory:vfx`;
+  unity-package lists the modules `unityvfx.effects`, `unityvfx.library` and `unityvfx.samples` and loads
+  `rpg-factory:vfx-graph` for effect work.
+- **Pipeline.** A task marked tier XS may sit inside a multi-task plan, so a small prose follow-up found mid-run no
+  longer needs a full task with its own task lead. `validate` accepts a task tier XS in a plan of any size when every
+  owned path is prose and within `pipeline.tiers.XS` (no contract or generated path), and still refuses a non-prose or
+  oversized one; a plan tier XS is still a one-task plan. The run lead edits and commits the task on the `topic`
+  branch, dispatches the cross-model review, then runs the task tier command as lead QA (note
+  `tier XS: lead ran task suites`), exactly as in the one-task form; `dispatch`, `status` and `gate` treat it the same
+  way, and no dependent stacks on it. That lead QA replaces the integration QA only in a one-task plan; a multi-task
+  plan still runs its integration QA (`skills/delivery/references/delivery.md` section 10 step 1 and the QA tiers
+  table, `docs/pipeline-cli.md`).
+- **Asset-gen suite speed.** `tests/assetgen.test.sh` is the slowest suite (about 4 min on Linux CI, over 40 min on a
+  Windows host, where every process start costs 0.5-1.5 s), so it now counts processes instead of work. Every `AG` call
+  is served by one interpreter for the whole run (`tests/fixtures/assetgen/agserver.py`: argv, working directory, the
+  `ASSETGEN_*`/`RPG_FACTORY_*` variables the cases set, stdout, stderr and the exit code carry over; a plain process
+  is the fallback). The render-golden loop (every core purpose and variant against its golden workflow) and the
+  ui-workflow loop (every `workflow.ui.json` converted back with the stdlib converter, now `ui2api.py`) each run in one
+  interpreter (`loops.py`), jq runs with `-b` on Windows instead of behind a `tr` process, and the lint and graph-style
+  rows are read from one jq call instead of one per template. No assertion was dropped or weakened: every PASS line and
+  its count is unchanged.
+- **Asset-gen suite case groups.** The suite is a list of 41 named case groups with `--case NAMES` (alias `--only`) and
+  `--list-cases`; a group that reads another group's state names it in `case_deps` and the prerequisite runs first,
+  once. `ASSETGEN_TEST_TIMES=1` prints the wall time of each group and `ASSETGEN_TEST_PLAN=1` the groups a selection
+  would run. `# case-map:` header lines list the inputs of each group (`tests/affected.py` case map). Measured with
+  `tests/affected.py cases`: only `loops.py`, `ui2api.py` (render-golden, style-cli, ui-layout and ui-workflow),
+  `templates/assetgen/gen-run.md` and `docs/schemas/kinds/gen-run.schema.json` narrow the selection today; the engine modules, the data JSON, the quality plugin and the fixture trees reach the engine
+  or `agserver.py` and still select all or nearly all groups (a finer reach graph belongs to `tests/affected.py`). The
+  server also stops when the suite process is gone and a call it had already taken fails visibly instead of running twice.
+- **Pipeline: task QA is scoped.** The verify and QA specs name `tests/run-all.sh --affected --base <review base>
+  --within <check suites> -j 1`: only the suites the plan's checks name run, each with its affected cases, and the rest
+  of the selection is left to CI. Integration QA names `tests/run-all.sh --workspace-only --base <plan base>`, which runs
+  only the workspace checks the change reaches. The stderr selection line reports the scoped count and the suites left
+  to CI.
+- **Pipeline: `validate` asks checks to name the suites that test the changed behaviour.** The warning that checks
+  contain test suites is replaced by that rule.
+- **Tests: `tests/pipeline.test.sh` starts fewer processes.** It loads `scripts/factory-pipeline.py` from a bytecode
+  cache under its temp dir, reuses repeated dispatch runs and runs stdout and stderr checks in one process; every
+  assertion is kept. Its case map still selects every case for a change to `scripts/factory-pipeline.py`, because
+  every case runs it.
+- **QA policy: scoped task QA, CI as breadth gate, affected workspace checks.** Task QA now runs only the task's
+  check suites, each limited to the cases the change reaches (`tests/run-all.sh --affected --base <base> --within
+  <check suites> -j 1`); the suites outside the task's checks are left to CI, the breadth gate: it runs every affected
+  suite on Linux and Windows per PR, and its `ci-ok` must be green before merging. Integration QA runs
+  `tests/run-all.sh --workspace-only --base <plan base>`, only the workspace checks the change reaches (all of them
+  without a base and in `--release`). A plan task's `checks` name the suites that test the changed behaviour (the
+  precise set); the verify session may add one it finds missing and says so. Low memory: run `-j 1`, one task QA at a
+  time, and a task lead reports NOT_RUN after one retry instead of looping, because verify sessions lost their tier
+  run many times when Claude Code stopped background shells under low memory. Updates `delivery.md` section 10,
+  `parallel-work.md`, `CLAUDE.md` and `tests/README.md`.
+- **Asset generation.** Use staged-turnaround for ref-3d-turnaround.
+- **Asset generation.** The image-edit and sprite-2d purposes default to staged-edit and staged-sprite. The legacy image-edit and image-generate templates remain unchanged and selectable with --template.
+- concept-2d now renders with staged-environment and texture-tileable with staged-texture; saved files receive the -final or -albedo suffix, while image-generate and image-edit remain unchanged.
+- **Asset generation.** Icon and UI element purposes now default to their staged workflows. The legacy image-generate and image-edit templates stay unchanged, with an icon--image-generate golden covering the legacy icon render.
+- **Asset generation.** Legacy-shape assertions in tests/assetgen.test.sh select their templates explicitly so purpose defaults can change independently.
+- **`package-ready.py` refuses an unreleased repo.** A package repo with no `v*` tag is NOT READY unless
+  `--first-release` is given, and a repo with no git remote or no `CHANGELOG.md` is NOT READY with that reason
+  (before: READY for an untagged repo, a traceback for a missing changelog).
+- **`pipeline.no_worktree_markers`** gains `Sandbox~/ProjectSettings/ProjectVersion.txt` (also in
+  `skills/delivery/pipeline-defaults.json`), so a package repo with a nested Unity Sandbox project gets no task worktree.
+- **Unity gates name the Sandbox exemption.** `unity-batch` and `unity-asset-edit` now cover the user's Unity
+  projects and exempt the agent-owned UnityVFX `Sandbox~` project (module `unityvfx.sandbox`); their match patterns
+  are unchanged and `tests/git-guard.test.sh` pins them.
+- **unity-mcp used_by.** Registry dev tools `unity-mcp-cli` and `unity-mcp` list `vfx-graph` in `used_by`
+  (`registry/core.json`, rebuilt `registry.json`);
+  the `vfx-graph` Tools section names `unity-mcp`.
+- **vfx-plan steps.** The recipe and capture steps name the `rpg-factory:unity-package` leg for a change to the
+  `com.cuvara.vfx` package itself and `rpg-factory:vfx-graph` for authoring (`scripts/vfx/data/plan.json`).
+- **Docs wording.** `docs/architecture/domains/vfx.md` names the input handoff `gameplay-event-to-vfx`;
+  `commands/vfx-lint.md` examples use `vfx/style/`; `skills/vfx-graph/references/vfxgraph-review.md` names the
+  `recipe_sha256` of `stats.json` correctly.
+- **Tests.** A change to `scripts/lib/workspace.sh` now selects 21 of 74 suites in `tests/run-all.sh --affected` and in
+  CI (its direct callers, the suites naming them and `tests/affected.test.sh`) instead of 43 (every transitive caller
+  through `factory-cmd.py`). Only selection is narrowed (`CALLER_SUITES` in `tests/affected.py`); suite reuse hashes
+  keep the conservative closure.
+- **Pin checks.** `pin-plan.py` and `pin-status.py` load `registry.json` through the shared `scripts/lib/plugin_registry.py` helper; behaviour is unchanged.
+
+### Fixed
+
+- `tests/affected.py` no longer selects every suite for a `scripts/assetgen/*.py` change: a leaf file that only a suite's EXTRA patterns cover (`tests/fixtures/assetgen/*` for `tests/assetgen.test.sh`, run under a computed name) now counts as named by that suite, so `reaches()` is not unsure for it and the selection is the short list of suites that mention the path. A leaf that no suite names or covers is still unsure.
+- **run-all: `--affected` without a working python3.** When python3 is missing or cannot run (the Microsoft Store stub
+  Git Bash finds on Windows), `tests/run-all.sh --affected` prints the reason and exits 2 before any suite, lock or
+  slot, instead of silently widening to every suite. A run without `--affected` does not probe.
+- **Python alias detection.** On Windows, dispatch specs flag the Microsoft Store `python3` alias also when the
+  dispatching session runs through a `python3` shim first on PATH: `%LOCALAPPDATA%\Microsoft\WindowsApps\python3.exe`
+  is probed directly, since dispatched sessions start with a normal PATH and still hit the alias.
+- Asset generation: the `--discard-qa-fail` branch of `finalize` no longer shadows the sheet `rows` parameter with its own list of discard rows; tests cover `--discard-qa-fail` together with `--rows` and `--cols`.
+- Asset generation tests: the setup of the selected-anchor style report regression case fails loudly when its script fails, and the `- Fit:` line of `run.md` and the distinct-anchor counts have cases.
+- Asset generation tests: the staged layout test runs over every core workflow template, not only `staged-*.json`; `ui.positions` validation (unknown node id, non-pair, non-finite number, bool) is covered.
+- Asset generation tests: the `anchor_target` lint cases assert the result count and the state and reasons of every entry of `results`, not only `results[0]`, and the hybrid anchor fixture (and the `target-*` lint fixtures derived from it) decodes with `VAEDecodeTiled`, as the `local-8gb` profile wants, so the profile lint reports nothing on it.
+- UNTESTED on RTX 5060: nothing was generated or measured; the tests use fixtures and in-process checks only, and no image, endpoint or credential is involved.
+- **Comfy setup.** Check and install comfy-cli and register its path as COMFY_BIN for both MCP clients, fixing the live end-to-end failure with the bare `Error executing tool`.
+- **asset-gen.** comfy-mcp `fetch_outputs` also downloads the PreviewImage temp files into `<run>/outputs/` (the live
+  end-to-end run on `staged-icon` fetched a 64 px preview next to the SaveImage output), so `finalize` defringed,
+  embedded and graded the preview as a second deliverable and failed its size. `finalize` now runs a filter step first:
+  every output that is not a SaveImage file of the rendered workflow moves to `<run>/previews/` (never overwritten,
+  nothing deleted) and the step reports what it moved; a file without evidence stays and is named, and outputs that are
+  all previews fail at filter. Runs whose outputs are all SaveImage files are unchanged.
+- **asset-gen.** The fetched files are all renamed `<p8>_NNN.png` and the comfy-cli job state can stay `queued` with no
+  outputs, so the free read-only `fetch_outputs` `url_only=true` result, saved as `<run>/fetch.json`, is the primary
+  evidence of each file's source (output or temp); the job state is the fallback.
+- **asset-gen.** `budget` counts deliverables only: a preview, in `outputs/` or `previews/`, never counts (a run with one
+  SaveImage output and one preview uses 1, not 2), and `--json` reports the previews separately.
+- **asset-gen.** The `gen-run-outputs` check fails a recorded output outside `outputs/`; `previews/` is never listed.
+- **asset-gen.** lint now accepts a style `canvas` entry with only `min_side` (no `aspect`), as the `style-canvas` QA
+  check already did.
+- **Asset generation.** `style init` now warns that the new draft has no structured style fields. `style bump` carries an active external anchor with `external_source.attested_by` and `attested_on` reset to null, so the proposed copy validates. `style report` no longer suggests a palette `max_distance` that still fails QA (it reports that no permitted threshold fits) and handles `min_share` 0. The asset-style skill documents the real derive-then-bump flow: `style derive --apply` works only on a draft `styles/<ID>.json`, so an active style is derived without `--apply`, bumped, and the person merges the values into the bump draft. `style report` now derives each suggested palette `max_distance` and tone `tolerance` from the same comparison QA makes, so a suggestion always passes QA (or the report says no permitted value fits). The `style bump` quality test uses valid gen-run fixtures, so the assetgen domain checks actually run. The asset-style `style init` reference names the `WARN:` line and `warnings` list instead of the removed `note:` line. `style report` derives tone tolerance against each run's own selected anchors, as QA grades it, so the suggestion passes QA for every covered output; outputs without a usable anchor copy are reported and excluded.
+- **Asset-gen.** The workflow.ui.json layout keeps wires out of unrelated nodes: a stage fed past other stages (the staged icon's Save fed by Generate) stays on its source's row, and the skipped stages (the 64 px preview chain) move one row down. X positions, group order and workflow.json are unchanged.
+- **Delivery gate.** Clean merges of files changed on both branches no longer falsely mark a review stale; actual merge resolutions still count as changes.
+- **Codex provider detection.** Recognize API key and configured API provider authentication when Orca reports no
+  Codex account, so routing can use an available Codex installation.
+- **comfy-desktop-setup.** `scripts/comfy-desktop-setup.py` reconfigures stdout and stderr to UTF-8 at start and reads
+  subprocess output as UTF-8 (`errors="replace"`), like the other scripts, so the Windows cp1252 pipe default no longer
+  garbles or breaks its output.
+- **Routing on a large diff.** `factory-context --json` no longer fails with `WinError 206` on Windows when a repo is a few hundred files ahead of its base: `scripts/lib/context.py` now sends the changed-file list, substitutions and tools to jq as one JSON object on stdin (registry through `--slurpfile`) instead of `--argjson` arguments, so the command line no longer grows with the path count. Routing output is unchanged.
+- **Asset-gen external source.** A dollar sign followed by a word in an external anchor's `origin` or `rights_note`
+  (for example "priced in $USD") is no longer refused as an environment-variable path. `$NAME` is refused only when a
+  slash or backslash follows it, and the braced `${NAME}` is still refused with or without one; `file:` and
+  `%NAME%` paths are unchanged.
+- **Asset gen.** An external anchor's `external_source.origin` and `rights_note` now also refuse `file:` URIs (`file:///C:/...`, `file:/x`, `FILE://host/share`) and environment-variable paths (`$HOME/...`, `${HOME}/...`, `%USERPROFILE%\...`, `%USERPROFILE%/...`) in any letter case, with the existing "absolute path or credential" message; plain prose, `http(s)://` URLs, a price like `$5` and a percentage like `100%` are still accepted.
+- `factory-pipeline.py dispatch --phase lead` no longer prints an `orca worktree set` that runs before Orca knows the new
+  task worktree (it then set nothing): the set is chained after the new read-only verb
+  `factory-pipeline.py orca-wait --worktree <path>`, which polls `orca worktree list --json` until the worktree is listed
+  (`--timeout`, default 60 s; `--interval`, default 2 s). When it never appears, orca-wait exits 1 and says the worktree
+  stays hidden in Orca: retry, or run `orca worktree set` by hand once `orca worktree list` shows the path.
+- `factory-pipeline.py cleanup` no longer deletes a branch before its worktree record is gone: `orca worktree rm`
+  removes asynchronously, so a `git branch -d` right after it failed with 'used by worktree'. Before a repo's first
+  `git branch -d` it now prints one `orca-wait --gone --worktree <path>` per path it removes through `orca worktree rm`
+  (merged children and leftover directories or records), and the child and leftover notes say the branch is deleted
+  only once the worktree record is gone.
+- `factory-pipeline.py status` and `cleanup` count a concise `worker-list` row (Orca without `--full`) whose
+  `terminalState` is `released` as released even without a `state`, instead of naming it in the "settledness not
+  checked" note.
+- `tests/pipeline.test.sh` case map: a change confined to one function of `scripts/lib/pipeline_route.py` no longer
+  selects every pipeline case group (`tests/affected.py cases`). Each group names the `pipeline_route.py` symbols its
+  `factory-pipeline.py` symbols reach (or `::*` when it exercises the file whole), and a cli-selftest case recomputes
+  that closure with `ast` and fails when the map misses one.
+- **Netcode headless check.** `scripts/checks/netcode-headless.sh` keeps the `.trx` files and the dotnet log of a failed
+  run under the Factory state dir (`evidence/netcode-headless/...`) and prints the path, so the cause of a one-off
+  failure is no longer lost with the work copy; a pass still cleans up.
+- **Plan repo paths.** Only a leading `/mnt/<letter>/` (or its Git Bash rewrite under the Git install root) is read as
+  a WSL drive mount; a native path that merely contains a `/mnt/<letter>/` segment is kept.
+- **Pipeline gate (stacked tasks).** The gate now checks a stacked task against the dependency's review PASS that the
+  task actually contains (the newest PASS record whose SHA is an ancestor of the dependent's reviewed commit), and
+  compares the integration order at that SHA's merge point. A later delta review of the dependency at the integration
+  HEAD no longer reports "integrated before its dependency" or a missing review PASS for the dependent.
+- **Pipeline verdict (delta review).** A task review recorded with `verdict --phase review` at a later SHA of an
+  already reviewed task keeps the fallback that dispatch recorded for the task's earlier review, so a same-model delta
+  review stays an accepted `SAME_MODEL` note instead of a cross-model blocker. A task never reviewed before still
+  needs the dispatch record.
+- **Guard: path-only `git reset` (#155).** A reset that only updates the index (`git reset -q <file>`,
+  `git reset -- <paths>`, `git reset HEAD -- <file>`, `git reset -p <file>`) no longer gets the "moves protected
+  branch" advisory. Words after `--` are paths; a word before it counts as a revision only when it looks like one (a ref,
+  a hex SHA, or anything with `~ ^ @ :`) and is not an existing path. `git reset HEAD~1`, `git reset origin/main`,
+  `git reset --soft HEAD~2` and `git reset --mixed <sha>` are still flagged.
+- **Guard: quoted heredoc data (#158).** Kill commands named inside a quoted heredoc (`<<'EOF'`, `<<"EOF"`) fed to a
+  reader that does not run it (`cat > f`, `tee f`, `gh ... --body-file -`) no longer get the process-termination
+  advisory: the shell never expands that body. An unquoted heredoc's `$(...)` and backticks, and a heredoc fed to a
+  shell, are still checked.
+- **Guard: own-PID exemption (#158).** `export`, `declare`, `local`, `typeset` and `readonly` rebinding the PID variable
+  to a non-own value now void the exemption; `foreach Kill` (the `ForEach-Object` alias) is flagged like
+  `ForEach-Object Kill`; `kill -- $pid` and `$p.Kill()` on a `Start-Process -PassThru` result count as own-PID kills.
+  A rebinding inside a nested `bash -c` is not tracked.
+- **Guard.** Expand Git Bash `cmd //c` and `//k` wrappers, recognize additional process termination forms, and exempt PIDs obtained from `$!` or `Start-Process -PassThru`. Quoted process-command regression cases now also run inside the workspace.
+- **Gate.** The run lead file English check (`gate` and `status`) now looks the `tests/fixtures/english-allow.txt`
+  entry up with the exact tree path, as `scripts/checks/english-only.py` does. It used the case-folded path on Windows,
+  so an allowlisted run lead file with an upper-case letter in its path (plan id `GmCase`, `docs/plans/GmCase/report.md`)
+  was reported as a false English blocker that CI never raised. Only the run lead file membership test stays case-folded.
+- **`tests/workspace-default.test.sh` with a drive-form `TMPDIR`.** The suite normalises its temp root to the POSIX form of the shell, so the stub directories it prepends to `PATH` no longer contain a drive-letter colon that split `PATH` (five cases failed with `TMPDIR=C:/...`).
+- **Artifact lint without jsonschema.** The fallback validator in `scripts/checks/artifact-lint.py` now enforces the
+  draft 2020-12 keywords the committed schemas use (`additionalProperties` as a schema, `minProperties`,
+  `maxProperties`, `propertyNames`, `maxItems`, `uniqueItems`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`,
+  `exclusiveMaximum`, `allOf`, `not`, `if`/`then`/`else`, list-valued `type`, `format: date`), so the vfx-style palette
+  pattern and the vfx-capture `maxItems` and `maximum` limits are checked on runners without jsonschema.
+- **Tests.** The pipeline test's no-kill refute matches `kill`, `taskkill` and `Stop-Process` as whole words, so the
+  settled-workers case no longer fails in a checkout whose path contains `skill` (status and cleanup print `next:`
+  commands with the script path). `--force` is still refuted anywhere in the output.
+- **Delivery pipeline: `nudge` ignores submitted prompts echoed in the transcript (#156).** When horizontal rules are
+  visible, only pointers in the composer region count; activity after a pointer also indicates it was submitted.
+- **Delivery pipeline: `nudge` counts only a composer-line pointer.** A `Read your task spec at <spec>` pointer now
+  counts only when the text before it on its screen line is empty or only composer markers (whitespace and
+  `>`, `|`, U+203A, U+276F, U+00BB, U+2502, U+2503), in every join form (newline, space and none for a wrapped path). A
+  lead terminal that only echoes `orca worker-start --spec 'Read your task spec at ...'` is no longer reported STUCK and
+  `nudge --send` no longer presses Enter in it; an echo above a real composer-line pointer still reports the composer
+  line's spec.
+- **Delivery pipeline: `nudge` judges an implement spec by its own subtask's progress (#152).** A terminal whose start
+  prompt names an implement spec (`<task>-implement-<digest>.md`) is no longer cleared by task-level progress (a commit
+  on the task branch, the lead report, task or sibling verdicts): only a verdict or a subtask-branch commit of the
+  subtask whose implementer record names that spec counts, so an idle implementer is reported STUCK although a sibling
+  subtask was committed after its spec was written. Lead and verify specs keep the task-level rule.
+- **Pipeline.** `factory-pipeline.py dispatch --phase lead` took the Orca parent of a task worktree from the checkout
+  that holds `plan.topic` and silently fell back to the main checkout when no checkout had it, so a task worktree could
+  land under the main checkout instead of the run lead's worktree. It now prints a stderr hint in that case (the parent
+  falls back to the main checkout; set `plan.topic` to the run lead's integration branch or check it out before
+  dispatching). The printed commands are unchanged.
+- **Orca wait.** `scripts/orca-wait.sh --stall-ms 0` reported every active worker as a frozen stall on the first poll
+  (exit 5) instead of disabling the frozen-output check. 0 now disables that check only: provider-error stalls are
+  still reported, and `--stall-poll-ms 0` still disables the whole worker poll. The usage line says what 0 does for
+  each option. Covered by `tests/orca-wait.test.sh`.
+- **Affected tier.** `tests/affected.py` maps the portable-paths check: `scripts/checks/portable-paths.py` is a global
+  enforce line (selected for every change, like the English-only check) and `tests/portable-paths.test.sh` runs when the
+  check changes, so `run-all --affected` and `scripts/ci-plan.py` no longer skip them on a docs-only or unrelated change.
+- **Fixture scrub.** `tests/fixtures/failed.trx` holds obviously fake user and host names instead of the real Windows
+  ones, so it needs no entry in `tests/fixtures/portable-paths-allow.txt` any more.
+- Detect punctuation after WSL drive mounts in plans while allowing URLs with user-home directory names.
+- **Pipeline gate.** `factory-pipeline.py gate` no longer counts the run lead's `docs/plans/backlog.md` (or the
+  `backlog.md` next to an in-repo plan file) as a change outside every task's owned paths: the follow-ups that
+  `delivery.md` section 8 sends there in the integration commit no longer block the PR.
+- **Test environment in worker specs.** When the run lead's environment sets `RPG_FACTORY_WORKSPACE`, the implement,
+  verify, task QA and integration QA specs tell the worker to set it for every test run, so a worker session that does
+  not inherit it (Windows) no longer fails the live suites. Unset or empty, the specs are unchanged.
+- **Pipeline tests.** `tests/pipeline.test.sh` reads a dispatched spec from the prompt line only, so a quote character
+  in a dispatch's stderr no longer breaks the spec check.
+- **CI wording tests.** `tests/pipeline.test.sh` asserts the task QA clause of the CI wording (the verify and QA specs)
+  besides the integration QA clause.
+- **Delivery pipeline: `worker-start --run`.** The `orca orchestration worker-start` command that `dispatch` prints
+  carries `--run <id>` when a Run is known (`--orca-run`, else the task's recorded `orca_run`; never for
+  `--phase lead`), so a task lead's sub-sessions join its Run without the lead adding it by hand.
+- **Delivery pipeline: review and verify diff base.** `dispatch --phase review` and the verify spec diff from the
+  newest topic commit a task branch merged instead of from the plan base, so a task that merged another integrated
+  task no longer shows that task's files as scope findings (a false FAIL).
+- **Delivery pipeline: QA spec cleanup.** The QA spec tells the worker to clean up by a literal path or a guarded
+  variable (`rm -f -- "${S:?}"/*.log`), never by a variable that may be empty, which expanded to an unscoped path and
+  stalled an unattended worker on a permission prompt.
+- **Delivery pipeline: known failing checks.** `known_failing_text(plan)` runs once per prompt, and a `known_failing`
+  entry with an unknown key gets only the validation error, no longer also the "known failing at base" warning.
+- **Delivery pipeline: gate stray changes.** `gate` no longer reports as "changes outside every task's owned paths"
+  the files that came in with a merge of the default branch (also with the plan base pinned to a SHA or a stale local
+  default branch after a merge of `origin/<b>`): a file whose content equals the merge-base of the integration HEAD
+  and a default branch ref is credited, while a conflict resolution or later edit in it is still stray. The run
+  lead's `docs/plans/backlog.md` is credited wherever the plan file lives, like the plan file and its report.
+- **Delivery pipeline: `verdict` usage text.** The usage of `factory-pipeline.py verdict` now names the `verify` phase
+  (review and QA of one SHA in one call) and no longer says a subtask needs its own review: the task's verify review
+  covers every subtask.
+- **Plan paths.** `MACHINE_PATH` now also flags a `file:` URL with a host part before a home directory
+  (`file://host/C:/Users/<name>/...`, `file://server/home/<name>/...`); a hosted URL whose path is not under a home
+  directory stays allowed.
+- **Guard.** The language advisory's relative `git -C` check resolves the path against a preceding literal `cd <dir>`
+  in the same command line (`cd x && git -C ../y commit ...`), not only against the hook's cwd; a `cd` whose target is
+  not a literal directory gives no opinion for the relative `-C` paths after it.
+- **Pipeline: `cleanup` uses the ownership of `status`.** It treated every `<topic>-*` branch as the plan's own; it now
+  uses `Lineage.owns`, so a `<topic>-v2` branch or worktree of another plan is no longer listed or offered for removal.
+- **Tests: the no-duplicate `model_scope_widen` assertion counts the problem text.** It only looked for duplicate whole
+  lines and would have missed a re-appended `; `-joined multi-problem error; each problem text must now occur once.
+- **File guard.** Honor line-specific English-only allowlist entries for whole-file writes and edits whose file lines can be located.
+- **Guard.** Check Orca message text after value-taking global options and limit Agent prompt advisories to inputs with the required Agent fields.
+- **Snapshot views.** `factory-context.sh --domain <id>` and `--domain <id> --graph` now print the same `Language:` line
+  as the default snapshot (text) and carry a `language` key (JSON); one helper, `language_line()` in
+  `scripts/lib/snapshot_render.py`, renders it for every view.
+- Retry Orca worker listing without `--full` on older versions and report checks unavailable from concise rows.
+- Exclude foreign sibling worktrees from plan children identified by Orca lineage.
+- **Doctor.** `doctor` text output printed the Git Bash `python3` Microsoft Store stub twice, as the older `- python3:` hook-speed advice line and as the `python3-store-stub` setup fault, each with its own near-duplicate fix hint. It now prints the setup fault once with its fix hint and the hook-speed cost (every hook call starts about 70 ms slower). `doctor --json` is unchanged (`tools.python3.advice` and `tools.setup_faults` keep their fields and values).
+- **Assetgen CLI help case.** The case 'CLI help documents --run RUN-ID and resolve --verbose' captures the help text
+  before it matches it. It no longer pipes into `grep -q` under pipefail, where an early grep exit could fail the case
+  with SIGPIPE.
+- **CI plan.** `scripts/ci-plan.py` now passes the base it resolved to `tests/affected.py cases --base <base>`, so a
+  pull request's CI matrix gets the per-symbol case reach whenever the base is usable, instead of file-level cases
+  whenever the changed list differed from affected.py's default-base changed set. Every full-plan fallback is
+  unchanged (no base, an all-zero or unknown base, a failing affected.py), and `--changed-file` without a base still
+  calls `cases` without `--base` (file-level). New cases in `tests/ci-plan.test.sh` use a stand-in affected.py.
+- **Affected cases base.** The dispatch and QA case lists call `tests/affected.py cases --base <base>` with the base
+  they diff against, so the per-symbol reach applies whenever the changed files are the diff from that base, not only
+  when that base is affected.py's default.
+- **Pipeline case map.** A one-function `scripts/assetgen/assetgen.py` change no longer selects every case group of
+  `tests/pipeline.test.sh` (26) but 4: the files its import closure reaches are mapped to the groups that use them
+  (`scripts/checks/domains/assetgen.py` to model-routing and recorded-implementer, `scripts/factory-cmd.py` to
+  dogfood, `tests/fixtures/assetgen/*.py` to gate-merge).
+- **asset-gen: `model-hashes` reads extra model path files in ComfyUI's order.** ComfyUI's `main.py` loads
+  `<comfy root>/extra_model_paths.yaml` first and then the files named on its command line; `model-hashes` read the
+  explicit `--extra-model-paths` files first, so a duplicate model name could resolve to another folder than the one
+  ComfyUI loads. The order is now the root file, the Comfy Desktop `instance-model-paths/<instance id>.yaml` (Desktop
+  passes it on the command line; it stays auto-discovered, so it comes before the explicit files), then every
+  `--extra-model-paths FILE` as given; each file is still read once.
+- **asset-gen: `model-hashes` treats `is_default` as ComfyUI does.** ComfyUI uses Python truthiness of the value
+  `yaml.safe_load` returns, while the reader accepted only the words true/yes/on. The stdlib subset reader now keeps
+  whether a scalar was quoted: a plain bool word (true/yes/on and false/no/off in the YAML 1.1 spellings), null, `~` or
+  an empty value and a plain zero (`0`, `0.0`, `0x0`, `0b0`, `00`) are false, any other plain number or text is true,
+  and a quoted or block scalar is a string, so `'false'`, `"no"` and `'0'` count as a default (only an empty quoted
+  string does not).
+- **Guard: two docstrings describe the code again.** `git_dir_in_scope` (`scripts/lib/rpgf_guard/language.py`) says a
+  relative `-C` follows a preceding literal `cd` (`git_c_dirs`) before the hook's cwd, and `literal_cd_target`
+  (`scripts/lib/rpgf_guard/git.py`) says `cd ~` and `cd ~/x` resolve through `os.path.expanduser` instead of giving None.
+- **Routing suite on Git Bash.** `tests/routing.test.sh` defaults the workspace by platform when
+  `RPG_FACTORY_WORKSPACE` is unset or empty (`/c/Workspaces/UnityIndie` on Git Bash, MSYS and Cygwin,
+  `/mnt/c/Workspaces/UnityIndie` elsewhere) and exports it for its `factory-context.sh` calls, so the history scenarios
+  and context calls no longer fail on Windows without the variable; an explicit `RPG_FACTORY_WORKSPACE` still wins, and
+  the `cli-selftest` case covers the default with a stubbed `uname`.
+- **run-all double count.** At `-j 1`, a `cmd && bad X || ok Y` check whose command succeeded counted both a FAIL and
+  a PASS (`_bad` without detail returned non-zero); it now counts the FAIL only.
+- `tests/parallel-policy.test.sh` prints every failing case name of the nested `tests/orca-wait.test.sh` run, not only
+  its last 15 lines, and says so when the nested run fails without a FAIL line.
+- `scripts/checks/netcode-headless.sh` prunes its failed-run evidence directories under the Factory state dir to the
+  newest few.
+- **Workspace path rewrite.** `native_abs` (`scripts/lib/workspace.py`) undoes git-bash's MSYS rewrite of a WSL mount
+  (`<prefix>/mnt/<letter>/...`) only when the prefix is a Git for Windows install root, for every caller
+  (`context.py`, `run-checks.py`, plan paths) instead of only plan paths. The install-root check needs
+  `usr/bin/bash.exe` or `git-bash.exe`, so a user directory merely named `Git` is no longer taken for one.
+- **Git timeout in the snapshot.** `factory-context.sh` reports a product repo whose `git` call timed out as
+  `git timed out after <N> s` instead of "not a git work tree"; a real failure keeps the old message. `workspace.git_out`
+  still returns `""` for existing callers, and the new `workspace.git_result` tells a timeout from a failure.
+- **`factory-pipeline.py cleanup`.** A leftover task directory reached through two spellings (forward and back
+  slashes) is listed once: the candidates are deduplicated by `norm_wt()`, keeping the first spelling.
+- **`factory-pipeline.py status`.** Orca lineage children of the integration checkout and of task worktrees count only
+  when their branch is the plan's own (the topic, a task branch or `<task branch>-...`, with an optional Orca prefix such
+  as `codex/<topic>`); a worktree of another plan whose topic extends this one (`<topic>-v2`) is no longer listed as a
+  leftover child.
+- **`factory-pipeline.py status`.** A reviewed task whose review is PASS but whose task QA is FAIL on that candidate no
+  longer gets `git merge --no-ff <task branch>` as `next`: the note says the QA failed and the next step is the task lead
+  (fix session, then a fresh verify).
+- **`factory-pipeline.py` `model_scope_widen`.** `validate` reports a malformed entry once (the model-policy error that
+  repeated it is dropped), `"model_scope_widen": null` fails `validate` (the schema requires an array), and `lead_prompt`
+  loads the policy once. The `slot_holders` docstring names `winpid`.
+- **Asset-gen style lock.** A dollar word directly before a slash in prose (for example "$USD/month") is no longer
+  refused as an environment-variable path; a real `$NAME/` or `${NAME}/` path variable is still refused.
+- **Pipeline.** A released verify session could leave its `tests/run-all.sh` alive, holding a machine-wide test slot
+  for hours. The verify spec that `dispatch --phase verify` writes now ends with a fixed rule: before any verdict or
+  report the session stops every run it started by that PID (`kill <pid>`; Windows Git Bash
+  `taskkill //PID <winpid> //T //F`), never by pattern, then confirms its slot is free (no directory under the
+  resolved `locks/run-all-slots/` names its checkout, or `status <plan>` prints no `Slots:` line for it); a slot still
+  held is QA NOT_RUN or BLOCKED, never PASS.
+- **Tests.** Five suites that had no run line in `tests/run-all.sh` never ran in run-all, the `--affected` selection
+  or CI: `tests/workflow.test.sh` (with the Codex Agent-tool runner pin), `tests/handoff-e2e.test.sh`,
+  `tests/artifact-quality.test.sh`, `tests/asset-manifest.test.sh` and `tests/domains-foundation.test.sh` are now
+  run-all suites, listed by `--list-suites` and selected by `tests/affected.py` and `scripts/ci-plan.py`.
+- **Docs.** Correction to the released 1.8.0 entry "Pipeline known failures": besides the task-lead, task QA and
+  integration QA specs, the verify spec that `dispatch --phase verify` writes also carries the plan's `known_failing`
+  list with the `FAIL_AT_BASE` rule. `docs/pipeline-cli.md` now documents the `nudge` options `--stall SECONDS`
+  (default 900) and `--orca-run RUN_ID` with the STALLED worker rows, and the `status` line
+  `Slots: LEFT BY VERIFY ...` (a released worker counts by `releaseCompletedAt`, else `releaseRequestedAt`).
+- **vfx-plan.** A request such as "make a fire burst" plans as a VFX request; the stale note that the vfx-style
+  module is not registered is gone.
+- **vfx capture schema.** `docs/schemas/vfx-capture.schema.json` mirrors the optional UnityVFX capture fields
+  `characters` and `binders`.
+- **vfx-asset template.** A fresh `templates/vfx/vfx-asset.md` no longer FAILs `vfx-asset-style-lint` on a
+  placeholder blob revision: it leaves the style and lint evidence out until a lint exists.
+- **Workspace.** `default_workspace()` converts an `RPG_FACTORY_WORKSPACE` value to the native form too, as it already
+  did for the registry default. Windows Python started without Git Bash's argument and environment conversion (from
+  PowerShell, Orca, or with `MSYS_NO_PATHCONV=1`) received a Git Bash spelling such as `/c/Workspaces/UnityIndie`
+  literally, and native git then failed on `git -C /c/Workspaces/UnityIndie/<repo>` while `C:/Workspaces/...` worked.
+- **Pipeline.** `status` flags a test slot as `LEFT BY VERIFY` through a released Orca worker only when that worker is
+  a verify dispatch (Orca task title `verify <plan>/<task>[/<subtask>]` from one read-only `task-list` per Run); an
+  implement or fix worker released in the same checkout, or one whose title is unknown, no longer flags the slot.
+- **Pipeline.** A plain `tier` whose `--base` has no merge-base with `HEAD` says so in the output
+  (`changed lines: <n> (HEAD (merge-base <base> HEAD failed))`) instead of falling back to `HEAD` silently, and a
+  `--base` starting with `-` reaches git after `--end-of-options`, never as an option.
+- **Pipeline.** The `nudge` usage text says what the code does: `lastError` counts as no turn start only for a worker
+  with no dispatch input record. The `tier_of` docstring names both callers that measure changed lines.
+- **Delivery pipeline: leftover sync records.** A fresh task-lead dispatch removes a leftover `<task>__sync.json`, and
+  `status` shows a `sync:` note only for the task's current dependency.
+- `MACHINE_PATH` (`scripts/lib/plan_paths.py`) now flags a `file:` URL with a home or Users path
+  (`file:///home/<name>/...`, `file:///Users/<name>/...`, `file:///C:/Users/<name>/...`) like the drive form; an inner
+  path segment named `home` or `Users` (`docs/home/readme.md`) and an `http(s)` URL with `/home/` stay allowed.
+- The git guard's english-only advisory now resolves a relative `git -C <path>` against the hook's cwd before its scope
+  test, so `git -C ../clone commit -m '<non-English text>'` from an unrelated directory gets the advisory when the
+  target is in scope.
+- `tests/facts.test.sh`: the HEAD export note no longer claims that LFS-tracked files always stay pointers; it says they
+  stay pointers without git-lfs and are smudged (possibly fetched, so not offline) when git-lfs is configured.
+- **Tests under host load.** `tests/netcode-headless.test.sh` runs its fake `dotnet` with an 8 s timeout instead of 2 s (the fake sleep mode now sleeps 20 s, so the timeout case still times out), so cases no longer fail at random with `dotnet test timed out after 2 s` on a loaded host.
+- **Tests under host load.** `tests/orca-wait.test.sh`: the young-guard case no longer depends on scheduling delay, and the INT case runs under run-all (or states why it cannot).
+- **Tests under host load.** `tests/routing.test.sh` retries a scenario once, and only when the snapshot failed with a git timeout; any other failure is reported at once.
+- **Tests under host load.** `testlab` live host-guard test bounds the sampler's own CPU tolerant of a busy host; the read-only assertion stays.
+- **run-all.** The test slot takeover message now goes to stderr instead of stdout, so it no longer mixes with run-all's progress output.
+- **netcode-headless.** The evidence prune now orders directories created in the same second by the full timestamp and then numerically by pid, instead of lexicographically on the pid part.
+- **Pipeline.** Git path names are now read raw (unquoted), so a non-ASCII owned file is matched to its task instead of being reported as a change outside every task's owned paths, and a hand merge resolution in it names the file in plain UTF-8 (git output is stripped of ASCII whitespace only, so a name ending in U+00A0 survives). A name git still quotes (a tab, newline, double quote or backslash) stays quoted, is owned by no later task and so makes the review STALE (fail-safe).
+- **Pipeline start base.** A task whose dependencies are all merged into the topic (a dependency branch already on the
+  topic counts as settled even when its phase still reads candidate or reviewed) starts from the topic, not from that
+  dependency's old branch tip, and `dispatch --phase lead` writes no `<task>__stack.json`. A task branch cut from the
+  topic ahead of the plan base now uses the topic as its review base and own start, so the tier command and the review
+  select only the task's own delta instead of every suite. A stack record whose dependency was integrated before the
+  task branch was cut is ignored by `status`, verify/review/qa dispatch and the gate (no `stacked on` note, no
+  `integrated before its dependency` blocker). Stacking on one in-flight dependency is unchanged.
+- `tests/assetgen.test.sh` runs on Windows again: the `AG` client strips the carriage return from the exit code that
+  `tests/fixtures/assetgen/agserver.py` writes in text mode, so `return "$rc"` no longer fails with "numeric argument
+  required" and every server-served case gets its real exit code.
+- **`vfx-style` artifacts no longer FAIL the VFX quality plugin.** The plugin returned `vfx-kind` FAIL
+  ("unrecognized VFX artifact kind") for every `vfx-style` artifact; it now grades them with `vfx-style-profile`.
+- **vfx-plan gameplay wording.** A request such as "shadow strike cooldown" or "increase the fire bolt damage" plans
+  as `NOT_VFX`: the effect-noun pattern ignores a noun followed by a gameplay stat word. A positive control ("make a
+  shadow strike") still plans as VFX (`tests/vfx-production.test.sh`).
+- **pipeline.test.sh NOKILL.** The cleanup check matches only the word `kill` (word boundaries), so a checkout path
+  such as `feat-skills-vfx-graph-touchpoints` no longer trips it.
+- **Workspace default.** With `RPG_FACTORY_WORKSPACE` unset, `factory-context.sh` and `fstate.workspace` convert the registry workspace default to the platform path form, allowing Git Bash for Windows to find the workspace instead of reporting "markers not found". `default_workspace` also uses the registry default when one is supplied. `check-registry.sh`, `netcode-headless.sh` and the remaining shell and Python readers (`pin-plan.py`, `pin-status.py`, `skill-citations.py`, `factory-cmd.py`) also use the platform form, and a test detects scripts that hard-code the WSL-form default.
+- **Workspace default.** Added shared shell and Python workspace default helpers, and used the shell helper in `tests/routing.test.sh` and the live checks in `tests/run-all.sh`. When `RPG_FACTORY_WORKSPACE` is unset, the shell helper uses `/c/Workspaces/UnityIndie` on Git Bash, MSYS and Cygwin and `/mnt/c/Workspaces/UnityIndie` elsewhere; the Python helper uses the native path form. Previously run-all's live checks used the WSL form, which fails on Git Bash for Windows. `scripts/checks/pin-plan.py`, `scripts/checks/pin-status.py`, `scripts/checks/wire-parity.sh`, `scripts/checks/netcode-headless.sh`, `tests/routing-properties.test.py`, `tests/dogfood.sh` and `tests/dogfood-codex.sh` now use the helpers too, so no caller hard-codes the default.
+- **Workspace default on Cygwin.** `rpgf_platform_path` and the workspace default now map a WSL-form path to the cygdrive form (`/cygdrive/c/...`) or the `cygpath -u` answer when `cygpath` is on PATH; MINGW and MSYS keep the Git Bash drive form.
+
 ## [1.9.2] - 2026-11-12
 
 asset-gen now loads the comfyui skill in every mode, which fixes the dogfood scenario that failed since 1.7.0. 1.9.0 and 1.9.1 were merged but not tagged (their release gates failed on issues fixed since); 1.9.2 includes everything in them.
