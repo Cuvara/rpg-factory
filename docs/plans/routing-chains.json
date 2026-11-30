@@ -51,7 +51,8 @@
         "changelog.d/routing-chains-core.md",
         "docs/registry.schema.json",
         "tests/check-registry.test.sh",
-        "scripts/check-registry.sh"
+        "scripts/check-registry.sh",
+        "docs/plans/routing-chains/routing-sample.json"
       ],
       "exclusions": [],
       "deps": [],
