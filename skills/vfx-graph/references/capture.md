@@ -86,6 +86,17 @@ Reading order (CAPTURE.md "Reading the evidence"):
 - A prefab plays with its own exposed values; scene references other than chain binders (meshes, skinned meshes,
   custom binders) are not set: the Showcase covers those for the person's Play-mode review.
 
+## Capture pitfalls
+
+Verified failures recorded in UnityVFX `Documentation~/AUTHORING.md`, section "Pitfalls" (sub-section named):
+
+- **Do not judge an effect from edit mode or an unfocused editor:** a script-made `VisualEffect` stays culled in edit mode, and play mode does not advance without `runInBackground`; use `capture` (`Documentation~/AUTHORING.md`, "A `VisualEffect` made by a script in edit mode does not simulate"; "Play mode in an unfocused Sandbox editor does not advance").
+- **`aliveParticleCount` lags by up to 60 frames:** never read counts yourself; `capture` holds the effect for `settle_frames` (min 62) before each read (`Documentation~/AUTHORING.md`, "`aliveParticleCount` lags by up to 60 frames").
+- **`ScreenCapture.CaptureScreenshot` can write a black frame** (27,260 bytes): look at every screenshot and retake (`Documentation~/AUTHORING.md`, "Other observations").
+
+Who reads the evidence: the `vfx` lead's `/rpg-factory:vfx-lint` reads the recipe, an `inspect` result and
+`stats.json` (`scripts/vfx/vfx_lint_rules.py` docstring) and the delivery record cites them.
+
 ## Capture v2 (per quality tier, frame-accurate, GPU ms, overdraw)
 
 Capture v2 is the capture that feeds the lint rows `layer-count`, `value-structure`, `white-reserved`,

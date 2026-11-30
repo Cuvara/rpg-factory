@@ -3,7 +3,7 @@
 The eight steps of one effect, as `scripts/vfx/vfx_plan.py` reports them (rules in `scripts/vfx/data/plan.json`):
 `style`, `look-target`, `compose`, `capture`, `critic`, `lint`, `review`, `record`. Each step has a lead, an output,
 the evidence that proves it and the state the plan gives it (the `states` map of `plan.json`: DONE, IN_PROGRESS,
-NEEDS_APPROVAL, STALE, FAIL, BLOCKED, NOT_AVAILABLE, or TODO when not started). Work the first step that is not DONE;
+NEEDS_APPROVAL, STALE, FAIL, BLOCKED, NOT_AVAILABLE, or the not-started state when the output does not exist yet). Work the first step that is not DONE;
 never skip a NEEDS_APPROVAL step.
 
 The owner touches an effect twice: `look-target` (reference board and textures, one approval) and `review` (the
@@ -94,10 +94,15 @@ approves on its own.
   <spec> --golden <anchor>` for a summary, or `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_style.py lint` with the
   same arguments for the `rpg-factory.vfx-lint/1` JSON. Save that JSON as `vfx-lint.json` in the capture folder, next
   to `stats.json`; the quality check finds the pair there. Exit 1 is a FAIL row; exit 3 is a missing input.
-- The lint includes performance and golden rows: `budget-gpu-ms`, `budget-overdraw`, `tier-parity` and
-  `golden-histogram`, with the style rows `layer-count`, `value-structure`, `white-reserved`, `palette-values` and
-  `brightness-area`. A required performance or golden row that is `NOT_AVAILABLE` blocks the step; resolve the
-  missing input (a capture field, a profile field, a golden anchor) instead of waiving it.
+- Rows (`scripts/vfx/vfx_lint_rules.py`, `RULES`): `recipe-schema`, `vfx-graph-version`, `timing-sum`,
+  `timing-ratios`, `hdr-intensity`, `palette`, `texture-size`, `texture-flipbook-grid`, `texture-color-space`,
+  `output-type`, `blend-mode`, `shader`, `budget-capacity`, `budget-systems`, `budget-texture-memory`, `budget-alive`,
+  `capture-conditions`, `recipe-hash`, `spec-match`, and the capture v2 rows: the style rows `layer-count`,
+  `value-structure`, `white-reserved`, `palette-values` and `brightness-area`, and the performance and golden rows
+  `budget-gpu-ms`, `budget-overdraw`, `tier-parity` and `golden-histogram`. A row whose input is absent is
+  `NOT_AVAILABLE`, never PASS.
+- A required performance or golden row that is `NOT_AVAILABLE` blocks the step; resolve the missing input (a capture
+  field, a profile field, a golden anchor) instead of waiving it.
 - A FAIL row sends the effect back to `compose` with the row ids and evidence. A lint of another recipe (its
   `inputs.recipe.sha256` differs from the capture's `recipe_sha256`) is STALE: capture and lint again.
 

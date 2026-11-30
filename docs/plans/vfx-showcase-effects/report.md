@@ -133,7 +133,7 @@ Cost: NOT_AVAILABLE (no token or cost records are kept by the pipeline)
 ## Limitations
 
 Marker: **covered** = plan `vfx-production-v2` has a task for it (task id, from `docs/plans/vfx-production-v2.json`
-in `C:/Workspaces/UnityIndie/rpg-factory-vfx-v2`); **open** = no task owns it.
+on the plugin integration branch `feat/vfx/production-v2`); **open** = no task owns it.
 
 - The contact reference video of ChainLightning (YouTube `R0A0rWljTm4`) was unobtainable, so chain-v2 QA was
   BLOCKED until the owner's approval (chain-v2 lead report). **covered:** references (stored frames).
