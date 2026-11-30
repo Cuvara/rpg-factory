@@ -174,3 +174,272 @@ here shrinks to a pointer. Each bullet: symptom, cause, recipe-level fix, source
   context does not store breaks the other block. Fix: no apostrophes in `m_HLSLCode` or any `.hlsl` file, one
   attribute function per `.hlsl` file, a distinct helper name per file. Source: vfxagent `SKILL.md`, "Editing:
   use the op-script interpreter" and "Lessons". Not yet reproduced in UnityVFX.
+
+## VFX Graph rules
+
+Adapted rules for building and debugging graphs, mapped to recipe ops. Never hand-edit `.vfx` YAML and never script the
+editor's internal graph model: the recipe builder (`vfxcli.py build` / `apply`, which drives `VfxGraphBridge`) is the
+sanctioned way to change a graph here. The vuthelong skill says "do not script edits to the graph"; that line does not
+apply to our builder and is not adopted. A rule that duplicates "Pitfalls from other VFX Graph tools" or UnityVFX
+`Documentation~/AUTHORING.md` "Pitfalls" (written AUTHORING below) is cited, not repeated. Exact block and setting names come from `catalog`,
+not from this page. Licenses and full texts: `THIRD-PARTY.md`.
+
+Sources (all MIT; the tag is what the Source column names):
+
+| Tag | Repo, file, commit |
+|---|---|
+| `vu-skill` | vuthelong/unity-csharp-skills, `plugins/rendering-vfx/skills/unity-vfx-graph/SKILL.md`, `4beee0f` (its own sources: a5c-ai/babysitter and AlexeyPerov/Unity-Open-MCP, MIT) |
+| `vu-auth` | same repo and commit, `.../unity-vfx-graph/references/graph-authoring.md` |
+| `vfa-skill` | LucaBiada/vfxagent, `Packages/com.fenyce.vfxagent/Skills~/vfx-graph/SKILL.md`, `2deebcad` |
+| `vfa-rec` | same repo and commit, `.../vfx-graph/RECIPES.md` |
+| `aki-rt` | akiojin/unity-cli, `.claude-plugin/plugins/unity-cli/skills/unity-vfx-graph/references/runtime-checklist.md`, `91fb3b5` |
+
+### Rules
+
+| Rule | In recipe terms | Source |
+|---|---|---|
+| VFX Graph needs compute shaders and an SRP (URP here); it does not run on Built-in or WebGL. Guard with `SystemInfo.supportsComputeShaders` and fall back to a CPU particle effect on low-end targets | Decide before the first op: an effect for a target without compute is a `vfx` scope decision (a CPU particle effect, no recipe) | `vu-skill` Workflow 1 |
+| Set Initialize `capacity` and bounds first. Particles beyond capacity are dropped without a message and the full capacity is paid in memory even when none is alive. Capacity = spawn rate x maximum lifetime, plus burst headroom | `add_context` Initialize `settings` `capacity`, `boundsMode`, `bounds`; check `alive.peak` against `systems[].capacity` in `stats.json` | `vu-skill` Contexts, Capacity pitfalls |
+| Bounds drive culling. `Manual` is typed, `Recorded` is recorded in the window, `Automatic` is computed on the GPU every frame and costs GPU time. Use `Automatic` only for motion you cannot bound | `boundsMode` `Manual` with `bounds` (AUTHORING "The default bounds mode warns on every build") | `vu-skill` Contexts |
+| System space is per system. Local drags every live particle with a moving object; trails, smoke and anything that must stay behind need World | the context space setting (name from `catalog`) | `vu-skill` Contexts |
+| Output sorting costs a GPU sort pass: off for additive outputs; strips are ordered by spawn and never sorted | the output sort setting (name from `catalog`) | `vu-skill` Contexts, Performance; `vu-auth` Strips |
+| Expose every value gameplay drives. The C# name is exact and case-sensitive: PascalCase, no spaces. An exposed parameter nothing reads is stripped | `add_parameter` `name`, `exposed`; every parameter is the `from` of a `link_slots` (Pitfalls above) | `vu-skill` Workflow 5 |
+| Chain systems with events, not copies. A GPU event (`Trigger Event On Die`, `Rate`, `Always` in Update) feeds another system's Initialize, and that system has its own capacity | `TriggerEvent` `evt` slot -> a `VFXBasicGPUEvent` context; AUTHORING Pitfalls: "An Initialize fed by a spawner and a GPU event spawned only the GPU-event particles", "Two GPU events from different systems into one Initialize do not compile" | `vu-skill` Contexts, Data flow |
+| An Output Event context sends a named CPU event to code. It disables instancing batching for that asset | a context from `catalog`; handle it in code (Runtime API, Output events) | `vu-skill` Contexts, Performance |
+| Package reusable logic as a subgraph (operator, block, context), never as a copied node cluster | `use_subgraph` | `vu-skill` Contexts |
+| Custom HLSL only for logic that nodes express badly. It stores no attribute it does not already find in the system | AUTHORING Pitfalls: "Custom HLSL block inputs have a leading underscore", "A Custom HLSL operator takes at most four inputs"; Pitfalls above for the apostrophe and one-function-per-file rules | `vu-skill` Contexts; `vfa-skill` Lessons |
+| A Shader Graph output needs a URP Shader Graph with Support VFX Graph on. Its exposed properties become output inputs. Keywords are limited: prefer properties and branches on uniform values | `set_output` and a Shader Graph asset value; AUTHORING Pitfalls: "`describe` does not show a Shader Graph output's graph" | `vu-auth` Shader Graph outputs |
+| Depth-buffer collision and camera-dependent operators need Depth Texture on the URP Asset (and Opaque Texture to sample scene colour); without it the block does nothing | project setting, not a recipe op: name it in the effect spec when the effect collides with depth | `vu-skill` URP compatibility |
+| Fast particles smear under TAA and STP unless the output generates motion vectors. HDR colour plus Bloom is the glow recipe | output setting from `catalog`; HDR colour keys as in "Values" above | `vu-skill` URP compatibility |
+| Sample Mesh and Position (Mesh) read vertices only from a mesh with Read/Write enabled. A wrong mesh in a slot (GUIDs inside slot values) silently kills spawning | asset value of the slot; AUTHORING Pitfalls: "A wrong mesh in a Lit Mesh output kills spawning silently" | `vfa-skill` Editing internals, Lessons |
+| The editor keeps loaded graphs in memory: a `.vfx` edited on disk is ignored until reload, and saving from an open graph window writes the in-memory copy back | close the graph window before `build` or `apply`; read the result back with `describe` | `vfa-skill` Lessons |
+| Editor-baked data has no recipe op: Point Cache (`.pCache`), SDF (Texture3D), Image Sequencer flipbooks, Timeline control tracks. Bake it in the editor, then reference the asset | asset value in a slot; flipbook sheets go through `import-texture` `flipbook`; every SDF block needs the oriented box that matches the bake volume (a wrong box is the usual "particles float off the shape") | `vu-auth` Point Cache, SDF, Flipbooks, Timeline |
+
+### Symptom, cause, fix
+
+| Symptom | Cause | Fix in recipe terms | Source |
+|---|---|---|---|
+| Effect pops out when its origin leaves the screen | Bounds too small, or at the origin only | `boundsMode` `Manual` with `bounds` that cover the whole travel | `vu-skill` Capacity pitfalls |
+| Particles freeze off-screen, then jump | The asset's culling flag simulates only when visible | Asset Inspector *Culling Flags*: always recompute bounds and simulate, for gameplay-critical effects. No recipe op sets it: record the manual step in the delivery record | `vu-skill` Capacity pitfalls |
+| Fewer particles than the spawn rate implies | Capacity reached | Raise `capacity` to rate x maximum lifetime plus burst headroom, or shorten the lifetime; confirm with `alive.peak` | `vu-skill` Capacity pitfalls |
+| A burst spawns nothing | The event never reached Spawn Start, or `Count` is 0 | `link_flow` the event context to the spawner; send the event after `OnEnable`. See also Pitfalls above ("`VisualEffect.Play()` spawns nothing after a custom event was wired") | `vu-skill` Capacity pitfalls |
+| Effect follows the object it should leave behind | System in Local space | World space on that system (or only its trail system) | `vu-skill` Capacity pitfalls |
+| Nothing renders in a build | Compute unsupported, or the asset was stripped | Reference the effect from a `VfxLibrary` entry, a scene, a prefab or an Addressable; check `supportsComputeShaders` | `vu-skill` Capacity pitfalls |
+| A startup pop on the first frames | No prewarm | Asset Inspector *PreWarm Total Time*, or `Simulate` before showing; or start fully formed (Techniques below) | `vu-skill` Capacity pitfalls; `vfa-rec` |
+| Values set from code revert to the graph defaults | A disabled and re-enabled `VisualEffect` drops its overrides | Set the values after enabling, or hold them in a small component that re-applies them each `LateUpdate` | `vfa-skill` Lessons (`VfxPropertyHold` is vfxagent's class, not ours) |
+| Edit mode shows 0 alive and a manual `Simulate()` renders nothing | An unrendered effect barely simulates | Judge in `capture`, never in edit mode. AUTHORING Pitfalls: "A `VisualEffect` made by a script in edit mode does not simulate", "`aliveParticleCount` lags by up to 60 frames" | `vfa-skill` Lessons; `aki-rt` VFX Runtime Verification |
+| Soft shapes read as a wall of smoke | Overdraw of large transparent quads | Shrink quads, cut transparent area, drop soft particles on mobile tiers; see Performance below | `vu-skill` Performance |
+
+### Performance
+
+- Budget GPU time, not particle count. Fill rate (overdraw of large transparent quads) dominates: smaller quads, alpha
+  clipping, flipbooks with less transparent area, no soft particles on mobile. Overdraw and GPU time are not measured
+  by `capture` (`capture.md`, "Not measured"); they are `critique.md` numbers and a human device run.
+- Keep `capacity` near real need; do not use `Automatic` bounds on many instances.
+- One `.vfx` asset for many identical effects: instances of one asset batch when its *Instancing* setting allows it.
+  Output events and GPU events can disable it; the asset Inspector reports why.
+- Pool `VisualEffect` objects: `Reinit()` then `Play()` instead of `Instantiate` and `Destroy`, which reallocate GPU
+  buffers (`VfxPlayer` pools instances, AUTHORING Pitfalls "Other observations").
+- Scale cost with distance through an exposed `SpawnRate` or by disabling the component; VFX Graph has no LOD.
+  `VFXManager.fixedTimeStep` and `maxDeltaTime` bound simulation cost on frame spikes.
+- Size to the viewer: a speck smaller than one pixel at the gameplay camera never reads, so fewer and larger particles
+  beat a huge count of tiny ones (`vfa-rec` Budget; its 4M-particle and RTX 5090 timings are a hardware fact of that
+  project, not a tier number for us).
+- Source: `vu-skill` Performance; `vfa-rec` Budget.
+
+### Authoring recipes
+
+Starting shapes, not finished effects. Each is a system chain (Spawner -> Initialize -> Update -> Output, "Graph shapes
+the VFX Graph samples use" above); read the real block `type` in `catalog` and copy a sample graph's shape.
+
+| Effect | Spawn | Initialize and Update | Output | Source |
+|---|---|---|---|---|
+| Impact sparks | `VFXSpawnerBurst` `Single`, `Count` 30-60, fed by an `OnImpact` event with a `position` and `direction` payload | `capacity` 512; position from source; velocity `Random` in a cone around the source `direction`, speed 4-10; lifetime `Random` 0.3-0.8; HDR orange colour (intensity 4); Update: gravity, linear drag 0.5, a plane collision or collide with depth buffer (needs URP Depth Texture) | quad, `Orient` along velocity, size over life to 0, `blendMode` `Additive`, sort off | `vu-auth` Recipes |
+| Ambient dust or embers | `VFXSpawnerConstantRate`, `Rate` exposed as `SpawnRate` | position in a box around the camera area, slow random velocity, long lifetime; Update: low-intensity, low-frequency turbulence or a vector field force (Texture3D) | small additive quads, alpha over life fading in and out; World space | `vu-auth` Recipes |
+| Smoke column | constant rate | small circle position, upward velocity, lifetime 3-6; Update: turbulence, linear drag, size over life growing | Lit quad or Shader Graph output with a flipbook, alpha blend, sort on (alpha needs it), soft particles if depth is available; watch overdraw | `vu-auth` Recipes |
+| Mesh dissolve | driven by an exposed `Progress` float | Point Cache or mesh sampling in Initialize; set alive false where `position.y > Progress` | pair with a Shader Graph dissolve on the mesh material using the same `Progress` | `vu-auth` Recipes |
+| Swarm toward targets | constant rate | exposed `GraphicsBuffer` of targets plus an exposed count; sample by `particleId % count`; conform to a sphere around the sample or set velocity toward it | any | `vu-auth` Recipes; Runtime API, GraphicsBuffer rules |
+
+Standard attributes (`vu-auth` Attributes): `position`, `velocity`, `direction`; `color` (RGB) and `alpha`; `size` and
+`scale` (final size is the product); `lifetime`, `age`, `alive`; `angle`, `angularVelocity`, `pivot`; `texIndex` (flipbook
+frame); `particleId`, `seed`, `spawnIndex` (stable per-particle values for random and buffer indexing); `targetPosition`,
+`mass`, `oldPosition`. Velocity integrates into position in Update unless the context turns that off. A custom attribute
+costs memory only when some block reads or writes it.
+
+### Techniques that survived a real project
+
+Adapted from `vfa-rec` (a tested 4M-particle dust field, touch ripples, ember restyle and skinned-body particles). They
+use Custom HLSL blocks: one attribute function per `.hlsl` file, no apostrophe anywhere in the file, comments included,
+a distinct helper name per file (Pitfalls above). Link every Custom HLSL input explicitly, and read `describe` after
+`build` to see what each input is fed by.
+
+| Technique | How | Source section in `vfa-rec` |
+|---|---|---|
+| Per-particle randomness in a script-added block | `seed` and `particleId` are not stored there (the GPU compile fails with `invalid subscript`). Hash the stored lifetime: `uint n = asuint(attributes.lifetime) ^ salt;` then a PCG step per draw (`n = n * 747796405u + 2891336453u; uint w = ((n >> ((n >> 28u) + 4u)) ^ n) * 277803737u; return ((w >> 22u) ^ w) / 4294967295.0;`). Needs lifetime `Random` with `A` different from `B`; a different salt per block gives independent streams. The same hash gives the same numbers every frame, so a particle keeps its frequency, phase, target or offset without storing anything | Per-particle randomness |
+| Start fully formed (no fade-in of the first particles) | Initialize sets `age = lifetime * rand * StartAged` with a `StartAged` float; the first 3 frames set `StartAged` 1 and `Rate` = Count / (3 x frame time), then `StartAged` 0 and `Rate` = Count / mean lifetime | Start fully formed |
+| Individual drift | Turbulence is one shared field: neighbours move together and the cloud reads as one thing. For "every speck alone", give each particle a target velocity from two sines per axis (rates and phases from the hash) and ease toward it: `velocity += (target - velocity) * saturate(Drag * dt)` | Individual drift |
+| Clumps with a dense core | `offset = randomDirection * Radius * r * r` (`r` a draw); squash the clump centre, never the offset (a squashed offset makes flat discs with a bright line through them) | Galaxy-like clumps |
+| Filaments from motion, not placement | Two drifting 3D noise fields `A` and `B`; move each particle down the gradient of `A*A + B*B` and along `cross(gradA, gradB)` on the curve where both are 0. Write `position`, so velocity blocks stay on top. 13 noise reads per particle per frame | Emergent filaments |
+| Ripples of light from touches | Code keeps the last N touches (8 worked) as parameters (position, time on one clock); per particle and wave: `since = Time - t0 - r / Speed`, once `since >= 0`, `glow += exp(-since / Fade) * exp(-r / Range)`, then `color = base * lerp(BaseLevel, 1, saturate(glow))` | Ripples of light from touches |
+| Floor collision | The LAST Update block: within `Margin` above the floor push up softly; below it clamp `position.y` to the floor and reflect `velocity.y` times `Bounce` | Floor collision |
+| Twinkle | `alpha = 1 - Amount + Amount * pow(0.5 + 0.5 * sin(age * hz * 2pi + phase), Sharpness)` (Sharpness 1 breathes, 6 flashes); writing `alpha` from Update needs it stored: a `SetAttribute` on `alpha` in Initialize first | Per-particle twinkle |
+| Several skinned bodies in one effect | The built-in skinned sampling takes one renderer per graph. Copy chosen vertices to a float RenderTexture (row = body, texel = point, `w` = form level) with a compute shader and pass it as a `Texture2D` parameter; read it in Custom HLSL with `VFXSampler2D` and `.t.Load(int3(k, m, 0))` | Skinned points baked to a texture |
+| Restyle without touching behaviour | Change the output texture, the `Orient` mode (a setting), the stretch and the colour gradient only; first check the scene for per-instance property overrides, which hide the new graph default | Restyle a graph |
+| Fly in and land on the skin | Store `targetPosition`, start outward along a hashed direction, keep turbulence and add a homing block after it: `k = pow(saturate(age / lifetime), Power); position = lerp(position, targetPosition, k); velocity *= 1 - k`. A purely kinematic path reads as dead | Inward homing |
+| A shader and an effect on one procedural edge | The same noise function in the material HLSL and in the Custom HLSL, fed the same values and the same `Time.time` from code | Shader and VFX sharing one edge |
+| Iterate the look live | One graph with every behaviour behind parameters (a master 0-1 mixed in, 0 = the original look), variants applied from a tuner component, a seekable clock. For us: `capture` at a fixed seed replaces judging in Play | Live look iteration |
+
+### Runtime verification checklist
+
+From `aki-rt` (VFX Runtime Verification); the unity-cli binary, instance and CI-host parts are not adopted, because
+our driver is `vfxcli.py`.
+
+- The rig is a scene `GameObject` with a `VisualEffect`. Bind the asset first (it loads the asset and calls
+  `Reinit`); every other operation fails until an asset is bound.
+- An exposed-value round trip (`SetFloat`, then `HasFloat` and `GetFloat`) is deterministic in edit mode. An object
+  parameter (`SetTexture`, `SetMesh`) and any round trip survive only when the parameter is used in the graph (Pitfalls
+  above: an unused one is stripped).
+- `name` in `Set*` and `Get*` is the exposed name, never the type.
+- `initialEventName` per instance overrides the asset default; `""` suppresses auto-play. Read it back to confirm.
+- `aliveParticleCount` advances only while the effect simulates. Read a `0` as "not simulating", not "failed". A
+  culled or unrendered effect barely simulates and never dispatches output events: frame it with a `Camera` and advance
+  one `Simulate(0.05f, 1)` step per rendered frame, yielding a frame between steps. One call with many steps in edit
+  mode spawns nothing. Output-event callbacks come from `outputEventReceived`; match `args.nameId` with
+  `Shader.PropertyToID(eventName)`. The alive count is also a delayed readback (AUTHORING Pitfalls: "`aliveParticleCount`
+  lags by up to 60 frames"): `capture` holds the effect still before it reads the count.
+
+## Runtime API
+
+How code drives a played effect (`UnityEngine.VFX`; binders and handlers in `UnityEngine.VFX.Utility`; runtime SDF in
+`UnityEngine.VFX.SDF`). Adapted from vuthelong/unity-csharp-skills,
+`plugins/rendering-vfx/skills/unity-vfx-graph/references/csharp-api.md` (commit `4beee0f`, MIT; `THIRD-PARTY.md`), named
+`vu-api` in the Source lines below (`vu-skill` and the other tags are defined under "VFX Graph rules"), and from the `vu-skill` "Driving from C#" rules (same repo and commit,
+`.../unity-vfx-graph/SKILL.md`). Our client entry is `VfxPlayer.Play` (by recipe `id`, returns a `VfxHandle`); this
+section is for effect-specific components and tests (`ChainLightningBinder` is one, UnityVFX AUTHORING.md "Differences
+from DESIGN.md", "Runtime and assemblies" item 7).
+
+### Setters and ids
+
+Each exposed type has a `Has*`, `Get*` and `Set*` triple taking `int nameID`, `string name` or `ExposedProperty`
+(`vu-api` Property access).
+
+| Blackboard type | Setter |
+|---|---|
+| bool; int; uint; float | `SetBool`; `SetInt`; `SetUInt`; `SetFloat` |
+| Vector2, Vector3, Vector4 | `SetVector2`, `SetVector3`, `SetVector4` |
+| Color | `SetVector4` (a `Color` converts implicitly) |
+| Position, Direction, Vector (spaceable) | `SetVector3`; the space is set in the graph |
+| Matrix4x4 | `SetMatrix4x4` |
+| Transform | no single setter: `SetVector3` on `<name>_position`, `<name>_angles`, `<name>_scale` (what the Transform binder does) |
+| Texture2D, Texture3D, Cubemap, Texture2DArray | `SetTexture` (a RenderTexture works at runtime) |
+| Mesh; SkinnedMeshRenderer | `SetMesh`; `SetSkinnedMeshRenderer` |
+| Gradient; AnimationCurve | `SetGradient`; `SetAnimationCurve` (copied to a GPU texture on set: never every frame) |
+| GraphicsBuffer | `SetGraphicsBuffer` |
+
+- Cache ids with `Shader.PropertyToID`, or serialize an `ExposedProperty` (hashes once, converts from `string`). The
+  string overloads hash on every call.
+- A setter on a missing or mistyped name does nothing and logs nothing. `Has*` is false for a wrong name or a wrong
+  type. Check while integrating; list the real names with `VisualEffectAsset.GetExposedProperties` and `GetEvents`, or
+  read them from `describe`/`inspect`.
+- Other compound types (Sphere, AABox, Plane, sometimes Position and Direction) follow `<name>_<field>`: if
+  `HasVector3("Name")` is false, try `HasVector3("Name_position")`.
+- An override stays on the component until `ResetOverride(id)`. A pooled instance keeps it for the next play
+  (AUTHORING Pitfalls, "Other observations": `VfxPlayer` pools instances).
+- Source: `vu-api` Property access; `vu-skill` Driving from C#.
+
+### Playback, time and pool return
+
+| Member | Use |
+|---|---|
+| `Play()` / `Stop()` | Send `OnPlay` / `OnStop`. `Stop` halts spawning only: live particles finish their lifetime |
+| `Reinit()` | Kill all particles, reset spawners and seed, re-send the initial event. Use it on a pooled instance |
+| `initialEventName` | The event sent on enable and `Reinit`; empty makes the effect wait for an explicit event |
+| `pause`, `playRate` | Freeze or scale one instance |
+| `Simulate(stepDeltaTime, stepCount = 1)` | Advance by hand: prewarm, scrub |
+| `resetSeedOnPlay`, `startSeed` | Deterministic replays (our capture uses a fixed `seed`) |
+| `aliveParticleCount`, `HasAnyAliveParticles()` | Delayed GPU readback. `vu-api` says "a few frames"; measured here up to 60 (AUTHORING Pitfalls): use for pooling or debug, never frame-exact logic |
+| `culled`; `visualEffectAsset` | True when culled last frame; swapping the asset reallocates |
+
+- Pool return: `Stop()`, wait until `!HasAnyAliveParticles()` (poll in Update or a coroutine), then deactivate. Reuse:
+  activate, `Reinit()`, set properties, `Play()`. Events sent while the component is disabled are lost.
+- Source: `vu-api` Playback and time; `vu-skill` Driving from C#, Performance.
+
+### Events and payloads
+
+- Create the `VFXEventAttribute` once with `CreateVFXEventAttribute()` from the same `VisualEffect` that receives it
+  (it is sized for that asset's attributes); `SendEvent(id, payload)` copies it, so reuse one instance.
+- Built-in attribute names are lower camelCase: `position`, `velocity`, `color`, `alpha`, `size`, `scale`, `lifetime`,
+  `targetPosition`, `direction`, `angle`, `texIndex`, `spawnCount`. `spawnCount` in the payload overrides the count of a
+  `Single` burst that uses it.
+- The payload arrives as source attributes on the Spawn -> Initialize link. Read it in Initialize with Get Attribute
+  (Source) or Inherit Source; an attribute nothing reads is ignored.
+- An event name no Event context listens for is a silent no-op; `GetEvents` lists the valid names.
+- Source: `vu-api` Events and payloads; `vu-skill` Driving from C#.
+
+### Output events
+
+An Output Event context sends a named CPU event when its spawn flow fires. Subscribe in `OnEnable`, unsubscribe in
+`OnDisable`:
+
+```csharp
+void OnEnable()  => _vfx.outputEventReceived += Handle;
+void OnDisable() => _vfx.outputEventReceived -= Handle;
+void Handle(VFXOutputEventArgs a)
+{
+    if (a.nameId != OnLandId) return;                       // OnLandId = Shader.PropertyToID("OnLand")
+    Vector3 p = a.eventAttribute.GetVector3(Shader.PropertyToID("position"));
+}
+```
+
+`UnityEngine.VFX.Utility` ships ready handlers (play audio, pooled prefab spawn, rigidbody force, Cinemachine impulse,
+Unity Event). Output events break instancing batching for that asset. Source: `vu-api` Output events.
+
+### Binder base
+
+A binder writes one exposed property each frame, also in edit mode. Add a *VFX Property Binder* component next to the
+`VisualEffect` and list binders in it. Built-in binders cover Transform, Position, Previous Position, Rigidbody
+Velocity, Light, Plane and collider shapes, Raycast, Terrain, Hierarchy to Attribute Map, Multiple Position (to a
+`GraphicsBuffer`), Audio Spectrum, UI and Input (legacy Input Manager only; with the Input System package drive values
+from your own script). A custom binder derives from `VFXBinderBase`:
+
+```csharp
+[VFXBinder("Gameplay/Health")]
+public sealed class HealthBinder : VFXBinderBase
+{
+    [VFXPropertyBinding("System.Single")] public ExposedProperty HealthProperty = "Health";
+    public Health Target;
+    public override bool IsValid(VisualEffect c) => Target != null && c.HasFloat(HealthProperty);
+    public override void UpdateBinding(VisualEffect c) => c.SetFloat(HealthProperty, Target.Normalized);
+}
+```
+
+Each binder is one C# call per frame. For hundreds of instances, write the properties from one manager and only when a
+value changes. Source: `vu-api` Property binders.
+
+### GraphicsBuffer rules
+
+Pass structured data (targets, bone positions, flow-field samples) to the graph:
+
+- Mark the struct `[VFXType(VFXTypeAttribute.Usage.GraphicsBuffer)]` and recompile; then the *Sample Graphics Buffer*
+  operator offers the type. Stride is a multiple of 4 and matches the struct layout: use `float` and `Vector*` fields,
+  not `bool`.
+- Create with `new GraphicsBuffer(GraphicsBuffer.Target.Structured, maxCount, Marshal.SizeOf<T>())` and bind with
+  `SetGraphicsBuffer(id, buffer)`.
+- The graph cannot read the element count: pass it as a separate exposed `int` and clamp the index (`particleId %
+  count`). Upload with `SetData(array, 0, 0, count)`.
+- Never resize a bound buffer: allocate for the maximum, or release, recreate and rebind.
+- Release in `OnDisable` or `OnDestroy`; a leaked buffer shows in the Memory Profiler and as a warning on domain reload.
+- Source: `vu-api` GraphicsBuffer data.
+
+### Other runtime pieces
+
+- **Runtime SDF baking** (`MeshToSDFBaker`: `new MeshToSDFBaker(size, center, maxResolution, mesh)`, `BakeSDF()`,
+  `SdfTexture`, `Dispose()`): GPU work proportional to resolution cubed (bake once or rarely; 64 is a good default, 128
+  costs 8 times the memory). Pair the SDF with a Transform property that describes its box. Source: `vu-api` Runtime SDF
+  baking; `vu-auth` Signed Distance Fields.
+- **Custom spawner callbacks**: derive from `VFXSpawnerCallbacks` (a ScriptableObject), override `OnPlay`, `OnUpdate`,
+  `OnStop`, and write `state.spawnCount` and `state.vfxEventAttribute`; runs on the CPU per instance per frame. Source:
+  `vu-api` Custom spawner callbacks.
+- **Audit what code can drive** without opening the graph: `AssetDatabase.FindAssets("t:VisualEffectAsset")`, then
+  `GetExposedProperties` and `GetEvents` on each asset. Our `describe` lists the exposed parameters. Source:
+  `vu-api` Auditing assets; `vu-skill` Inspecting assets from code.
