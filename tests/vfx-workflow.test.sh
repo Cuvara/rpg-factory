@@ -69,6 +69,9 @@ if numeric_failures: print('FAIL '+', '.join(numeric_failures),file=sys.stderr)
 assert not numeric_failures, 'invalid numeric budgets or stats were accepted'
 ctx.registry['domains']['vfx']['engineering_event_ids']=['EVT-combat-hit']
 event_spec=json.loads(json.dumps(valid)); event_spec['spec']['triggers']=['EVT-combat-hit']; assert states(event_spec)['vfx-triggers']=='PASS'
+ctx.registry['domains']['vfx']['engineering_event_ids']=registry['domains']['vfx']['engineering_event_ids']
+gameplay_spec=json.loads(json.dumps(valid)); gameplay_spec['spec']['triggers']=['GAME_EVENT_TYPE_ABILITY_CAST']; assert states(gameplay_spec)['vfx-triggers']=='PASS'
+unknown_event_spec=json.loads(json.dumps(valid)); unknown_event_spec['spec']['triggers']=['GAME_EVENT_TYPE_NOT_REAL']; assert states(unknown_event_spec)['vfx-triggers']=='FAIL'
 ctx.artifacts['UI-cue-001']=('ui/specs/cue.json',{'domain':'ui'})
 sync_spec=json.loads(json.dumps(valid)); sync_spec['spec']['dependencies']=[{'id':'UI-cue-001','kind':'ui','status':'required'}]; assert states(sync_spec)['vfx-sync-dependencies']=='PASS'
 graph=json.loads(json.dumps(valid)); graph['kind']='vfx-asset'; graph['spec']={'asset_path':'Assets/VFX/burst.vfx','stats':{}}
