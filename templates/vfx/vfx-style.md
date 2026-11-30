@@ -45,7 +45,26 @@
             "core",
             "body",
             "edge"
-          ]
+          ],
+          "saturation_order": [
+            "core",
+            "body",
+            "edge"
+          ],
+          "color_budget": {
+            "dominant": {
+              "color": "body",
+              "share": 60
+            },
+            "secondary": {
+              "color": "edge",
+              "share": 30
+            },
+            "accent": {
+              "color": "core",
+              "share": 10
+            }
+          }
         }
       }
     },
@@ -61,7 +80,12 @@
       "ambient": {
         "min": 0.0,
         "max": 1.0
-      }
+      },
+      "order": [
+        "primary",
+        "secondary",
+        "ambient"
+      ]
     },
     "timing": {
       "anticipation": {
@@ -76,7 +100,8 @@
         "min": 0.35,
         "max": 0.5
       },
-      "sum_tolerance_seconds": 0.05
+      "sum_tolerance_seconds": 0.05,
+      "max_dissipation_to_build_up_ratio": 1
     },
     "textures": {
       "max_size": 512,
@@ -187,11 +212,12 @@
       "Pillars: TBD three concrete, observable pillars of the game's effect look, one sentence each that a reviewer answers yes or no on a frame (not 'stylized' or 'realistic').",
       "Palette values: TBD no palette colour is #FFFFFF or #000000 or a 255 channel at full saturation; near white, never white; white is reserved for UI. Review: value_bands and white_reserved grade the capture, not the palette hex values.",
       "Brightness tiers: TBD name the effects of each tier: ambient (idle), secondary (basic, defensive), primary (damaging, game changer, ultimate); the frequent effects are dimmer. Review: the copy count on screen.",
-      "Core and fringe: TBD per element assign colors roles core (lightest, least saturated, highest intensity of its tier), body (main colour) and edge (saturated fringe); name the dark saturated halo colour if the element has one. Review: spatial role placement and fringe saturation; value_structure grades the core against the fringe on the capture.",
+      "Core and fringe: TBD per element assign colors roles core (lightest, least saturated, highest intensity of its tier), body (main colour) and edge (saturated fringe); name the dark saturated halo colour if the element has one. palette.elements.<name>.saturation_order declares increasing spatial saturation core <= body <= edge. Review: actual colour saturation and spatial role placement; value_structure grades the core against the fringe on the capture.",
       "Over-life ramp: palette.elements.<name>.ramp lists colour names in temporal birth-to-death order. The example fire ramp starts hot at core, cools through body and dies at edge; these names also label spatial roles, whose placement is described separately above.",
-      "60/30/10: TBD per element name the dominant (60), secondary (30) and accent (10) palette colour; the accent sits near the focal point.",
-      "Timing: dissipation is capped at 0.5 of the duration so, with only the three profile phases, it is never longer than anticipation plus impact; an extra phase is read by the reviewer.",
-      "Blow-out: no stacked additive duplicates; saturation comes from an alpha-blended layer behind the additive core, which is why outputs.blend_modes allows Additive and AlphaPremultiplied. Review: duplicates inside the layer_count band, popcorning and spawn order."
+      "60/30/10: palette.elements.<name>.color_budget names each role with color and share; the fixed numeric shares dominant 60, secondary 30 and accent 10 sum to 100. Review: colours resolve in the element, measured coverage matches the shares and the accent sits near the focal point.",
+      "Timing: timing.max_dissipation_to_build_up_ratio = 1 declares dissipation <= build-up (anticipation + impact); smaller values tighten it. The example dissipation cap of 0.5 also supports the relation for the three profile phases. Review actual durations and any extra phases; schema does not compare sibling phase values.",
+      "Blow-out: no stacked additive duplicates; saturation comes from an alpha-blended layer behind the additive core, which is why outputs.blend_modes allows Additive and AlphaPremultiplied. Review: duplicates inside the layer_count band, popcorning and spawn order.",
+      "HDR order: hdr_intensity.order declares primary > secondary > ambient; the example numeric bands overlap intentionally. Review measured tier brightness; schema validates the declared order, not numeric inequalities across bands."
     ]
   }
 }

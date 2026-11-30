@@ -94,6 +94,40 @@ cases = [
     ("plan fixture vfx-style artifacts validate against vfx-style.schema.json",
      all(errors(load(fx + "/plan/%s/authoring/vfx/style/vfx-style.md" % c)["spec"], style) == [] for c in ("done", "style-only"))),
 ]
+# Optional production rules preserve the existing profiles above and legacy critique records.
+critique = root + "/docs/schemas/vfx-critique.schema.json"
+cases.extend([
+    ("legacy good critique validates without model or independence metadata",
+     errors(load(fx + "/critique/good.critique.json"), critique) == []),
+    ("critique accepts an E budget row and SAME_MODEL fresh-context metadata",
+     errors(load(fx + "/critique/same-model-budget.critique.json"), critique) == []),
+    ("critique rejects an unknown independence value",
+     errors(load(fx + "/critique/bad-independence.critique.json"), critique) != []),
+    ("style accepts structured saturation, colour shares, HDR order and timing relation",
+     errors(load(fx + "/style/structured-profile.json"), style) == []),
+    ("style rejects a string instead of a numeric 60 percent share",
+     errors(load(fx + "/style/bad-colour-budget.json"), style) != []),
+    ("style rejects reversed declared HDR band order",
+     errors(load(fx + "/style/reversed-hdr-order.json"), style) != []),
+    ("style template spec validates with the structured fields",
+     errors(load(root + "/templates/vfx/vfx-style.md")["spec"], style) == []),
+])
+broken = load(fx + "/critique/same-model-budget.critique.json")
+broken["independence"] = "CROSS_MODEL"
+cases.append(("critique accepts CROSS_MODEL metadata", errors(broken, critique) == []))
+broken["rows"][-1]["tier"] = "D"
+cases.append(("critique retains D for legacy budget rows", errors(broken, critique) == []))
+broken["grader_model"] = 42
+cases.append(("critique rejects a non-string grader_model", errors(broken, critique) != []))
+broken = load(fx + "/style/structured-profile.json")
+broken["palette"]["elements"]["fire"]["color_budget"]["dominant"]["share"] = 70
+cases.append(("style rejects numeric colour shares that break 60/30/10 and sum 100", errors(broken, style) != []))
+broken = load(fx + "/style/structured-profile.json")
+broken["palette"]["elements"]["fire"]["saturation_order"] = ["edge", "body", "core"]
+cases.append(("style rejects reversed spatial saturation order", errors(broken, style) != []))
+broken = load(fx + "/style/structured-profile.json")
+broken["timing"]["max_dissipation_to_build_up_ratio"] = 1.1
+cases.append(("style rejects a dissipation to build-up limit greater than one", errors(broken, style) != []))
 broken = json.loads(json.dumps(profile)); del broken["budgets"]
 cases.append(("vfx-style schema rejects a profile without budgets", errors(broken, style) != []))
 broken = json.loads(json.dumps(profile)); broken["bogus"] = 1

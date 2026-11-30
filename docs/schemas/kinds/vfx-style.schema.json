@@ -78,6 +78,15 @@
         },
         "ambient": {
           "$ref": "#/$defs/intensity_band"
+        },
+        "order": {
+          "type": "array",
+          "const": [
+            "primary",
+            "secondary",
+            "ambient"
+          ],
+          "description": "Importance tiers in strictly decreasing intended brightness: primary > secondary > ambient. Schema fixes the declared order, not cross-field numeric band inequalities (bands may overlap); verify actual brightness in capture review."
         }
       }
     },
@@ -104,6 +113,12 @@
           "type": "number",
           "minimum": 0,
           "description": "largest difference between the sum of the phase seconds and meta.duration_seconds"
+        },
+        "max_dissipation_to_build_up_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Maximum dissipation duration divided by build-up duration (anticipation + impact). At most 1 enforces the intended dissipation <= build-up relation. Actual phase durations, including any extra phases, require review; schema cannot compare sibling duration values."
         }
       }
     },
@@ -414,6 +429,81 @@
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "saturation_order": {
+          "type": "array",
+          "const": [
+            "core",
+            "body",
+            "edge"
+          ],
+          "description": "Spatial roles in increasing saturation order: core <= body <= edge, independent of the temporal ramp. Actual palette saturation and spatial placement require capture review."
+        },
+        "color_budget": {
+          "type": "object",
+          "required": [
+            "dominant",
+            "secondary",
+            "accent"
+          ],
+          "additionalProperties": false,
+          "description": "60/30/10 colour shares in percent (sum 100); each role names a colour in this element. Colour membership and measured coverage require review.",
+          "properties": {
+            "dominant": {
+              "type": "object",
+              "required": [
+                "color",
+                "share"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "share": {
+                  "type": "number",
+                  "const": 60
+                }
+              }
+            },
+            "secondary": {
+              "type": "object",
+              "required": [
+                "color",
+                "share"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "share": {
+                  "type": "number",
+                  "const": 30
+                }
+              }
+            },
+            "accent": {
+              "type": "object",
+              "required": [
+                "color",
+                "share"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "share": {
+                  "type": "number",
+                  "const": 10
+                }
+              }
+            }
           }
         }
       }
