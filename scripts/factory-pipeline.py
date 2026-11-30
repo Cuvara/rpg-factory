@@ -23,6 +23,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         checkout, the changed lines are `git diff --numstat HEAD` of the paths plus the lines of untracked ones.
   agents <plan.json> [--down AGENT [--reason TEXT] | --up AGENT] [--json]
         per-run MODEL_UNAVAILABLE marks in <state dir>/pipeline/<plan id>/agents.json, then the availability table.
+        When codex is a pipeline agent, one warning line per plan checkout that has hooks/codex-hooks.json:
+        `codex hooks: RECORDED|UNTRUSTED|UNKNOWN in <checkout>: <note>` (UNTRUSTED names the one-time trust step);
+        --json puts the same rows in codex.codex_hooks_trust. Hook trust never changes availability; the check only
+        reads the Codex config (never writes it, never prints a hash).
   validate <plan.json> [--json]
         disjoint path ownership, dependency cycles, waves, the no-worktree rule (Unity projects: tasks one
         after another in the main checkout, never two in one wave), cross-model review pairing, and shared
@@ -366,8 +370,10 @@ usage error.
 """
 import argparse
 import bisect
+import contextlib
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -6289,12 +6295,36 @@ def cmd_agents(a, reg):
     if agent:
         pr.mark(plan, agent, a.reason if a.down else None)
     out = pr.available(pipe, plan)
+    # warning only: hook trust never changes availability (docs/codex.md "Hooks trust prompt")
+    trust = pr.codex_hooks_trust(plan_checkouts(plan, reg)) if "codex" in pipe["agents"] else None
     if a.json:
+        if trust is not None and isinstance(out.get("codex"), dict):
+            # under the codex entry, so every top-level value stays an agent; copies, never the memoized table
+            out = dict(out, codex=dict(out["codex"], codex_hooks_trust=trust))
         print(json.dumps(out, indent=2))
     else:
         for agent, state in out.items():
             print(f"{agent}: {'available' if state['available'] else 'unavailable'} ({state['why']})")
+        for row in trust or ():
+            print(f"codex hooks: {row['state']} in {row['checkout']}: {row['note']}")
     return 0
+
+
+def plan_checkouts(plan, reg):
+    """The existing directories of the plan's repos (plan.repos keys, then task repos), in plan order. A repo whose
+    path cannot be resolved is skipped: this only feeds read-only warnings."""
+    keys = list(plan.get("repos") or {})
+    keys += [t["repo"] for t in plan.get("tasks", []) if isinstance(t.get("repo"), str)]
+    out = []
+    for key in dict.fromkeys(keys):
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):  # repo_info dies on an unresolvable path: skip it quietly
+                path = repo_info(plan, reg, key)["path"]
+        except SystemExit:
+            continue
+        if path and os.path.isdir(path) and path not in out:
+            out.append(path)
+    return out
 
 
 def main():

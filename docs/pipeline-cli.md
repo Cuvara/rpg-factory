@@ -15,7 +15,9 @@ after the verb) reads `skills/delivery/pipeline-defaults.json` instead of the re
   `--context-json` forms, with a checkout, count `git diff --numstat` over the snapshot's files plus the lines of
   untracked ones, against the merge-base with `HEAD` of the repo's `branch_diff_base` (the branch scan), else of the
   `--base` of the args (`--paths` leaves `branch_diff_base` null, so `tier -- --repo <key> --paths <files> --base <b>`
-  counts the committed lines since `<b>` too), else against `HEAD`; `tier --plan` counts the changed lines of the
+  counts the committed lines since `<b>` too), else against `HEAD`. When `git merge-base <base> HEAD` fails, that
+  repo is measured against `HEAD` and the basis says so (`HEAD (merge-base <base> HEAD failed)`), never silently; a
+  base starting with `-` reaches git after `--end-of-options`. `tier --plan` counts the changed lines of the
   checkout, and the gate those of the committed diff. The output names what was measured:
   `changed lines: <n> (<basis>)`, or `changed lines: not measured (no checkout)`; `--json` carries `lines_basis`, and
   `changed_lines` only when something was measured.
@@ -438,8 +440,10 @@ Hook trust never changes availability. For each plan checkout that has `hooks/co
 `codex hooks:` warning line with the checkout, a state and a note: `RECORDED` (Codex recorded trust for every handler
 of the plugin's Codex hooks; not checked against the current hooks), `UNTRUSTED` (a session there stops at "Hooks need
 review"; the note names the events and the one-time trust step, or `agents --down codex` and dispatch on Claude) or
-`UNKNOWN` with the reason (Codex config or hooks file unreadable). `--json` adds the `codex_hooks_trust` list of
-`{checkout, state, note}`. The check only reads the Codex config: it never writes it, never marks Codex down and never
+`UNKNOWN` with the reason (Codex config or hooks file unreadable). The checkouts are the existing directories of the
+plan's repos (plan `repos` and task repos); there is no line when `codex` is not a pipeline agent or no checkout has
+the hooks file. `--json` adds the `codex_hooks_trust` list of `{checkout, state, note}` inside the `codex` entry
+(`codex.codex_hooks_trust`), so every top-level value stays an agent's `{available, why}`. The check only reads the Codex config: it never writes it, never marks Codex down and never
 prints a hash. Key form and states: `docs/codex.md` "Hooks trust prompt".
 
 ## status and cleanup
@@ -476,9 +480,12 @@ prints a hash. Key form and states: `docs/codex.md` "Hooks trust prompt".
   first one), the entries `cleanup --json` has. Status never stops a holder: the user decides.
 - A slot left by a verify dispatch: a slot whose holder is alive (or cannot be checked) in a task worktree of the plan
   (the task branch's worktree or one of its children) where, at or after the slot's start, that task's verify
-  reported (a `qa` verdict, or a `review` FAIL, of the task or a subtask) or a worker of the task's Orca Run in that
-  checkout was released (`releaseCompletedAt`, else the `releaseRequestedAt` of a released row; a release with
-  neither time flags nothing). Status prints `Slots: LEFT BY VERIFY slot <n> held by PID <pid>
+  reported (a `qa` verdict, or a `review` FAIL, of the task or a subtask) or a verify worker of the task's Orca Run in
+  that checkout was released (`releaseCompletedAt`, else the `releaseRequestedAt` of a released row; a release with
+  neither time flags nothing). The released-worker leg counts only verify workers: a worker whose Orca task title is
+  `verify <plan>/<task>[/<subtask>]`, read from one read-only `orca orchestration task-list --run <run> --json` per
+  Run with a released worker (only while a slot is held). An implement or fix worker released in the same checkout
+  flags nothing, and a worker whose title is unknown (no task-list row, the call failed) is no opinion. Status prints `Slots: LEFT BY VERIFY slot <n> held by PID <pid>
   [(Windows PID <winpid>)] in <checkout> since <start> [(alive)|(liveness unknown)]: task <id>: <what reported or
   was released, when> after the run started; stop that PID only: <command> (status never runs it)`. The command is
   `kill <pid>`, or `taskkill //PID <winpid> //T //F` when the slot has a Windows PID. The task row gets a note

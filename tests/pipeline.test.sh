@@ -432,7 +432,7 @@ HEAD='"schema":"rpg-factory.pipeline-plan/1","id":"demo","title":"Demo change","
 # Independent case groups (model routing, multi-wave currency, QA tiers): every case has its own directories and state
 # dir, so they run in the background, at most $PIPELINE_TEST_JOBS at once, while the linear scenario runs; each
 # section prints its results at its place, in the original order.
-ROUTING_CASES="model-composition kind-lead kind-plan kind-docs kind-policy kind-design kind-code kind-test kind-fix kind-refactor kind-generated overrides-and-qa availability-claude availability-codex marks-and-empty orca-no-auth orca-system-auth orca-account-auth orca-malformed orca-offline codex-provider codex-no-config codex-openai-provider codex-no-base-url codex-invalid-toml codex-non-utf8 codex-api-key codex-override validation followup-validation followup-legacy followup-preview dispatch-claude dispatch-codex status-claude status-codex registry-defaults planned-warning subtask-kind no-probe kinds-single-list enum-copy-original enum-copy-subplan enum-copy-registry codex-header codex-no-auth codex-login codex-env-key codex-openai-auth codex-profile codex-malformed codex-secrets codex-precedence"
+ROUTING_CASES="model-composition kind-lead kind-plan kind-docs kind-policy kind-design kind-code kind-test kind-fix kind-refactor kind-generated overrides-and-qa availability-claude availability-codex marks-and-empty orca-no-auth orca-system-auth orca-account-auth orca-malformed orca-offline codex-provider codex-no-config codex-openai-provider codex-no-base-url codex-invalid-toml codex-non-utf8 codex-api-key codex-override validation followup-validation followup-legacy followup-preview dispatch-claude dispatch-codex status-claude status-codex registry-defaults planned-warning subtask-kind no-probe kinds-single-list enum-copy-original enum-copy-subplan enum-copy-registry codex-header codex-no-auth codex-login codex-env-key codex-openai-auth codex-profile codex-malformed codex-secrets codex-precedence codex-hooks-recorded codex-hooks-untrusted codex-hooks-unknown codex-hooks-disabled codex-hooks-silent"
 MULTIWAVE_CASES="covered direct post-review outside-owner invalid-review missing-review evil-merge task-qa integration-qa report implementer override legacy-implementer serial-covered serial-missing-qa subtask-covered subtask-legacy subtask-direct subtask-post-review subtask-missing-review subtask-evil-merge subtask-same-task subtask-sibling-covered subtask-sibling-pre-start subtask-sibling-unknown-start subtask-sibling-post-review subtask-sibling-outside subtask-sibling-missing subtask-sibling-unpaired subtask-sibling-fingerprint repo-path stack-base stack-two-deps stack-one-integrated stack-xs stack-no-worktree stack-gate-dispatch stack-gate-order stack-gate-correct stack-gate-delta stack-gate-delta-both stack-gate-delta-late stack-gate-missing stack-sync-merge stack-sync-evil stack-sync-verb stack-sync-no-orca stack-dispatch-handoff stack-dispatch-order stack-deps-merged stack-stale-record topic-start-no-deps merged-topic-review-base"
 cat > "$TMP/routing-cases.py" <<'ROUTING'
 import importlib.util, json, os, pathlib, sys
@@ -722,6 +722,78 @@ if case in ('codex-header', 'codex-no-auth', 'codex-login', 'codex-env-key', 'co
                                  'agents', str(planfile), '--down', 'codex', '--json'],
                                 capture_output=True, text=True, env=env)
         assert result.returncode == 0 and 'MODEL_UNAVAILABLE' in result.stdout and secret not in result.stdout + result.stderr
+if case.startswith('codex-hooks-'):
+    # agents reports Codex hook trust for the plan checkouts as a warning only: a fake CODEX_HOME and a plugin-like
+    # checkout holding hooks/codex-hooks.json only; never the real home directory or host tools
+    fixture = pathlib.Path(tmp) / ('trust-' + case)
+    home, codexhome, checkout = fixture / 'home', fixture / 'codex', fixture / 'checkout'
+    for directory in (home, codexhome, checkout / 'hooks'):
+        directory.mkdir(parents=True, exist_ok=True)
+    if case != 'codex-hooks-silent':
+        (checkout / 'hooks/codex-hooks.json').write_text(json.dumps({'hooks': {
+            'SessionStart': [{'hooks': [{'type': 'command', 'command': 'true'}]}],
+            'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'true'}]}]}}))
+    trust_plan = json.loads(planfile.read_text())
+    trust_plan['repos']['plugin']['path'] = str(checkout)
+    trust_planfile = fixture / 'plan.json'
+    trust_planfile.write_text(json.dumps(trust_plan))
+    dummy = 'DUMMYTRUSTEDHASH0123456789abcdef'
+    source = 'rpg-factory@local:hooks/codex-hooks.json'
+    def entry(slot, enabled=True):
+        return ("[hooks.state.'" + source + ':' + slot + "']\nenabled = " + ('true' if enabled else 'false')
+                + '\ntrusted_hash = "' + dummy + '"\n')
+    config = codexhome / 'config.toml'
+    config.write_bytes({
+        'codex-hooks-recorded': entry('session_start:0:0') + entry('pre_tool_use:0:0'),
+        'codex-hooks-untrusted': "[hooks.state.'other-plugin@x:hooks/hooks.json:session_start:0:0']\nenabled = true\n"
+                                 'trusted_hash = "' + dummy + '"\n',
+        'codex-hooks-unknown': 'not = [valid toml\n',
+        'codex-hooks-disabled': entry('session_start:0:0', enabled=False) + entry('pre_tool_use:0:0'),
+    }.get(case, entry('session_start:0:0') + entry('pre_tool_use:0:0')).encode())
+    before = config.read_bytes()
+    env = {k: v for k, v in os.environ.items() if not k.startswith('ORCA_') and k != 'RPG_FACTORY_AGENTS'}
+    env.update(HOME=str(home), USERPROFILE=str(home), CODEX_HOME=str(codexhome),
+               RPG_FACTORY_STATE_DIR=str(fixture / 'state'))
+    def agents(chosen, flags=(), registry=None):
+        result = subprocess.run([sys.executable, '-B', root + '/scripts/factory-pipeline.py', 'agents',
+                                 str(trust_planfile)] + (['--registry', str(registry)] if registry else [])
+                                + list(flags), capture_output=True, text=True, env=dict(env, RPG_FACTORY_AGENTS=chosen))
+        assert result.returncode == 0, result.stderr
+        assert dummy not in result.stdout + result.stderr
+        assert config.read_bytes() == before
+        return result.stdout
+    state = {'codex-hooks-recorded': 'RECORDED', 'codex-hooks-untrusted': 'UNTRUSTED',
+             'codex-hooks-unknown': 'UNKNOWN', 'codex-hooks-disabled': 'UNTRUSTED'}.get(case)
+    for chosen, line in (('claude,codex', 'codex: available (RPG_FACTORY_AGENTS override)'),
+                         ('claude', 'codex: unavailable (RPG_FACTORY_AGENTS override)')):
+        out = agents(chosen)
+        assert line in out.splitlines(), out  # availability does not depend on the trust state
+        rows = [x for x in out.splitlines() if x.startswith('codex hooks: ')]
+        if state is None:
+            assert rows == [], out
+            continue
+        assert len(rows) == 1 and rows[0].startswith('codex hooks: ' + state + ' in '), out
+        assert os.path.normcase(str(checkout) + ': ') in os.path.normcase(rows[0]), out
+        data = json.loads(agents(chosen, ['--json']))
+        assert all(isinstance(v, dict) and 'available' in v for v in data.values()), data
+        assert data['codex']['available'] == (chosen == 'claude,codex')
+        assert [x['state'] for x in data['codex']['codex_hooks_trust']] == [state], data
+        assert 'codex_hooks_trust' not in data['claude']
+    if state == 'UNTRUSTED':
+        assert "Hooks need review" in rows[0] and 'one-time trust step' in rows[0] and 'agents --down codex' in rows[0]
+        assert ('not trusted or disabled: SessionStart' in rows[0]) == (case == 'codex-hooks-disabled'), rows[0]
+        assert ('no trust entry for SessionStart, PreToolUse' in rows[0]) == (case == 'codex-hooks-untrusted'), rows[0]
+    if state == 'UNKNOWN':
+        assert 'not valid TOML' in rows[0], rows[0]
+    if case == 'codex-hooks-recorded':
+        # codex not a pipeline agent: no trust line, no key
+        reg = json.loads(pathlib.Path(root + '/registry.json').read_text())
+        reg['pipeline']['agents'].pop('codex')
+        reg_file = fixture / 'registry-no-codex.json'
+        reg_file.write_text(json.dumps(reg))
+        out = agents('claude', registry=reg_file)
+        assert 'codex' not in out, out
+        assert 'codex_hooks_trust' not in agents('claude', ['--json'], registry=reg_file)
 if case == 'followup-preview':
     state = tmp + '/preview-state'
     env = dict(os.environ, RPG_FACTORY_AGENTS='claude,codex', RPG_FACTORY_STATE_DIR=state)
