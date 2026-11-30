@@ -23,7 +23,8 @@ after the verb) reads `skills/delivery/pipeline-defaults.json` instead of the re
   `changed_lines` only when something was measured.
   An XS task has no task lead, task worktree or implement session: the run lead itself edits and
   commits it on the plan `topic` branch, dispatches one cross-model review and runs the task tier command (delivery.md
-  section 10 step 1).
+  section 10 step 1). A plan tier XS is a one-task plan; a task tier XS may sit in a multi-task plan and follows the
+  same flow.
 - `tier --plan plan.json --repo <key> --paths <files>` is the form for `--registry none` and for repos the plan names
   by path: the repo is read from the plan's `repos` entry, not from the registry.
 - `planner --request <text> --runner orca` starts the L-tier planner worker. Planning is read-only and runs in the
@@ -50,9 +51,10 @@ after the verb) reads `skills/delivery/pipeline-defaults.json` instead of the re
   unchanged) for each recorded review or QA verdict of a task (or `integration:<repo>` QA) whose fingerprint no longer
   matches the plan: `recorded <phase> verdict of <id> is stale: the task's objective, paths, acceptance, checks or
   agents changed since it was recorded; re-run review/QA (status shows it)`. It only reads the verdict records.
-- `validate` accepts tier XS (plan or task `tier`) only for a one-task plan whose owned paths are all prose, within
-  `max_files` and, where the XS rule sets `contracts: false` / `generated: false`, no contract end or generated path;
-  a non-prose path, a second task, a threshold exceeded, a contract or a generated path is an error.
+- `validate` accepts a plan tier XS only for a one-task plan, and a task tier XS in a plan of any size, when the XS
+  task's owned paths are all prose, within `max_files` and, where the XS rule sets `contracts: false` /
+  `generated: false`, no contract end or generated path; a non-prose path, a second task under a plan tier XS, a
+  threshold exceeded, a contract or a generated path is an error. No dependent stacks on a tier XS task.
 - Both reject an unknown grade or one the model policy cannot resolve, and print the resolved model and effort per
   task or subtask.
 
@@ -141,9 +143,10 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
   finding is a FAIL and no test runs). When the paired model is unavailable it records the same-model fallback for
   that SHA. `status` names `--phase verify` after the last subtask; after a FAIL it names `--phase lead`, which
   resumes the task lead in its worktree (or the main checkout of a no-worktree repo) for the fix.
-- XS task: `--phase lead` starts no session; it says the run lead edits the task on the `topic` branch and prints the
-  run lead's steps: commit with explicit paths, the review command, the task tier command, the QA `verdict` record
-  (note `tier XS: lead ran task suites`) and the gate. `--phase implement` exits 2. `--phase review --sha <sha>` then
+- XS task (plan or task tier XS, in a one-task or multi-task plan): `--phase lead` starts no session; it says the
+  run lead edits the task on the `topic` branch and prints the run lead's steps: commit with explicit paths, the
+  review command, the task tier command, the QA `verdict` record (note `tier XS: lead ran task suites`) and the gate.
+  `--phase implement` exits 2. `--phase review --sha <sha>` then
   needs no task worktree: the reviewer reads the topic checkout, and the implementer is recorded as the run lead's
   model, so the review goes to the other model.
 - `dispatch ... --phase review --sha <sha>` and `--phase qa --sha <sha>` start one of the two alone, for a lead that
@@ -355,8 +358,9 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   subtask, and the gate lists a code subtask written by the reviewer's model as an accepted
   `SAME_MODEL (single verify)` note (delivery.md section 10, `policy:single-verify`).
 - An XS task needs its review PASS on the run lead's commit and the lead-run QA verdict (note starting `tier XS`) at
-  the `topic` HEAD, which stands in for the integration QA while none is recorded; the gate blocks it when the
-  committed diff exceeds the XS rule (a non-prose path, files, changed lines, a contract or generated path).
+  the `topic` HEAD. In a one-task plan that verdict stands in for the integration QA while none is recorded; in a
+  multi-task plan the integration QA still runs. The gate blocks the task when its committed diff (limited to its
+  owned paths) exceeds the XS rule (a non-prose path, files, changed lines, a contract or generated path).
 - The integration QA (or the tier XS lead QA) stays current after a later commit when its SHA is an ancestor of the
   integration HEAD and every file changed between them is a run lead file (the plan file, its `report.md` and the
   `backlog.md` beside it); the gate then prints a NOTE instead of rerunning the workspace QA. Any other changed file,
@@ -370,9 +374,10 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   naming the file, the first offending line number and the rule (`run lead file <path> line <n> is not English`), and a
   blocker when the allowlist itself is malformed. `status` shows the same blockers as `gate blocker:` notes on the
   first task of the repo.
-- `status` follows the same XS flow: the task's branch is the `topic`; uncommitted edits in its paths are the run
-  lead's; a commit names `--phase review --sha <sha>`; after the review PASS the next step is the task tier command and
-  the lead QA record at the `topic` HEAD (never an integration QA session); with that QA PASS it names the gate.
+- `status` follows the same XS flow for a task tier XS in any plan: the task's branch is the `topic`; uncommitted
+  edits in its paths are the run lead's; a commit names `--phase review --sha <sha>`; after the review PASS the next
+  step is the task tier command and the lead QA record at the `topic` HEAD (never a QA session for the task); with that
+  QA PASS the task is done, and a one-task plan names the gate (a multi-task plan still needs its integration QA).
 
 ## orca-wait
 
