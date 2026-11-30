@@ -375,5 +375,15 @@
         "two vfx-asset drafts whose capture, style, textures and lint checks PASS and whose visual review is HUMAN_REQUIRED"
       ]
     }
+  ],
+  "known_failing": [
+    {
+      "check": "skill line citations point at their symbols (integration branches)",
+      "reason": "Upstream drift in server and client develop: origin/main fails identically (17 problems, 11 moved, checked 2026-11-30); none of the cited skill files is changed by this plan."
+    },
+    {
+      "check": "registry facts re-probed in the repos",
+      "reason": "Fact migrator-tests-count says 15, the server repo now has 12; registry/core.json is unchanged by this plan, so origin/main fails the same way."
+    }
   ]
 }
