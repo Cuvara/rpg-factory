@@ -30,6 +30,7 @@
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: status scripts/factory-pipeline.py::resume_lead_block scripts/factory-pipeline.py::subtask_report_file
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
 # function selects only the groups that name it or a symbol that reaches it (a group names the `cmd_*` verb functions its
@@ -6173,6 +6174,10 @@ st_json "status --json: a pending task has lead_report and ready_for_pr null; no
 refute "no integration commits in owned paths: no \"integrated earlier\" note" "no review record: integrated earlier" status "$ST"
 expect "the first Unity task is ready, the second waits for its QA" 0 "note: waits for c1" status "$ST"
 expect "status prints the ready wave and its tasks" 0 "^Ready wave: 1  \(dispatch: a, c1\)" status "$ST"
+expect "resume requires an existing task worktree" 1 "dispatch .* --phase lead.*without --resume" dispatch "$ST" --task a --phase lead --resume --runner orca
+for phase in implement review qa verify; do
+  expect "resume is a usage error outside lead ($phase)" 2 "--resume goes only with --phase lead" dispatch "$ST" --task a --phase "$phase" --resume --runner orca
+done
 git -C "$S" worktree add -q "$TMP/st-a" -b feat/core/st-a develop 2>/dev/null
 st_phase "task branch and worktree without commits: implementing" a implementing '^$'
 expect "a dependency without commits (implementing) is not stackable: a later-wave task lead starts from the base" 0 "worktree add --no-track -b feat/core/st-b .* develop" dispatch "$ST" --task b --phase lead --runner orca
@@ -6243,6 +6248,53 @@ expect "report --body-file records the report at its SHA" 0 "^recorded lead repo
 if jq -e --arg sha "$SD" '.sha == $sha and .task == "a" and (.summary | length) <= 200 and (.summary | endswith("...")) and (.body | contains("second line stays in the body")) and (.at | test("^[0-9]{4}-"))' "$RPG_FACTORY_STATE_DIR/pipeline/st/a__lead-report.json" >/dev/null
 then pass=$((pass + 1)); echo "PASS  the report record keeps SHA, time, a summary capped at 200 characters and the full body"
 else fail=$((fail + 1)); echo "FAIL  report record"; head -c 800 "$RPG_FACTORY_STATE_DIR/pipeline/st/a__lead-report.json"; fi
+# Replacement leads recover reports even when the old terminal died before committing its implementer's work.
+expect "report --subtask durably records the worker report" 0 "recorded subtask report for a/worker-1" report "$ST" --task a --subtask worker-1 --sha "$SA" --body-file "$TMP/lead-report.txt"
+if jq -e --arg sha "$SA" '.task == "a" and .subtask == "worker-1" and .sha == $sha and (.at | test("^[0-9]{4}-")) and (.summary | length) <= 200 and (.body | contains("second line"))' "$RPG_FACTORY_STATE_DIR/pipeline/st/a@worker-1__report.json" >/dev/null
+then pass=$((pass + 1)); echo "PASS  subtask report has the lead report shape plus subtask"
+else fail=$((fail + 1)); echo "FAIL  subtask report shape"; fi
+for sid in '../escape' 'bad/id' '@bad' ''; do
+  expect "report rejects invalid subtask id '$sid'" 2 "--subtask must match" report "$ST" --task a --subtask "$sid" --sha "$SA" --body x
+done
+for n in 1 2 3 4 5 6; do
+  expect "resume fixture records subtask s$n" 0 "recorded subtask report" report "$ST" --task a --subtask "s$n" --sha "$SA" --body "Worker $n report"
+done
+python3 - "$RPG_FACTORY_STATE_DIR/pipeline/st" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+for n in range(1, 7):
+    path = root / f'a@s{n}__report.json'
+    rec = json.loads(path.read_text())
+    rec['at'] = f'2099-01-0{n}T00:00:00Z'
+    path.write_text(json.dumps(rec))
+(root / 'a@s6__implementer.model.json').write_text(json.dumps({'agent': 'codex', 'at': '2099-01-06T00:00:00Z'}))
+PY
+echo pending >> "$TMP/st-a/sa/a.go"
+echo pending > "$TMP/st-a/sa/untracked with spaces.txt"
+expect_spec "resume writes the replacement lead block" 'Resume \(replacement task lead\)' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names the task branch tip" "\"task_branch_tip\": \"$SA\"" dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names the previous lead report" "\"sha\": \"$SD\"" dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names tracked uncommitted paths" 'sa/a.go' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume expands untracked paths and preserves spaces" 'sa/untracked with spaces.txt' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names the subtask implementer" '"agent": "codex"' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume preserves verdicts and fix round" "The task's verdicts and fix round carry over" dispatch "$ST" --task a --phase lead --resume --runner orca
+pp_spec dispatch "$ST" --task a --phase lead --resume --runner orca
+if python3 - "$SPEC" <<'PY'
+import json, sys
+block = sys.argv[1].replace('\r\n', '\n').split('Resume (replacement task lead)\n', 1)[1]
+context, _ = json.JSONDecoder().raw_decode(block)
+assert [r['subtask'] for r in context['newest_subtask_reports']] == ['s6', 's5', 's4', 's3', 's2'], context
+assert context['subtask_implementers'] == [{'subtask': 's6', 'agent': 'codex', 'at': '2099-01-06T00:00:00Z'}], context
+assert set(context['uncommitted_paths']) == {'sa/a.go', 'sa/untracked with spaces.txt'}, context
+PY
+then pass=$((pass + 1)); echo "PASS  resume keeps only the five newest reports in descending order and implementer provenance"
+else fail=$((fail + 1)); echo "FAIL  resume report ordering and provenance"; fi
+if [ "$(git -C "$TMP/st-a" rev-parse HEAD)" = "$SA" ] && grep -q pending "$TMP/st-a/sa/a.go" && [ -f "$TMP/st-a/sa/untracked with spaces.txt" ]; then
+  pass=$((pass + 1)); echo "PASS  resume preserves HEAD and dirty work"
+else fail=$((fail + 1)); echo "FAIL  resume changed HEAD or dirty work"; fi
+# Restore only the fixture files created by this test so later status cases keep their original candidate.
+git -C "$TMP/st-a" restore -- sa/a.go
+rm "$TMP/st-a/sa/untracked with spaces.txt" "$RPG_FACTORY_STATE_DIR/pipeline/st/a@s6__implementer.model.json"
 st_note "a report at an older commit is shown with the stale marker" a "^lead report: .* @${SD:0:10} First line.*\(stale: task HEAD is ${SA:0:10}\)$"
 st_note "a stale report: READY_FOR_PR: no names both commits" a "^READY_FOR_PR: no \(lead report is for ${SD:0:10}, task HEAD is ${SA:0:10}\)$"
 st_json "status --json: a stale report is lead_report with current false, ready_for_pr names both commits" \
@@ -6398,6 +6450,18 @@ else fail=$((fail + 1)); echo "FAIL  status --json lead report notes schema"; fi
 # the Unity project: tasks run on the integration branch in the main checkout
 gi "$C" checkout -qb feat/core/st develop
 mkdir -p "$C/Assets/C"; echo c > "$C/Assets/C/c.cs"
+echo pending > "$C/resume-unowned.txt"
+pp_spec dispatch "$ST" --task c1 --phase lead --resume --runner orca
+if [ "$RC" = 0 ] && python3 - "$SPEC" <<'PY'
+import json, sys
+block = sys.argv[1].replace('\r\n', '\n').split('Resume (replacement task lead)\n', 1)[1]
+context, _ = json.JSONDecoder().raw_decode(block)
+assert context['uncommitted_paths'] == ['Assets/C/c.cs'], context
+assert context['previous_lead_report'] is None and context['newest_subtask_reports'] == [], context
+PY
+then pass=$((pass + 1)); echo "PASS  no-worktree resume uses the main checkout and limits dirty paths to task ownership"
+else fail=$((fail + 1)); echo "FAIL  no-worktree resume scope"; fi
+rm "$C/resume-unowned.txt"
 st_phase "uncommitted work in the Unity task's paths: implementing" c1 implementing
 gi "$C" add Assets/C; gi "$C" commit -qm "feat: c1"; SC=$(git -C "$C" rev-parse HEAD)
 st_phase "a commit on the integration branch touching the task: candidate" c1 candidate "--task c1 --phase verify --sha $SC"
