@@ -37,8 +37,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         than light|standard|heavy, a broken policy or override file and a role it cannot resolve are errors; prints the
         model and effort of the task lead and, per task, its grade (the plan's, else derived from the tier of its owned
         paths alone: XS and S light, M standard, L or a contract or generated path heavy) and its implement, review (heavy
-        work: the heavy profile) and QA sessions. Tier XS (plan or task tier): exactly one task, every owned path prose,
-        at most max_files paths, else an error naming the reason; its implementer is the run lead (pipeline.lead_agent).
+        work: the heavy profile) and QA sessions. Tier XS (plan or task tier): every owned path prose, at most max_files
+        paths, else an error naming the reason; a tier XS plan has exactly one task, a task-level tier XS task may sit in
+        a plan of any size when its owned paths overlap no other task's of its checkout (deps or not); its implementer
+        is the run lead (pipeline.lead_agent).
   plan-edit <plan.json> --from <edited copy> [--commit [--message TEXT]]
         the atomic plan edit: validates the copy exactly like `validate` (same registry; the copy is read as if it were at
         the plan's path, so relative `repos.*.path` resolve the same) and only with no error replaces the plan (temp file
@@ -93,7 +95,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         fingerprint; a dependency whose branch tip is already on <topic> counts as settled, so a task whose
         dependencies are all merged starts from <topic> and gets no stack record); its review
         and QA base is then the newest dependency SHA in HEAD, and status names the merge when the dependency moves;
-        tier XS and a no-worktree repo never stack), or resumed when that branch is already checked out; in a no-worktree
+        tier XS and a no-worktree repo never stack, nor does a task on a tier XS dependency: it starts from <topic>
+        once that dependency's review PASS integrates it), or resumed when that branch is already checked out; in a no-worktree
         repo the main checkout, never a worktree. The prompt is the task spec plus the task-lead rules: its
         own Orca Run, split into subtasks with disjoint paths (`subplan validate`), one fresh session per subtask in the
         same worktree, sub-sessions do not commit, the task lead commits per subtask, cross-model review and QA sessions
@@ -117,7 +120,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         dependency` blocker).
         A tier XS task starts no task lead: it prints the run lead's own steps (edit on plan.topic, commit with explicit
         paths, `dispatch --phase review --sha <sha>`, the task tier command, the `tier XS: lead ran task suites` QA
-        verdict, gate); `--phase implement` on it is a usage error. Its review and QA read the topic checkout.
+        verdict, gate; in a multi-task plan status instead of the gate); `--phase implement` on it is a usage error.
+        Its review and QA read the topic checkout. Its review diff starts at the base; in a multi-task plan it is
+        limited to the owned paths (the topic carries other tasks' merges), with the `git log --full-diff` of its own
+        commits for scope.
   orca-wait --worktree PATH [--gone] [--timeout SECONDS] [--interval SECONDS]
         polls the read-only `orca worktree list --json` every --interval seconds (default 2) until PATH is listed
         (with --gone: no longer listed); exit 0 once it holds. Exit 1 after --timeout seconds (default 60) with what to
@@ -237,7 +243,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         A per-task
         QA PASS with a note starting 'tier S' (the lead's own run, no QA session) counts only for a tier-S task, one
         starting 'tier XS' only for a tier-XS task. A tier XS task: its lead QA on plan.topic stands in for the
-        integration QA, and a committed diff (start...reviewed SHA) above pipeline.tiers.XS is a blocker. A stacked
+        integration QA only when it is the only task of its checkout (else it is its task QA and the repo needs its
+        integration QA), and a committed diff (start...reviewed SHA; in a multi-task plan its owned paths from the base,
+        plus any file its own commits change outside them) above pipeline.tiers.XS is a blocker. A stacked
         task whose review PASS lacks its dependency's review PASS, or that was integrated before or together with its
         dependency (the order is: git merge --no-ff the dependency, then the task), is a blocker; both checks use the
         newest review PASS of the dependency (current or kept per candidate) that the dependent contains, so a later
@@ -296,7 +304,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         `orca worktree rm --worktree path:<child>`.
         A tier XS task, as the gate sees it: its branch is plan.topic (the run lead's edits and commit), a candidate
         names `--phase review`, after the review PASS the run lead's task tier command and QA record at the topic
-        HEAD, and that QA PASS stands in for the integration QA.
+        HEAD, and that QA PASS stands in for the integration QA (only for the only task of its checkout; in a
+        multi-task plan it is the task's QA and the integration QA follows once every task of the repo has its QA).
         With a task lead's Orca Run (task `orca_run` in the plan, or --orca-run, repeatable) it also lists the Run's
         settled workers that are not released (`orca orchestration worker-list --run <id> --json`, read-only) and puts
         their `orca orchestration worker-release --dispatch <id>` first in `next`; a running worker is no finding;
@@ -1113,10 +1122,20 @@ def xs_heavy(plan, reg, rule, repo, paths):
     return why
 
 
+def xs_shared(plan, reg, task):
+    """A tier XS task in a multi-task plan that shares its checkout with another plan task (same_repo): plan.topic there
+    also carries the other tasks' merges, so the XS task's own change is the diff of its owned paths from the repo base
+    (validate keeps them disjoint from every other task's) and its lead QA is its task QA, never the integration QA.
+    False for the one-task form (a tier XS plan, or the only task of its checkout)."""
+    return pr.xs_plan(plan, task) and bool(task.get("repo")) and any(
+        t is not task and t.get("repo") and same_repo(plan, reg, t["repo"], task["repo"]) for t in plan.get("tasks", []))
+
+
 def xs_plan_errors(plan, reg, pipe, tasks):
-    """Why a plan or task marked tier XS is not one: XS is a one-task plan whose owned paths are all prose, at most
-    pipeline.tiers.XS max_files and touch no contract or generated path when the rule forbids them (its changed lines
-    are judged on the committed diff by the gate)."""
+    """Why a plan or task marked tier XS is not one: a tier XS plan has exactly one task; a task-level tier XS task may
+    sit in a plan of any size. Either way its owned paths are all prose, at most pipeline.tiers.XS max_files and touch
+    no contract or generated path when the rule forbids them (its changed lines are judged on the committed diff by the
+    gate); in a multi-task plan they overlap no other task's of the same checkout, deps or not (xs_shared)."""
     xs = [t for t in tasks if pr.xs_plan(plan, t)]
     if not xs:
         return []
@@ -1124,14 +1143,26 @@ def xs_plan_errors(plan, reg, pipe, tasks):
     if not rule:
         return ["tier XS: the registry has no pipeline.tiers.XS rule"]
     errors = []
-    if len(tasks) != 1:
-        errors.append(f"tier XS: a tier XS plan has exactly one task, this one has {len(tasks)} (use tier S or M)")
+    if plan.get("tier") == "XS" and len(tasks) != 1:
+        errors.append(f"tier XS: a tier XS plan has exactly one task, this one has {len(tasks)} (use tier S or M, or "
+                      "mark the prose task tier XS)")
     for t in xs:
         why = pr.above_xs(rule, t.get("paths") or [])
         if t.get("repo"):
             why += xs_heavy(plan, reg, rule, t["repo"], t.get("paths") or [])
         if why:
             errors.append(f"task {t.get('id', '?')}: tier XS, but its owned paths are above XS: " + "; ".join(why))
+        if plan.get("tier") == "XS" or not t.get("repo"):
+            continue
+        for u in tasks:
+            if u is t or not u.get("repo") or not same_repo(plan, reg, t["repo"], u["repo"]):
+                continue
+            hit = [f"{p} ~ {q}" for p in t.get("paths") or [] for q in u.get("paths") or []
+                   if isinstance(p, str) and isinstance(q, str) and overlaps(p, q)]
+            if hit:
+                errors.append(f"task {t.get('id', '?')}: tier XS in a multi-task plan, but task {u.get('id', '?')} owns "
+                              f"overlapping paths ({'; '.join(hit)}): its diff is its owned paths, so they stay "
+                              "disjoint even with deps (plan it as tier S or M)")
     return errors
 
 
@@ -1693,13 +1724,19 @@ def start_base(plan, info, task, reg=None):
     Stacked (a worktree repo, not tier XS): once the task branch exists, a live stack record (<task>__stack.json; see
     stack_record_live: not one whose dependency was integrated before the branch was cut) means it was cut from that
     dependency SHA. Before it exists and with `reg`, a task that is stackable() starts from the tip of its one
-    in-flight dependency (`dispatch --phase lead` records it)."""
+    in-flight dependency (`dispatch --phase lead` records it).
+
+    A tier XS task has no task branch (the run lead commits on plan.topic): it starts at the base, deps or not; its
+    commits on the topic are read through its owned paths (own_start, xs_diff_base)."""
+    if pr.xs_plan(plan, task):
+        return info["base_sha"] or info["base"]
+
     def unstacked():
         topic_ok = (info["worktrees"] and info["path"]
                     and bool(git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")[0]))
         if topic_ok and task.get("deps"):
             return plan["topic"]
-        if topic_ok and not pr.xs_plan(plan, task) and cut_from_topic():
+        if topic_ok and cut_from_topic():
             return plan["topic"]
         return info["base_sha"] or info["base"]
 
@@ -1713,7 +1750,7 @@ def start_base(plan, info, task, reg=None):
             return False
         mb, rc = git(path, "merge-base", f"refs/heads/{plan['topic']}", tip)
         return rc == 0 and bool(mb) and not is_ancestor(path, mb, base)
-    if pr.xs_plan(plan, task) or not info["worktrees"] or not info["path"]:
+    if not info["worktrees"] or not info["path"]:
         return unstacked()
     if git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{task_branch(plan, info, task)}")[0]:
         rec = stack_record_live(plan, info, task)
@@ -2716,7 +2753,8 @@ def xs_task_tier(pipe, plan, task, info, base):
 
 
 def xs_qa_record(cmd, pf, task, lead, sha):
-    """The run lead's QA record of a tier XS task (the gate takes it as the integration QA at plan.topic's HEAD)."""
+    """The run lead's QA record of a tier XS task (the gate takes it as the integration QA at plan.topic's HEAD in the
+    one-task form, else as the task's task QA)."""
     return (f"{cmd} verdict {pf} --task {task['id']} --phase qa --sha {sha} --state PASS --by {lead} "
             "--note \"tier XS: lead ran task suites\"")
 
@@ -2737,7 +2775,8 @@ def xs_lead_steps(a, reg, pipe, plan, task, info, base):
         f"3. One cross-model review (implementer: {lead}): {cmd} dispatch {pf} --task {tid} --phase review --sha <sha>",
         f"4. After the review PASS, run the task tier command in {where}: {tier}",
         f"5. Record the QA: {xs_qa_record(cmd, pf, task, lead, '<sha>')}",
-        f"6. {cmd} gate {pf}",
+        (f"6. It is this task's task QA in a multi-task plan: {cmd} status {pf} names the next step (the other tasks, "
+         "then the integration QA, then the gate)" if xs_shared(plan, reg, task) else f"6. {cmd} gate {pf}"),
     ])
 
 
@@ -3083,6 +3122,9 @@ def cmd_dispatch(a, reg):
         print(f"factory-pipeline: reviewer {agent} is the implementer's model: the verdict counts as SAME_MODEL", file=sys.stderr)
     stacked = stack_base(plan, reg, info, task, a.sha)  # a stacked task: only its own delta past the dependency
     base, base_note = stacked if stacked is not None else review_base(info, plan["topic"], spec["base"], a.sha)
+    xs_specs = []
+    if xs:  # tier XS: its own diff (in a multi-task plan: its owned paths, the topic carries other tasks' merges)
+        base, xs_specs, base_note = xs_diff_base(plan, reg, info, task, a.sha)
     plugin_repo = task["repo"] == "plugin" or (info["path"] and os.path.isfile(
         os.path.join(info["path"], ".claude-plugin", "plugin.json")))
     checklist = ("skills/factory-core/references/plugin-review.md" if plugin_repo
@@ -3100,7 +3142,10 @@ def cmd_dispatch(a, reg):
                  else ". Read-only: edit nothing, commit nothing. Run no suites; only a minimal repro when needed.\n")
               + SPEC_COMPLETE + "\n" + subagent_rule(a, reg, "review", agent) + "\n"
               + (at_head + "\n" if at_head else f"Candidate SHA: {a.sha}. ")
-              + f"Review the whole diff `git diff {base}...{a.sha}` (not only the owned paths)"
+              + (f"Review the whole diff `git diff {base}...{a.sha}` (not only the owned paths)" if not xs_specs else
+                 f"Review the diff `git diff {base}...{a.sha} -- {' '.join(shlex.quote(p) for p in task['paths'])}`; "
+                 f"`git log --no-merges --full-diff --name-only {base}..{a.sha} -- "
+                 f"{' '.join(shlex.quote(p) for p in task['paths'])}` lists every file its own commits change")
               + (f" ({base_note})" if base_note else "")
               + " against the spec: scope (a change outside the owned paths is a finding), correctness, safety rules, "
               + checklist + ", tests per behaviour change, conventions.\n"
@@ -4000,19 +4045,55 @@ def qa_covers_head(plan, info, qa_sha, head):
     return all(norm_path(path) in lead_files for path in changed.splitlines())
 
 
+def xs_diff_base(plan, reg, info, task, sha):
+    """(base, pathspecs, note) of a tier XS task's own diff `git diff <base>...<sha> [-- <pathspecs>]`. The one-task
+    form: review_base from start_base, the whole diff (nothing else is on plan.topic). A multi-task plan (xs_shared):
+    plan.topic also carries the other tasks' merges, so the diff is its owned paths from the repo base (validate keeps
+    them disjoint from every other task's)."""
+    if not xs_shared(plan, reg, task):
+        base, note = review_base(info, plan["topic"], start_base(plan, info, task), sha)
+        return base, [], note
+    return (info["base_sha"] or info["base"], specs(task["paths"]),
+            f"tier XS in a multi-task plan: its owned paths only, which no other task owns; plan.topic also carries "
+            "the other tasks' merges")
+
+
+def xs_foreign_files(plan, info, task, base, sha):
+    """Files outside the owned paths that the XS task's own commits change (non-merge commits in base..sha touching its
+    owned paths, `git log --full-diff`), the run lead's plan files left out; None when git fails."""
+    out, rc = git(info["path"], "log", "--no-merges", "--full-diff", "--name-only", "--format=", f"{base}..{sha}",
+                  "--", *specs(task["paths"]))
+    if rc != 0 or out is None:
+        return None
+    owned = [norm_path(p).rstrip("/") for p in task["paths"]]
+    lead_files = run_lead_files(plan, info["path"])
+    return sorted({f for f in out.splitlines() if f.strip() and norm_path(f) not in lead_files
+                   and not any(norm_path(f) == o or norm_path(f).startswith(o + "/") for o in owned)})
+
+
 def xs_diff_above(plan, reg, pipe, task, info, sha):
-    """Why the committed diff of a tier XS task (`git diff <start>...<sha>`, the run lead's plan files left out) is above
-    registry pipeline.tiers.XS: a path that is not prose, too many files or changed lines, a contract or generated path.
-    Empty when it fits."""
-    base, _ = review_base(info, plan["topic"], start_base(plan, info, task), sha)
-    out, rc = git(info["path"], "diff", "--numstat", "--no-renames", f"{base}...{sha}")
+    """Why the committed diff of a tier XS task (xs_diff_base: `git diff <start>...<sha>`, in a multi-task plan limited
+    to its owned paths; the run lead's plan files left out) is above registry pipeline.tiers.XS: a path that is not
+    prose, too many files or changed lines, a contract or generated path; in a multi-task plan also a file outside the
+    owned paths that its own commits change. Empty when it fits."""
+    base, pathspecs, _ = xs_diff_base(plan, reg, info, task, sha)
+    out, rc = git(info["path"], "diff", "--numstat", "--no-renames", f"{base}...{sha}", *(["--", *pathspecs] if pathspecs else []))
     if rc != 0 or out is None:
         return [f"`git diff {base}...{sha[:10]}` failed"]
     lead_files = run_lead_files(plan, info["path"])
     rows = [r for r in out.splitlines() if r.count("\t") >= 2 and norm_path(r.split("\t", 2)[2]) not in lead_files]
     rule = pipe["tiers"].get("XS") or {}
     paths = [r.split("\t", 2)[2] for r in rows]
-    return pr.above_xs(rule, paths, numstat_lines("\n".join(rows))) + xs_heavy(plan, reg, rule, task["repo"], paths)
+    foreign = xs_foreign_files(plan, info, task, base, sha) if pathspecs else []
+    # the files its own commits change outside the owned paths count as its files (prose, max_files) too
+    why = (pr.above_xs(rule, paths + (foreign or []), numstat_lines("\n".join(rows)))
+           + xs_heavy(plan, reg, rule, task["repo"], paths))
+    if foreign is None:
+        why.append(f"`git log {base}..{sha[:10]}` failed")
+    elif foreign:
+        why.append("its commits change paths outside its owned paths: " + ", ".join(foreign[:5])
+                   + (" ..." if len(foreign) > 5 else ""))
+    return why
 
 
 def dep_review_pass(plan, reg, path, dep_id, sha):
@@ -4110,9 +4191,11 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                 stray = default_merge_stray(info, key, reg, head, stray)
             if rc != 0 or stray:
                 blockers.append(f"{key}: changes outside every task's owned paths: {', '.join(stray[:5]) or 'git diff failed'}")
-        xs_task = next((t for t in plan["tasks"] if t.get("repo") == key and pr.xs_plan(plan, t)), None)
+        xs_task = next((t for t in plan["tasks"] if t.get("repo") == key and pr.xs_plan(plan, t)
+                        and not xs_shared(plan, reg, t)), None)
         if xs_task and not (fstate.read_json(verdict_file(plan, f"integration:{key}", "qa")) or {}).get("sha"):
-            # tier XS: the run lead's own task QA on plan.topic is the QA of the integrated tree
+            # tier XS, one-task form: the run lead's own task QA on plan.topic is the QA of the integrated tree (in a
+            # multi-task plan it is that task's task QA; the repo needs its integration QA)
             qa = read_verdict(plan, reg, xs_task["id"], "qa", blockers)
         else:
             qa = read_verdict(plan, reg, f"integration:{key}", "qa", blockers)
@@ -5376,7 +5459,8 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
 
 def xs_qa_next(reg, plan, task, info, row, topic_head, me, pf):
     """A tier XS task's next step after its review PASS: the run lead runs the task tier command in its topic checkout
-    and records its QA at plan.topic's HEAD, which the gate takes as the integration QA (no QA session)."""
+    and records its QA at plan.topic's HEAD (no QA session), which the gate takes as the integration QA in the one-task
+    form; in a multi-task plan (xs_shared) it is the task's task QA and the integration QA follows."""
     pipe = settings(reg)
     where, tier, runall = xs_task_tier(pipe, plan, task, info, start_base(plan, info, task))
     record = xs_qa_record(me, pf, task, xs_implementer(pipe), topic_head)
@@ -5389,11 +5473,11 @@ def _integration_qa_row(plan, reg, tasks, rows, infos, key, first, me, pf):
     """Mark repo `key`'s tasks integrated with the integration QA as next command when that QA is not PASS at the
     integration HEAD. `first` is the alias of the same no-worktree checkout whose integration QA was offered already:
     this one waits for it. Returns the alias offered (or still `first`). A tier XS task's lead QA stands in for the
-    integration QA, as in the gate, while no integration QA is recorded."""
+    integration QA, as in the gate, while no integration QA is recorded, only in the one-task form (not xs_shared)."""
     mine = [t["id"] for t in tasks if t["repo"] == key]
     info = infos[mine[0]]
     topic_head = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")[0]
-    xs_task = next((t for t in tasks if t["repo"] == key and pr.xs_plan(plan, t)), None)
+    xs_task = next((t for t in tasks if t["repo"] == key and pr.xs_plan(plan, t) and not xs_shared(plan, reg, t)), None)
     if xs_task and not (fstate.read_json(verdict_file(plan, f"integration:{key}", "qa")) or {}).get("sha"):
         xq, _ = verdict_of(plan, reg, xs_task["id"], "qa")
         if xq and xq.get("state") == "PASS" and qa_covers_head(plan, info, xq.get("sha"), topic_head):

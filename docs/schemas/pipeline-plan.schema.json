@@ -31,7 +31,7 @@
         "M",
         "L"
       ],
-      "description": "From `factory-pipeline.py tier`; an override is named in the report. XS = prose-only one-task plan within registry pipeline.tiers.XS."
+      "description": "From `factory-pipeline.py tier`; an override is named in the report. XS = prose-only one-task plan within registry pipeline.tiers.XS (a prose task in a larger plan takes the task-level `tier` XS instead)."
     },
     "topic": {
       "type": "string",
@@ -215,7 +215,7 @@
               "M",
               "L"
             ],
-            "description": "The task's own tier, read like the plan's `tier`. XS (the run lead edits and commits on `topic`, no task lead) holds only in a one-task plan whose owned paths fit registry pipeline.tiers.XS; S marks it for lead QA."
+            "description": "The task's own tier, read like the plan's `tier`. XS (the run lead edits and commits on `topic`, no task lead) holds when its owned paths fit registry pipeline.tiers.XS, in a plan of any size; in a multi-task plan its owned paths overlap no other task's of its checkout (deps or not), a dependent starts from `topic` after its review PASS (never stacked), and its lead QA is its task QA (the integration QA still follows). S marks it for lead QA."
           },
           "grade_reason": {
             "type": "string",

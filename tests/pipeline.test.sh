@@ -1192,7 +1192,8 @@ if case.startswith('stack-'):
     if case == 'stack-xs':
         plan['tier'] = 'XS'; save()
         assert m.stackable(plan, reg, info, tb) is None
-        assert m.start_base(plan, info, tb, reg) == m.start_base(plan, info, tb) == plan['topic']
+        # a tier XS task has no task branch: it starts at the base, deps or not (its commits are read by owned path)
+        assert m.start_base(plan, info, tb, reg) == m.start_base(plan, info, tb) == (info['base_sha'] or info['base'])
         # a two-task plan is no tier XS plan: the lead dispatch of the dependent is refused (invalid plan, exit 1),
         # nothing printed or stacked
         with no_orca():
@@ -2733,6 +2734,22 @@ if section == 'validate':
     assert any('4 files > 3' in e for e in errors(task={'paths': ['a.md', 'b.md', 'c.md', 'd.md']})), 'oversize'
     two = dict(task, id='more', paths=['other.md'])
     assert any('exactly one task, this one has 2' in e for e in errors(tasks=[task, two])), 'multi-task'
+    # a task-level tier XS task sits in a multi-task plan: prose, within max_files, its owned paths disjoint from every
+    # other task's of its checkout (deps or not); a non-prose, oversized or overlapping one is still refused
+    xs_task, code = dict(task, tier='XS'), {'id': 'code', 'repo': 'fixture', 'kind': 'code', 'objective': 'o',
+                                            'paths': ['code.py'], 'acceptance': ['a'], 'deps': ['doc']}
+    assert errors(tier='M', tasks=[xs_task, code]) == [], errors(tier='M', tasks=[xs_task, code])
+    assert errors(tier=None, tasks=[xs_task, code]) == [], errors(tier=None, tasks=[xs_task, code])
+    why = errors(tier='M', tasks=[dict(xs_task, paths=['docs/guide.md', 'tools/x.py']), code])
+    assert any('task doc: tier XS, but its owned paths are above XS: not prose: tools/x.py' in e for e in why), why
+    why = errors(tier='M', tasks=[dict(xs_task, paths=['a.md', 'b.md', 'c.md', 'd.md']), code])
+    assert any('task doc: tier XS, but its owned paths are above XS: 4 files > 3' in e for e in why), why
+    assert not any('exactly one task' in e for e in why), why
+    why = errors(tier='M', tasks=[xs_task, dict(code, paths=['docs/'])])
+    assert any('task doc: tier XS in a multi-task plan, but task code owns overlapping paths (docs/guide.md ~ docs/)' in e
+               for e in why), why
+    assert m.implementer_of(reg['pipeline'], dict(plan, tier='M', tasks=[xs_task, code], _path=str(pf)),
+                            xs_task)[0] == reg['pipeline']['lead_agent']
     assert any('tier must be XS, S, M or L' in e for e in errors(tier='XL'))
     # XS grades light, and the run lead's model (pipeline.lead_agent) is its implementer: the review is the pair
     assert m.TIER_GRADE['XS'] == 'light'
@@ -2844,6 +2861,85 @@ if section == 'status':
     assert r['phase'] == 'integrated' and f'--phase qa --sha {fix} ' in r['next'], r
     assert not any(' gate ' in c for c in o['next']), o['next']
     print('status: XS steps match the gate: review dispatch, lead QA record, gate ready at the topic HEAD')
+
+if section == 'multi':
+    # a task-level tier XS task in a multi-task plan: the run lead edits and commits it on plan.topic, which also
+    # carries another task's merge; its diff is its owned paths, a dependent never stacks on it, and its lead QA is
+    # its task QA (the repo still needs the integration QA)
+    lead = reg['pipeline']['lead_agent']; pair = reg['pipeline']['review_pairing'][lead]
+    del plan['tier']
+    task['tier'] = 'XS'
+    side = {'id': 'side', 'repo': 'fixture', 'kind': 'code', 'objective': 'o', 'paths': ['code.py'], 'acceptance': ['a']}
+    dep = {'id': 'dep', 'repo': 'fixture', 'kind': 'code', 'objective': 'o', 'paths': ['src/'], 'acceptance': ['a'],
+           'deps': ['doc']}
+    plan['tasks'] = [task, side, dep]; save()
+    p = dict(plan, _path=str(pf))
+    assert m.validate(p, reg)['errors'] == [], m.validate(p, reg)['errors']
+    assert m.xs_shared(p, reg, task) and not m.xs_shared(p, reg, side)
+    info = m.repo_info(p, reg, 'fixture')
+    base = info['base_sha'] or info['base']
+    # dispatch: the run lead's steps, as in the one-task form, but status (not the gate) names what follows its QA
+    out = cli('dispatch', pf, '--task', 'doc', '--phase', 'lead', '--runner', 'print')
+    assert 'Tier XS: task doc starts no task lead, task worktree or implement session' in out, out
+    assert 'tier XS: lead ran task suites' in out and "It is this task's task QA in a multi-task plan" in out, out
+    assert len(git('worktree', 'list').splitlines()) == 1, out
+    assert 'tier XS' in cli('dispatch', pf, '--task', 'doc', '--phase', 'implement', '--runner', 'print', rc=2)
+    def st():
+        o = json.loads(cli('status', '--json', pf))
+        return o, {r['id']: r for r in o['tasks']}
+    # the other task merges into the topic first: its non-prose file is on the topic, not in the XS task's diff
+    git('switch', '-q', '--no-track', '-c', topic + '-side')
+    write('code.py', 2); git('commit', '-qam', 'fix: code')
+    git('switch', '-q', topic); git('merge', '-q', '--no-ff', '-m', 'merge side', topic + '-side')
+    o, r = st()
+    assert r['doc']['phase'] == 'pending' and '--task doc --phase lead' in r['doc']['next'], r['doc']
+    assert r['dep']['phase'] == 'pending' and any('waits for doc' in n for n in r['dep']['notes']), r['dep']
+    write('docs/guide.md', 13)
+    o, r = st()
+    assert r['doc']['phase'] == 'implementing' and any('tier XS: the run lead edits' in n for n in r['doc']['notes']), r
+    git('add', '--', 'docs/guide.md'); git('commit', '-qm', 'docs: guide'); sha = git('rev-parse', 'HEAD')
+    o, r = st()
+    assert r['doc']['phase'] == 'candidate' and f'--task doc --phase review --sha {sha}' in r['doc']['next'], r['doc']
+    # a dependent of a tier XS task never stacks on it (no task branch): it waits, then starts from the topic
+    assert m.stackable(p, reg, info, dep) is None
+    assert m.stackable(p, reg, info, dep, {'doc': 'candidate', 'side': 'candidate'}) is None
+    assert r['dep']['phase'] == 'pending' and any('waits for doc' in n for n in r['dep']['notes']), r['dep']
+    assert not any('stackable' in n for n in r['dep']['notes']), r['dep']
+    # its own diff: the owned paths from the base, never the other task's merged code.py
+    assert m.xs_diff_base(p, reg, info, task, sha)[:2] == (base, m.specs(task['paths'])), m.xs_diff_base(p, reg, info, task, sha)
+    assert m.xs_diff_above(p, reg, m.settings(reg), task, info, sha) == []
+    out = cli('dispatch', pf, '--task', 'doc', '--phase', 'review', '--sha', sha, '--runner', 'print')
+    assert f'git diff {base}...{sha} -- docs/guide.md changelog.d/' in out and 'tier XS in a multi-task plan' in out, out
+    assert f'git log --no-merges --full-diff --name-only {base}..{sha} -- docs/guide.md changelog.d/' in out, out
+    assert f"(tier XS: the run lead's checkout of {topic})" in out, out
+    cli('verdict', pf, '--task', 'doc', '--phase', 'review', '--sha', sha, '--by', pair, '--state', 'PASS')
+    o, r = st()
+    assert r['doc']['phase'] == 'integrated' and 'tier XS: lead ran task suites' in r['doc']['next'], r['doc']
+    assert r['dep']['phase'] == 'pending' and '--task dep --phase lead' in r['dep']['next'], r['dep']
+    assert m.stackable(p, reg, info, dep) is None and m.start_base(p, info, dep, reg) == topic
+    cli('verdict', pf, '--task', 'doc', '--phase', 'qa', '--sha', sha, '--by', lead, '--state', 'PASS',
+        '--note', 'tier XS: lead ran task suites')
+    o, r = st()
+    assert r['doc']['phase'] == 'qa' and r['doc']['next'] is None, r['doc']
+    # the gate: the XS lead QA is its task QA; the repo still needs its integration QA
+    out = cli('gate', pf, '--no-run-checks', rc=1)
+    assert 'doc: tier XS lead ran task suites' in out and 'BLOCKER integration:fixture: no qa verdict' in out, out
+    assert 'above XS' not in out, out
+    # the gate's XS-above check still flags the XS task's own commits: a non-prose file beside its owned paths, or
+    # an oversized change of them
+    write('docs/guide.md', 14); write('tools/x.py', 1); git('add', '--', 'docs/guide.md', 'tools/x.py')
+    git('commit', '-qm', 'docs: more'); bad = git('rev-parse', 'HEAD')
+    above = m.xs_diff_above(p, reg, m.settings(reg), task, info, bad)
+    assert any('not prose: tools/x.py' in w for w in above) and any('outside its owned paths: tools/x.py' in w
+                                                                     for w in above), above
+    git('reset', '-q', '--hard', sha)
+    write('docs/guide.md', 60); git('commit', '-qam', 'docs: big'); big = git('rev-parse', 'HEAD')
+    assert m.xs_diff_above(p, reg, m.settings(reg), task, info, big) == ['50 changed lines > 40'], \
+        m.xs_diff_above(p, reg, m.settings(reg), task, info, big)
+    cli('verdict', pf, '--task', 'doc', '--phase', 'review', '--sha', big, '--by', pair, '--state', 'PASS')
+    out = cli('gate', pf, '--no-run-checks', rc=1)
+    assert 'BLOCKER doc: tier XS, but the committed diff is above XS: 50 changed lines > 40' in out, out
+    print('multi: a task-level XS task in a multi-task plan: owned-path diff, no stacking, task QA, integration QA')
 TIER_XS
 if has_case multiwave; then
 python3 -B - "$TMP" <<'TEMPLATES'
@@ -2891,7 +2987,7 @@ bg_case() {
   fi
   if has_case qa-tiers; then next qa-tiers python3 -B "$TMP/qa-tiers.py" "$ROOT" "$TMP"; fi
   if has_case tier-xs; then
-  for c in tier validate dispatch gate status; do next "tier-xs-$c" python3 -B "$TMP/tier-xs.py" "$ROOT" "$TMP" "$c"; done
+  for c in tier validate dispatch gate status multi; do next "tier-xs-$c" python3 -B "$TMP/tier-xs.py" "$ROOT" "$TMP" "$c"; done
   fi
   wait
 ) &
@@ -6854,10 +6950,11 @@ if has_case tier-xs; then
 case_start
 echo "-- tier XS"
 bg_report "tier XS: tier prints XS only for prose-only changes within the thresholds" tier-xs-tier
-bg_report "tier XS: validate accepts a one-task prose plan; non-prose, multi-task, oversize, contract and generated are errors" tier-xs-validate
+bg_report "tier XS: validate accepts a one-task prose plan and a prose task-level XS task in a multi-task plan; non-prose, multi-task XS plan, oversize, overlapping, contract and generated are errors" tier-xs-validate
 bg_report "tier XS: dispatch lead prints the run lead's steps, no implement session, review reads the topic checkout" tier-xs-dispatch
 bg_report "tier XS: gate READY_FOR_PR with review PASS and lead QA; an oversize, non-prose, contract or generated diff blocks" tier-xs-gate
 bg_report "tier XS: status shows the run lead's review dispatch and QA record, then the gate, as the gate sees it" tier-xs-status
+bg_report "tier XS: a task-level XS task in a multi-task plan: owned-path diff, no stacking on it, lead QA is task QA, integration QA still due, above-XS diff blocks" tier-xs-multi
 case_end tier-xs
 fi
 
