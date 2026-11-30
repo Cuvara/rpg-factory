@@ -107,3 +107,70 @@ transform give the same `output_sha256`. Import settings: Default texture, mip m
 (a non-power-of-two size is a warning), compressed, not readable. A failed write restores the previous PNG and
 `.meta`. Record `source_sha256` (the approved generation) and `output_sha256` (the game texture) in the delivery
 record.
+
+## Pitfalls from other VFX Graph tools
+
+Adapted from other tools that build VFX Graph assets through the editor API: vfxagent (LucaBiada, MIT) and
+scenario-unity-vfx (scenario-labs, MIT), see `THIRD-PARTY.md`, plus facts from akiojin's unity-cli (no text copied).
+They are not yet reproduced through our recipe ops unless a bullet cites UnityVFX `Documentation~/AUTHORING.md`. A
+pitfall reproduced in UnityVFX moves to AUTHORING.md "Pitfalls" and to the `SKILL.md` "Pitfalls" list; then the bullet
+here shrinks to a pointer. Each bullet: symptom, cause, recipe-level fix, source.
+
+- **A strip system cannot assign its particles to strips (no block does it).** Cause: no block writes a
+  particle's strip index (a Custom HLSL block fails with "The attribute `stripIndex` is not writable"; a
+  `Set Strip Index` block only gives a constant). Fix: feed the Initialize context's own `stripIndex` input per
+  particle with `link_slots`: an operator chain from the spawn or particle index divided by the points per strip
+  (a parameter), built with `add_operator` (names from `catalog`), into `init.stripIndex`; `particleIndexInStrip` then
+  follows spawn order. Related, recorded in UnityVFX: AUTHORING.md "`spawnTime` cannot be stored on a particle" (a
+  read-only attribute is worked around the same way, with data the graph can write). Source: vfxagent
+  `SKILL.md`, "Lessons" (particle strips). Not yet reproduced in UnityVFX.
+- **A one-shot effect fires again a moment later (a second burst refills the system).** Cause: a spawner with a
+  `Single` burst still loops with the spawner's own `loopDuration` and `loopCount`. Fix: on the spawner
+  `add_context` set `loopCount` `Constant` with slot `LoopCount` 1 (and a `LoopDuration` that covers the burst), as
+  the ChainLightning and GroundSlamImpact spawners do; never leave `Infinite` on a one-shot. Source: vfxagent
+  `SKILL.md`, "Lessons" (`Single Burst` spawner loops). Not yet reproduced in UnityVFX.
+- **A graph with a Custom HLSL operator stops compiling.** Cause: a VFX expression takes at most 4 parents, so a
+  Custom HLSL **operator** whose function has 5 or more parameters breaks the asset (a Custom HLSL **block** has no
+  such limit). Fix: pack inputs into `float2`, `float3` or `float4` parameters, split the function in two operators,
+  or move the work into a block. Source: akiojin unity-cli, `unity-vfx-graph` `SKILL.md`, "Hard Rules"
+  (the 4-input limit). Not yet reproduced in UnityVFX.
+- **A size or colour curve over life ignores the value set before it.** Cause: an over-life block (`AttributeFromCurve`
+  or `SetAttribute` after a set) left on `Composition` `Overwrite` replaces the earlier value. Fix: `set_setting`
+  `Composition` `Multiply` on every over-life block that scales a base value (outputs usually, Initialize keeps
+  `Overwrite`); UnityVFX AUTHORING.md "What Unity's sample graphs show" ("Colour over life") records the `Multiply`
+  default for outputs, and "The GroundSlamImpact dust read as a solid wall" shows `Multiply` on `alpha`. Source:
+  scenario-unity-vfx `references/critique.md`, "F. Mistakes table" and `references/expert-notes.md`, "Gabriel Aguiar".
+  The Overwrite symptom itself is not yet reproduced in UnityVFX.
+- **`VisualEffect.Play()` spawns nothing after a custom event was wired.** Cause: wiring an Event context into
+  Spawn Start removes the implicit `OnPlay` binding (the asset's event list shows only your event and `OnStop`).
+  Fix: send the custom event from code (`SendEvent`), or keep an `OnPlay` event context wired to the same spawner;
+  list the events with `describe` after the build. Source: scenario-unity-vfx `references/critique.md`, "F. Mistakes
+  table" and `references/procedures.md`, "P5. VFX Graph asset from a template, exposed property and event, contract
+  test"; akiojin unity-cli, `unity-vfx-graph` `SKILL.md`, "Preferred Flow" (runtime playback uses `OnPlay`). Not yet
+  reproduced in UnityVFX.
+- **An exposed parameter does nothing at runtime** (`SetFloat` is ignored, the value is not listed). Cause: a parameter
+  that feeds no slot is stripped at compile. Fix: every `add_parameter` is the `from` of at least one `link_slots`
+  (give each far consumer its own link); check `describe` after the build. Source: akiojin unity-cli,
+  `unity-vfx-graph` `SKILL.md`, "Hard Rules" (parameters must be used to survive). Not yet reproduced in UnityVFX.
+- **A `set_slot` value has no effect.** Cause: a linked input ignores its constant. Fix: set the value on the
+  operator or parameter that feeds the link, or drop the `link_slots`; never both. Source: akiojin unity-cli,
+  `unity-vfx-graph` `SKILL.md`, "Hard Rules" (linked slots ignore constants). Not yet reproduced in UnityVFX.
+- **`build` is green but `systems` is empty, or the particles simulate and nothing renders.** Cause: a system is
+  compiled only when its contexts are chained Initialize first and an Output last by `link_flow` (wrong order is
+  skipped without an error), and an Output with no flow link from an Update gets its own empty particle data. Fix:
+  after every build read `systems` (one entry per system you wrote) and `describe`; chain Spawner -> Initialize ->
+  Update -> every Output with `link_flow`. Source: vfxagent `SKILL.md`, "Lessons" (`VFXDataParticle.CanBeCompiled`,
+  disconnected Output). Not yet reproduced in UnityVFX.
+- **A Custom HLSL block builds, then the GPU shader fails with `invalid subscript '<attribute>'`.** Cause: a Custom
+  HLSL block reads or writes only attributes the system already stores; a new one (a seed, `particleId`, an alpha,
+  a size or colour that is a graph constant) is not stored, and the in-memory compile still says success. Fix: add a
+  `SetAttribute` block for that attribute in Initialize first (so the system stores it), or derive the number from a
+  stored one (hash the random `lifetime`, which needs `Random` with `A` different from `B`); read the generated
+  shader errors in the `build` result. Source: vfxagent `SKILL.md`, "Editing internals" and "Lessons";
+  `RECIPES.md`, "Per-particle randomness in a script-added block". Not yet reproduced in UnityVFX.
+- **Custom HLSL fails to generate (`syntax error: unexpected token 's'`, or `Kernel at index (0) is invalid`).**
+  Cause: an apostrophe anywhere in VFX HLSL, comments included, breaks the generator; also, every Custom HLSL block
+  includes its whole shader file in its own context, so a second function in a file that touches an attribute that
+  context does not store breaks the other block. Fix: no apostrophes in `m_HLSLCode` or any `.hlsl` file, one
+  attribute function per `.hlsl` file, a distinct helper name per file. Source: vfxagent `SKILL.md`, "Editing:
+  use the op-script interpreter" and "Lessons". Not yet reproduced in UnityVFX.
