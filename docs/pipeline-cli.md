@@ -250,7 +250,9 @@ step whose agent is available and in scope. `routing show` prints what each step
   reviews"). An explicit `--agent` of the implementer's family while the other family is up is no fallback (its why
   says `explicit --agent <agent>; the implementer's family (SAME_MODEL)` and no fallback is recorded).
 - Overrides, always inside the scope: `--agent ID` restricts the chain to that agent (why `explicit --agent <agent>`);
-  when the step has no in-scope entry for it, `--model` and `--effort` are both required, else a usage error (exit 2).
+  an unavailable `--agent` is still dispatched, with one stderr warning (`factory-pipeline: --agent <agent> is
+  unavailable (<why>): dispatching it as an explicit override`); when the step has no in-scope entry for it,
+  `--model` and `--effort` are both required, else a usage error (exit 2).
   `--model ID` and `--effort LEVEL` replace the resolved entry's model and effort (the why adds
   `explicit --model/--effort`); outside the scope (the registry plus the personal files, plus the plan's
   `model_scope_widen`) they are a usage error (exit 2) and nothing is dispatched. `--grade` changes only the grade the
@@ -274,9 +276,9 @@ step whose agent is available and in scope. `routing show` prints what each step
   `status` note use the same rule.
 - `--fix-round N` (implement only, N 0, 1 or 2; otherwise exit 2) replaces the count and also lifts the refusal, for a
   run lead who decided to continue. `--step` still wins over the round's step.
-- `status` adds the same `BLOCKED: ...` note to a task (and to a subtask with verdict records) with three or more FAIL candidates and no PASS recorded at or
-  after the latest FAIL on a candidate without a FAIL, and names no next command for it; `status --json` carries the
-  note in the task's `notes`.
+- `status` adds the same `BLOCKED: ...` note to a task (and to a subtask with verdict records) with three or more
+  FAIL candidates and no PASS recorded at or after the latest FAIL on a candidate without a FAIL, and names no next
+  command for it; `status --json` carries the note in the task's `notes`.
 - A tier XS task has no fix rounds: the run lead edits it and `--phase implement` exits 2.
 
 ## verdict

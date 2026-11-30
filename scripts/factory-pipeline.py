@@ -942,10 +942,16 @@ def available_agents(pipe, plan):
 def route_session(policy, pipe, plan, step, avoid=None, prefer=None, agent=None, avail=None):
     """model_policy.resolve_step over the available agents: {agent, model, effort, step, why, same_model} plus avoid
     and prefer (so --runner agent can re-resolve the same step). agent: an explicit --agent, the only agent the chain
-    may pick. avail: the available agents (default: available_agents); none at all: every pipeline agent counts and
+    may pick (an unavailable one is still dispatched as an explicit override, with one stderr warning; pipe None:
+    no check). avail: the available agents (default: available_agents); none at all: every pipeline agent counts and
     the why starts with a WARNING. PolicyError when no chain entry fits."""
     note = None
     if agent:
+        if pipe is not None:
+            state = pr.available(pipe, plan).get(agent) or {"available": False, "why": "not a pipeline agent"}
+            if not state["available"]:
+                print(f"factory-pipeline: --agent {agent} is unavailable ({state['why']}): dispatching it as an "
+                      "explicit override", file=sys.stderr)
         avail = [agent]
     else:
         if avail is None:

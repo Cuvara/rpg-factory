@@ -11,7 +11,8 @@
   `model: <task> <role> -> <agent> <model> <effort> (step <step>: <why>)` with the skipped entries in the why;
   `status`, `validate` and `subplan validate` print the step routes too (`--json` model entries carry `step` and
   `why` and no longer the `role` key).
-  `--agent`, `--model` and `--effort` stay explicit overrides inside the scope. Docs: `docs/pipeline-cli.md`
+  `--agent`, `--model` and `--effort` stay explicit overrides inside the scope (an unavailable `--agent` is still
+  dispatched, with a stderr warning). Docs: `docs/pipeline-cli.md`
   "Model routing".
 
 ### Added

@@ -4161,6 +4161,10 @@ expect "integration QA of two implementer families: step qa, nothing avoided" 0 
 expect "integration QA --grade heavy: step qa-risk" 0 "^model: integration:client qa -> codex gpt-6.1-sol xhigh \(step qa-risk: first entry\)$" dispatch "$INT2" --task integration:client --phase qa --sha abc1234 --grade heavy --runner print
 RPG_FACTORY_AGENTS=claude expect "integration QA of two families with codex down: no SAME_MODEL" 0 "^model: integration:client qa -> claude claude-sonnet-5-5 high \(step qa: codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$INT2" --task integration:client --phase qa --sha abc1234 --runner print
 RPG_FACTORY_AGENTS=claude expect "integration QA of one claude implementer with codex down: SAME_MODEL" 0 "^model: integration:client qa -> claude claude-sonnet-5-5 high \(step qa: SAME_MODEL \(fallback: codex unavailable\); codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$INT1" --task integration:client --phase qa --sha abc1234 --runner print
+# an explicit --agent that is unavailable is still dispatched as an explicit override, with one stderr warning
+RPG_FACTORY_AGENTS=claude expect "an unavailable explicit --agent: one warning" 0 "^factory-pipeline: --agent codex is unavailable \(RPG_FACTORY_AGENTS override\): dispatching it as an explicit override$" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --runner print
+RPG_FACTORY_AGENTS=claude expect "an unavailable explicit --agent: still dispatched" 0 "^model: gw review -> codex gpt-6\.1-sol [a-z]+ \(step review: explicit --agent codex\)$" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --runner print
+refute "an available explicit --agent: no warning" "is unavailable \(" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --runner print
 # fix rounds: the FAIL count (distinct candidate SHAs with a FAIL among the task's review and qa verdicts; a subtask
 # counts its own plus the task's) picks fix-1, then fix-2 (heavy: the -risk steps); the third FAIL refuses implement
 # (exit 1, BLOCKED, nothing dispatched) and status shows it; --fix-round N replaces the count
@@ -4198,7 +4202,8 @@ python3 -B "$P" verdict "$FX" --task gw --phase review --sha "$F4" --by codex --
 refute "a later PASS clears the status BLOCKED note" "BLOCKED" status "$FX"
 # dispatch and status agree: 3+ FAILs with a later PASS are not blocked, and implement runs at most fix-2
 expect "3 FAILs and a later PASS: implement is not refused, step fix-2" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-2: " dispatch "$FX" --task gw --phase implement --runner print
-refute "3 FAILs and a later PASS: no BLOCKED refusal" "BLOCKED" dispatch "$FX" --task gw --phase implement --runner print
+# the refusal text only: the fix-2 implement prompt itself names BLOCKED
+refute "3 FAILs and a later PASS: no BLOCKED refusal" "^BLOCKED: task gw has|Nothing was dispatched" dispatch "$FX" --task gw --phase implement --runner print
 # a subtask FAIL after that PASS blocks the subtask only (its own FAIL plus the task's three); the FAIL is dated later
 # than the PASS so a same-second record cannot count as the later PASS
 F5=$(fsha "fix candidate 5")
