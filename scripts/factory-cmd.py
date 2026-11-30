@@ -34,8 +34,8 @@
                                           resolve prints a summary, --verbose adds the field sources
   vfx-plan [--json] [--effect ID] [--root DIR] [--project DIR] [--style FILE] [--spec ID|FILE] [--asset ID|FILE]
            [--gen-run ID]... [--captures DIR] [--lint FILE] <request...>
-                                          scripts/vfx/vfx_plan.py: the five production steps of one VFX effect
-                                          (style, textures, recipe, capture, record), what is missing, next
+                                          scripts/vfx/vfx_plan.py: the eight production steps of one VFX effect
+                                          (style, look-target, compose, capture, critic, lint, review, record), what is missing, next
                                           steps (exit 3 = NEEDS_CONTEXT)
   vfx-lint [--json] --style FILE --recipe FILE [--inspect FILE] [--stats FILE] [--spec FILE] [--golden DIR]
                                           scripts/vfx/vfx_style.py lint, read-only: a recipe against the vfx-style
@@ -612,7 +612,7 @@ VERBS = [  # help: one entry per verb; read_only is False only where the verb ru
     {"verb": "vfx-plan", "args": "[--json] [--effect <id>] [--root <authoring>] [--project <dir>] [--style <file>] [--spec <id|file>] "
                                  "[--asset <id|file>] [--gen-run <id>]... [--captures <dir>] [--lint <file>] <request>",
      "read_only": True, "example": "vfx-plan --json --effect fire-burst --project C:/Game/Packages/vfx",
-     "summary": "VFX production plan: state of the five steps (style, textures, recipe, capture, record) of one effect and what is missing"},
+     "summary": "VFX production plan: state of the eight steps (style, look-target, compose, capture, critic, lint, review, record) of one effect and what is missing"},
     {"verb": "vfx-lint", "args": "[--json] --style <profile> --recipe <file> [--inspect <file>] [--stats <file>] [--spec <file>] [--golden <dir>]",
      "read_only": True, "example": "vfx-lint --style vfx/styles/house.md --recipe FireBurst.vfxrecipe.json --golden vfx/golden/fire-burst --json",
      "summary": "lint one VFX recipe against the project's vfx-style profile (read-only; --golden supplies anchor histograms for golden-histogram); a relative --style or --spec resolves under the authoring repo"},
