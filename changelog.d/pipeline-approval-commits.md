@@ -3,3 +3,6 @@
 
 ### Added
 - Record durable subtask reports with `report --subtask` and recover a replacement task lead with `dispatch --phase lead --resume`: its spec includes the branch tip, previous lead report, latest five subtask reports, implementer records and uncommitted paths, with explicit preservation rules and carried-over verdicts and fix round.
+
+### Changed
+- Explain stale reviews of shared paths with the later dependent tasks whose commits touched each file and commands for a delta review at the integration HEAD; an integration-HEAD verdict clears the stale state.

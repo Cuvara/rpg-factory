@@ -3758,6 +3758,39 @@ def uncovered_changes(plan, reg, task, sha, target, checking=(), cache=None):
     return list(cache[key])
 
 
+def stale_review_details(plan, reg, task, sha, target, changed):
+    """Explain existing stale paths using later owners; never change coverage decisions."""
+    path = repo_info(plan, reg, task["repo"])["path"]
+    by_id = {t["id"]: t for t in plan["tasks"]}
+    later = []
+    for t in plan["tasks"]:
+        if not depends(by_id, t["id"], task["id"]) or not same_repo(plan, reg, t["repo"], task["repo"]):
+            continue
+        rv = verdict_of(plan, reg, t["id"], "review")[0]
+        branch = task_branch(plan, repo_info(plan, reg, t["repo"]), t)
+        tip, _ = git(path, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+        tips = [s for s in (rv.get("sha") if rv else None, tip) if s]
+        later.append((t, tips))
+    details, owners = [], set()
+    for filename in changed:
+        commits, rc = git(path, "log", "--format=%H", f"{sha}..{target}", "--", *specs([filename]))
+        names = []
+        for t, tips in later:
+            if (rc == 0 and inside_owned(filename, t["paths"])
+                    and not excluded_by(filename, t.get("exclusions", []))
+                    and any(is_ancestor(path, c, tip) for c in commits.splitlines() for tip in tips)):
+                names.append(t["id"])
+                owners.add(t["id"])
+        details.append(filename + (" (changed by later task " + ", ".join(names) + ")" if names else ""))
+    remedy = ""
+    if owners:
+        note = "delta after " + ", ".join(sorted(owners))
+        remedy = (f"; delta review of {task['id']} at the integration HEAD: "
+                  f"`dispatch <plan> --task {task['id']} --phase review --sha {target}` then "
+                  f"`verdict <plan> --task {task['id']} --phase review --sha {target} --note '{note}'`")
+    return ", ".join(details) + remedy, bool(owners)
+
+
 def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
     """Owned files changed since sha without current later-task review/QA coverage.
 
@@ -4753,8 +4786,9 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                             f"(git merge --no-ff {task_branch(plan, info, dep)}), then {t['id']}")
         changed = uncovered_changes(plan, reg, t, rv["sha"], heads[key], cache=coverage_cache)
         if changed:
+            details, _ = stale_review_details(plan, reg, t, rv["sha"], heads[key], changed[:5])
             blockers.append(f"{t['id']}: review is STALE - owned paths changed after {rv['sha'][:10]}: "
-                            + ", ".join(changed[:5]))
+                            + details)
     if unverified and not blockers:
         notes.append("fast checks were not graded (--no-run-checks) for " + ", ".join(unverified) + ": no delivery")
     ready = not blockers and not unverified
@@ -5856,8 +5890,10 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
     if row["sha"] != review_target and not is_ancestor(path, row["sha"], rv["sha"]):
         changed = sorted(set(changed) | set(uncovered_changes(plan, reg, task, rv["sha"], row["sha"])))
     if changed:
-        row["notes"].append(f"review at {rv['sha'][:10]} is STALE: owned paths changed since: " + ", ".join(changed[:5]))
-        row["stale"]["review"] = f"review at {rv['sha'][:10]} is STALE: owned paths changed since"
+        details, attributed = stale_review_details(plan, reg, task, rv["sha"], review_target, changed[:5])
+        message = f"review at {rv['sha'][:10]} is STALE: owned paths changed since"
+        row["notes"].append(message + ": " + details)
+        row["stale"]["review"] = message + (": " + details if attributed else "")
         return row, info
     row["phase"] = "reviewed"
     if rv.get("state") != "PASS" or not is_ancestor(path, rv["sha"], topic_head):
