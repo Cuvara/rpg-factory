@@ -22,6 +22,7 @@
 # case-map: recorded-implementer docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cleanup-merged scripts/factory-pipeline.py::cmd_cleanup scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: approval-commits tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan scripts/factory-pipeline.py::is_approval_commit scripts/factory-pipeline.py::approval_stray
 # case-map: model-routing docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::subplan_models scripts/factory-pipeline.py::subtask_failures scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::validate_subplan scripts/factory-pipeline.py::verdict_dir scripts/lib/pipeline_route.py::*
 # case-map: multiwave scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: qa-tiers tests/run-all.sh scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::emit_lead_handoff scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::qa_body scripts/factory-pipeline.py::retry_checks scripts/factory-pipeline.py::runall_suites scripts/factory-pipeline.py::task_qa_warnings scripts/factory-pipeline.py::tier_command scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::verdict_file scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
@@ -46,7 +47,7 @@
 # plan_paths.py: measured with sys.monitoring and an audit hook over a full run; fstate.py in 17 of 20), so they have no
 # map: ALL is the safe fallback for them (and for any file not listed).
 set -uo pipefail
-CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 usage() {
   printf '%s\n' 'Usage: pipeline.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.' \
@@ -123,7 +124,7 @@ P="$ROOT/scripts/factory-pipeline.py"
 # Units: groups of cases that need no state of any other unit. With more than one unit selected the suite re-runs
 # itself once per unit (up to PIPELINE_TEST_UNITS at once, default 4), then prints the outputs in this order and
 # adds the counts; a child (PIPELINE_TEST_UNIT set) runs its own cases inline. The chain is the longest unit, first.
-UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 unit_cases() {
   case "$1" in
     chain) echo 'validate subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings' ;;
@@ -6823,6 +6824,69 @@ echo "-- multi-wave currency and verdict provenance"
 for case in $MULTIWAVE_CASES; do bg_report "multiwave $case" "multiwave-$case"; done
 
 case_end multiwave
+fi
+
+if has_case approval-commits; then
+case_start
+echo "-- signed approve-record commits are gate steps"
+if ! command -v ssh-keygen >/dev/null 2>&1; then
+  echo "SKIP  approval-commits: ssh-keygen is missing"
+else
+  AK="$TMP/approval-key"
+  ssh-keygen -q -t ed25519 -N '' -f "$AK"
+  for shape in signed unsigned field rev; do
+    AR="$TMP/approval-$shape"; git init -q -b main "$AR"
+    echo base > "$AR/base"; gi "$AR" add base; gi "$AR" commit -qm base
+    gi "$AR" checkout -qb feat/approval
+    # Nested authoring roots must bind records to the matching prefix and run id.
+    python3 -B - "$AR" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / 'authoring/assetgen/runs/texture-001/run.md'
+p.parent.mkdir(parents=True)
+front = {'kind': 'gen-run', 'id': 'AGEN-texture-001', 'status': 'reviewed', 'spec': {'prompt': 'keep'}}
+p.write_bytes(('---json\n' + json.dumps(front, indent=2) + '\n---\n- Status: reviewed\n').encode())
+PY
+    gi "$AR" add authoring; gi "$AR" commit -qm 'feat: texture'
+    AP=$(plan "approval-$shape" "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"approval-$shape\",\"title\":\"Approval\",\"topic\":\"feat/approval\",\"repos\":{\"r\":{\"path\":\"$AR\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t\",\"repo\":\"r\",\"objective\":\"texture\",\"paths\":[\"authoring/assetgen/\"],\"acceptance\":[\"reviewed\"]}]}")
+    AS=$(git -C "$AR" rev-parse HEAD)
+    python3 -B "$P" verdict "$AP" --task t --phase review --sha "$AS" --by codex --state PASS >/dev/null
+    python3 -B "$P" verdict "$AP" --task integration:r --phase qa --sha "$AS" --by codex --state PASS >/dev/null
+    python3 -B - "$ROOT" "$AR" "$shape" <<'PY'
+import json, pathlib, sys
+sys.path.insert(0, sys.argv[1] + '/scripts/assetgen')
+import approval
+root = pathlib.Path(sys.argv[2])
+run = root / 'authoring/assetgen/runs/texture-001'
+if sys.argv[3] == 'field':
+    p = run / 'run.md'
+    p.write_bytes(p.read_bytes().replace(b'"keep"', b'"changed"'))
+result = approval.approve_record(str(run), 'Fixture Person', today='2026-01-01')
+if sys.argv[3] == 'rev':
+    p = pathlib.Path(result['approval'])
+    record = json.loads(p.read_text())
+    record['rev'] = '0' * 40
+    p.write_text(json.dumps(record) + '\n')
+PY
+    gi "$AR" add authoring
+    if [ "$shape" = unsigned ]; then gi "$AR" -c commit.gpgsign=false commit -qm 'chore: approve'
+    else gi "$AR" -c gpg.format=ssh -c user.signingkey="$AK" commit -S -qm 'chore: approve'; fi
+    if [ "$shape" = signed ]; then
+      refute "approval: signed status-only change keeps review current in status" "review at .*STALE" status "$AP"
+      refute "approval: signed change keeps review current at gate" "t: review is STALE" gate "$AP" --no-run-checks
+      refute "approval: signed record is not stray" "changes outside every task's owned paths" gate "$AP" --no-run-checks
+      expect "approval: integration QA still needs the approval HEAD" 1 "BLOCKER r: QA is STALE" gate "$AP" --no-run-checks
+    else
+      expect "approval: $shape keeps review stale in status" 0 "review at .*STALE" status "$AP"
+      expect "approval: $shape keeps review stale at gate" 1 "BLOCKER t: review is STALE" gate "$AP" --no-run-checks
+      expect "approval: $shape record is stray" 1 "changes outside every task's owned paths: authoring/approvals/AGEN-texture-001/" gate "$AP" --no-run-checks
+    fi
+    python3 -B "$P" verdict "$AP" --task integration:r --phase qa --sha "$(git -C "$AR" rev-parse HEAD)" --by codex --state PASS >/dev/null
+    if [ "$shape" = signed ]; then
+      expect "approval: signed approval with fresh integration QA clears the gate" 0 "^Gate: READY_FOR_PR" gate "$AP" --no-run-checks
+    fi
+  done
+fi
+case_end approval-commits
 fi
 
 if has_case gate-merge; then

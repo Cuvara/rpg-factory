@@ -291,7 +291,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
   gate <plan.json> [--allow-same-model] [--no-run-checks] [--json]
         READY_FOR_PR when every task is integrated, reviewed PASS by its paired model on a commit whose task
         paths did not change since (a path with the same content as at the reviewed commit, and the side commits of
-        a merge of the default branch, never make a review STALE), QA is PASS on each integration HEAD, the
+        a merge of the default branch, never make a review STALE). A signed approve-record commit is the gate's
+        own approval step: task review and task QA stay current, and its approval records are never stray.
+        Integration QA still reruns after approval commits so the checks grade the approval (qa_covers_head is
+        unchanged). QA is PASS on each integration HEAD, the
         integration trees are clean, fast checks are PASS and not STALE, every change sits in some task's owned
         paths (the plan file, its report.md and the backlog beside it, docs/plans/backlog.md, belong to the run lead
         and are never stray, nor is a file a merge of the default branch brought in), verdicts match the current
@@ -358,8 +361,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
   status <plan.json> [--orca-run RUN_ID]... [--json]
         how far each task got (pending, implementing, candidate, reviewed, integrated, qa), derived from git and
         the recorded verdicts, with the next command per task and the ready wave: how a new lead session resumes a
-        run. Schema docs/schemas/pipeline-status.schema.json. Exit 1 when the plan is invalid. Each task row lists
-        its leftover Orca child worktrees (`children`: branch or directory `<task branch>--*`) with a note: merge, then
+        run. Schema docs/schemas/pipeline-status.schema.json. Exit 1 when the plan is invalid. A signed, status-only
+        approve-record commit never makes a task review or task QA STALE; integration QA still reruns at the HEAD after
+        it, so its checks grade the signed approval. Each task row lists its leftover Orca child worktrees (`children`: branch or directory `<task branch>--*`) with a note: merge, then
         `orca worktree rm --worktree path:<child>`.
         A tier XS task, as the gate sees it: its branch is plan.topic (the run lead's edits and commit), a candidate
         names `--phase review`, after the review PASS the run lead's task tier command and QA record at the topic
@@ -3880,6 +3884,8 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
         for commit in commits:
             if is_ancestor(path, commit, sha):
                 continue
+            if is_approval_commit(path, commit):
+                continue
             parent_text, rc = git(path, "show", "-s", "--format=%P", commit)
             if rc != 0:
                 return list(task["paths"])
@@ -4202,6 +4208,118 @@ def default_branch_names(reg, info, key):
                               if b and not re.fullmatch(r"[0-9a-f]{7,40}", b)))
 
 
+def is_approval_commit(repo_path, sha):
+    """Recognize only signed approve-record changes; artifact-trace owns signature trust.
+
+    Read bytes without newline conversion: apart from the two status values, every
+    byte of a modified manifest must be unchanged. Immutable commit IDs cache the result.
+    """
+    cache = is_approval_commit.__dict__.setdefault("cache", {})
+    key = (os.path.normcase(os.path.realpath(repo_path)), sha)
+    if key in cache:
+        return cache[key]
+    cache[key] = False
+
+    def raw(*args):
+        r = subprocess.run(["git", "-C", repo_path, *args], capture_output=True,
+                           timeout=60, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            raise ValueError("git read failed")
+        return r.stdout
+
+    def manifest(data, approved=False):
+        text = data.decode("utf-8")
+        front = re.match(r"\A---json[ \t]*\r?\n(.*?)\r?\n---(?:[ \t]*\r?\n|\Z)", text, re.S)
+        if not front:
+            raise ValueError("missing JSON front matter")
+        source = front[1]
+        obj = json.loads(source)
+        if not isinstance(obj, dict) or not isinstance(obj.get("status"), str):
+            raise ValueError("missing status")
+        if approved and obj["status"] != "approved":
+            raise ValueError("not approved")
+        # Locate only the top-level status token, preserving formatting and every other byte.
+        decoder = json.JSONDecoder()
+        pos, spans = source.index("{") + 1, []
+        while True:
+            pos = re.match(r"\s*", source[pos:]).end() + pos
+            if source[pos] == "}":
+                break
+            name, pos = decoder.raw_decode(source, pos)
+            pos += re.match(r"\s*:\s*", source[pos:]).end()
+            start = pos
+            _, pos = decoder.raw_decode(source, pos)
+            if name == "status":
+                spans.append((start, pos))
+            pos += re.match(r"\s*", source[pos:]).end()
+            if source[pos] == ",":
+                pos += 1
+        if len(spans) != 1:
+            raise ValueError("ambiguous status")
+        start, end = spans[0]
+        body = text[front.end():]
+        lines = list(re.finditer(r"^- Status: ([^\s]+)(?=\r?$)", body, re.M))
+        if len(lines) != 1 or (approved and lines[0][1] != "approved"):
+            raise ValueError("missing approved body status")
+        line = lines[0]
+        body = body[:line.start(1)] + "STATUS" + body[line.end(1):]
+        return text[:front.start(1)] + source[:start] + '"STATUS"' + source[end:] + text[front.end(1):front.end()] + body
+
+    try:
+        header = raw("cat-file", "commit", sha).split(b"\n\n", 1)[0]
+        parents = re.findall(rb"^parent ([0-9a-f]+)$", header, re.M)
+        if len(parents) != 1 or not re.search(rb"^gpgsig(?:-sha256)? ", header, re.M):
+            return False
+        entries = raw("diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "--no-renames",
+                      parents[0].decode("ascii"), sha).decode("utf-8").split("\0")
+        if entries[-1] != "" or len(entries) % 2 != 1:
+            return False
+        records, runs = set(), {}
+        for status, path in zip(entries[0:-1:2], entries[1:-1:2]):
+            approval = re.fullmatch(r"(.*?)(?:approvals/AGEN-)([a-z0-9][a-z0-9-]*-[0-9]{3})/assetgen-approval-([0-9a-f]{40}|[0-9a-f]{64})\.json", path)
+            run = re.fullmatch(r"(.*?)assetgen/runs/([a-z0-9][a-z0-9-]*-[0-9]{3})/run\.md", path)
+            if status == "A" and approval:
+                prefix, rid, rev = approval.groups()
+                if prefix and not prefix.endswith("/"):
+                    return False
+                record = json.loads(raw("show", f"{sha}:{path}"))
+                blob = raw("rev-parse", f"{sha}:{prefix}assetgen/runs/{rid}/run.md").strip().decode("ascii")
+                if not isinstance(record, dict) or (record.get("gate"), record.get("artifact"), record.get("rev")) != ("assetgen-approval", "AGEN-" + rid, rev) or blob != rev:
+                    return False
+                records.add((prefix, rid))
+            elif status == "M" and run:
+                prefix, rid = run.groups()
+                if prefix and not prefix.endswith("/"):
+                    return False
+                runs[(prefix, rid)] = path
+            else:
+                return False
+        if not records:
+            return False
+        # An already-approved run may add a new record without modifying run.md.
+        for prefix, rid in records:
+            path = f"{prefix}assetgen/runs/{rid}/run.md"
+            current = manifest(raw("show", f"{sha}:{path}"), approved=True)
+            if (prefix, rid) in runs and current != manifest(raw("show", f"{parents[0].decode('ascii')}:{path}")):
+                return False
+        if not set(runs) <= records:
+            return False
+        cache[key] = True
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError, TypeError):
+        pass
+    return cache[key]
+
+
+def approval_stray(repo_path, base, head, stray):
+    """Drop a path only when every non-merge commit touching it is an approval step."""
+    kept = []
+    for path in stray:
+        commits, rc = git(repo_path, "log", "--no-merges", "--format=%H", f"{base}..{head}", "--", path)
+        if rc != 0 or not commits or not all(is_approval_commit(repo_path, c) for c in commits.splitlines()):
+            kept.append(path)
+    return kept
+
+
 def default_merge_stray(info, key, reg, head, stray):
     """The files of `stray` (changed between the plan base and head) that a merge of the default branch did not bring
     in. A file is credited when head has the content of the merge-base of head and a default branch ref (origin/<b> or
@@ -4475,6 +4593,7 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                      and not any(o in ("", ".") or norm_path(f) == o or norm_path(f).startswith(o + "/") for o in owned)]
             if rc == 0 and stray:  # what a merge of the default branch brought in is nobody's task work
                 stray = default_merge_stray(info, key, reg, head, stray)
+                stray = approval_stray(info["path"], mb, head, stray)
             if rc != 0 or stray:
                 blockers.append(f"{key}: changes outside every task's owned paths: {', '.join(stray[:5]) or 'git diff failed'}")
         xs_task = next((t for t in plan["tasks"] if t.get("repo") == key and pr.xs_plan(plan, t)
