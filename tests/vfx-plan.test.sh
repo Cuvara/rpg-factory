@@ -262,6 +262,37 @@ for patch in 'del(.grader_model)' 'del(.independence)' '.grader_model = "  "' '.
     && ok "critic: $patch keeps the critic step IN_PROGRESS (metadata named)" \
     || no "critic metadata $patch: rc=$rc $(steps) $(q '.steps[4].evidence')"
 done
+# The planner applies the vfx-critique check's identity rule (scripts/checks/domains/vfx.py): sessions compare without
+# surrounding whitespace, so a padded builder session is still the builder and never DONE.
+for patch in '.grader_session = "  " + .builder_session + " "' '.grader_session = .builder_session + "\t\n"' \
+             '.builder_session = " " + .builder_session + "  " | .grader_session = "builder-fixture"'; do
+  reset_work
+  patch_json "$patch" "$CRIT"
+  refresh_critique_citation; wplan; rc=$?
+  [ $rc -eq 0 ] && [ "$(q '.steps[4].state')" = FAIL ] && [ "$(q .current_step)" = critic ] \
+    && q '.steps[4].evidence | join(" ")' \
+       | grep -qF "grader_session equals builder_session ('builder-fixture' after stripping whitespace)" \
+    && ok "critic: $patch is the builder after stripping whitespace and FAILs, never DONE" \
+    || no "critic padded self-grade $patch: rc=$rc $(steps) $(q '.steps[4].evidence')"
+done
+# Control: padding alone never fails a distinct critic session.
+reset_work
+patch_json '.grader_session = " " + .grader_session + "\t"' "$CRIT"
+refresh_critique_citation; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[4].state')" = DONE ] \
+  && ok "critic: a padded but distinct grader_session stays DONE" \
+  || no "critic padded distinct: rc=$rc $(steps) $(q '.steps[4].evidence')"
+# A session identity that is not a non-empty string is never DONE, even when both values are equal.
+for patch in '.grader_session = 42' '.builder_session = ["builder-fixture"]' '.grader_session = null' \
+             'del(.builder_session)' '.builder_session = "   "' '.grader_session = 7 | .builder_session = 7'; do
+  reset_work
+  patch_json "$patch" "$CRIT"
+  refresh_critique_citation; wplan; rc=$?
+  [ $rc -eq 0 ] && [ "$(q '.steps[4].state')" = IN_PROGRESS ] && [ "$(q .current_step)" = critic ] \
+    && q '.steps[4].evidence | join(" ")' | grep -q 'both critic session identities are required' \
+    && ok "critic: $patch keeps the critic step IN_PROGRESS (session identity named)" \
+    || no "critic session identity $patch: rc=$rc $(steps) $(q '.steps[4].evidence')"
+done
 
 reset_work
 patch_json '.status = "draft"' "$REF"; wplan; rc=$?

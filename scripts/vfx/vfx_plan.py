@@ -388,12 +388,16 @@ def grade_critic(path, ref, stats_hash, r, evidence):
     for key in ("grader_model", "independence"):
         if key in obj:
             evidence.append(f"{key}={obj[key]}")
-    if grader and grader == builder:
-        evidence.append("grader_session equals builder_session: the builder cannot be the independent critic")
-        return "FAIL", obj
+    # Same identity rule as the vfx-critique check (scripts/checks/domains/vfx.py _critique_rows): both sessions are
+    # non-empty strings, compared without surrounding whitespace, so a padded builder session is still the builder.
     if not all(isinstance(s, str) and s.strip() for s in (grader, builder)):
-        evidence.append("both critic session identities are required")
+        evidence.append("both critic session identities are required (grader_session and builder_session must be "
+                        "non-empty strings)")
         return "IN_PROGRESS", obj
+    if grader.strip() == builder.strip():
+        evidence.append(f"grader_session equals builder_session ({grader.strip()!r} after stripping whitespace): "
+                        "the builder cannot be the independent critic")
+        return "FAIL", obj
     if obj.get("stats_hash") != stats_hash:
         evidence.append(f"critique stats_hash {obj.get('stats_hash')} is not current capture {stats_hash}")
         return "STALE", obj
