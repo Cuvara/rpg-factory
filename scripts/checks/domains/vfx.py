@@ -222,6 +222,20 @@ def _resolve(path, bases, sha256=None):
     return None
 
 
+def _resolve_dir(path, bases):
+    """A report input folder path resolved against bases like _resolve does for files, or None."""
+    if not isinstance(path, str) or not path:
+        return None
+    candidates = [Path(path)] if os.path.isabs(path) else [b / path for b in bases]
+    for c in candidates:
+        try:
+            if c.is_dir():
+                return c
+        except OSError:
+            continue
+    return None
+
+
 def _grade(name, fails, warns=(), unavailable=(), human=()):
     if fails:
         return Result(name, "FAIL", list(fails) + list(unavailable) + list(warns))
@@ -460,6 +474,11 @@ def _relint(ctx, inputs, recipe_in, profile_path, stats_path, specs, bases):
         if spec_path is None:
             return None, "vfx-spec %s not found" % inputs["spec"]
         opts["--spec"] = str(spec_path)
+    if inputs.get("golden"):
+        golden = _resolve_dir(inputs["golden"], bases)
+        if golden is None:
+            return None, "golden anchors folder %s not found" % inputs["golden"]
+        opts["--golden"] = str(golden)
     style = _vfx_style()
     try:
         return style.lint(opts), None

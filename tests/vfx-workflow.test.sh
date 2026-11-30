@@ -265,6 +265,37 @@ edited['frames'].append({'t':0.25,'file':'frame-00.25.png','sha256':'b'*64,'mean
 framed['spec']['capture']['stats_hash']=sha(cap/'stats.json')
 expect('critique evidence frames in the capture',state(framed,'vfx-critique'),'PASS')
 (cap/'stats.json').write_bytes(original)
+# A report recorded with inputs.golden (vfx_style.py lint --golden): the re-lint passes the golden folder through,
+# resolved like the other recorded inputs; a missing folder is NOT_AVAILABLE, a dropped one recomputes other rows.
+lint_fx=root/'tests/fixtures/vfx/lint'
+gdir=project/'Golden'; shutil.copytree(root/'tests/fixtures/vfx/golden',gdir)
+geff=project/'Effects/Golden1'; geff.mkdir(parents=True); shutil.copyfile(lint_fx/'good.vfxrecipe.json',geff/'Golden1.vfxrecipe.json')
+gcap=project/'Captures/Golden1/seed-1234-gameplay-dusk'; gcap.mkdir(parents=True); shutil.copyfile(lint_fx/'good.stats.json',gcap/'stats.json')
+gstyle=clone(style); gstyle['id']='VFX-style-004'; gstyle['spec']['golden']={'max_histogram_distance':0.25}; dump(auth/'vfx/style/golden.md',gstyle)
+gctx=lambda: ctx_for([('vfx/style/golden.md',gstyle)],drop=['VFX-style-001'])
+gres=plugin._vfx_style().lint({'--style':str(auth/'vfx/style/golden.md'),'--recipe':str(geff/'Golden1.vfxrecipe.json'),
+    '--stats':str(gcap/'stats.json'),'--golden':str(gdir)})
+assert gres['status'] in ('PASS','WARN'),gres['status']
+assert any(r['id']=='golden-histogram' and r['state']=='PASS' for r in gres['rows']),[r for r in gres['rows'] if r['id']=='golden-histogram']
+gres['inputs'].update(recipe={'path':'project/Effects/Golden1/Golden1.vfxrecipe.json','sha256':gres['inputs']['recipe']['sha256']},
+    stats='project/Captures/Golden1/seed-1234-gameplay-dusk/stats.json',golden='project/Golden')
+def golden_asset(report):
+    (gcap/'vfx-lint.json').write_text(json.dumps(report,indent=2),encoding='utf-8',newline='\n')
+    a=clone(good); gs=json.loads((gcap/'stats.json').read_text(encoding='utf-8'))
+    a['spec'].update(capture={'stats_hash':sha(gcap/'stats.json'),'seed':gs['seed'],'alive_peak':gs['alive']['peak']},
+        style={'profile_id':'VFX-style-004','blob_revision':blob(auth/'vfx/style/golden.md')},
+        lint={'state':report['status'],'report_hash':sha(gcap/'vfx-lint.json')})
+    return a
+expect('lint recorded with inputs.golden re-lints to the same rows',state(golden_asset(gres),'vfx-asset-style-lint',gctx()),gres['status'])
+dropped=clone(gres); dropped['inputs']['golden']=None
+expect('lint report without its golden input recomputes other rows',state(golden_asset(dropped),'vfx-asset-style-lint',gctx()),'FAIL')
+assert any('golden-histogram' in x for x in reasons(golden_asset(dropped),'vfx-asset-style-lint',gctx())),reasons(golden_asset(dropped),'vfx-asset-style-lint',gctx())
+absolute=clone(gres); absolute['inputs']['golden']=str(gdir)
+expect('lint recorded with an absolute inputs.golden',state(golden_asset(absolute),'vfx-asset-style-lint',gctx()),gres['status'])
+asset_g=golden_asset(gres); gdir.rename(project/'Golden-moved')
+expect('lint with its golden folder missing is not a PASS',state(asset_g,'vfx-asset-style-lint',gctx()),'NOT_AVAILABLE')
+assert any('golden anchors folder project/Golden not found' in x for x in reasons(asset_g,'vfx-asset-style-lint',gctx())),reasons(asset_g,'vfx-asset-style-lint',gctx())
+(project/'Golden-moved').rename(gdir)
 print('VFX style and evidence checks: %d passed, 0 failed' % n)
 PY
 python3 -B "$ROOT/scripts/checks/artifact-lint.py" "$T/authoring" --registry "$ROOT/registry.json"
