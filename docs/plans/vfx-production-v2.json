@@ -215,7 +215,8 @@
         "vfx/directions/",
         "vfx/specs/",
         "assetgen/runs/",
-        "approvals/"
+        "approvals/",
+        "vfx/references/"
       ],
       "exclusions": [],
       "deps": [
