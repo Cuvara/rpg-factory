@@ -82,6 +82,22 @@ From plan small-lows (`docs/plans/small-lows/report.md`):
 - A lead-side pre-check that compares every `tests/parallel-policy.test.sh` mutation anchor against the old and new
   `delivery.md` would have saved two verify rounds in xs-in-plan.
 
+### routing-chains-followups
+
+From plan routing-chains (`docs/plans/routing-chains/report.md`):
+
+- A dispatched `--within` QA command left the Python suites (`tests/model-policy.test.py`,
+  `tests/subagent-policy.test.py`) to CI; check the `.py` suite selection in `tests/affected.py` or
+  `factory-pipeline.py`.
+- `model_policy.resolve_step`: a bare string of available agents is read as characters; with `avoid`, a chain with no
+  in-scope entry of the other family reports SAME_MODEL "unavailable" while that family is up.
+- `scripts/orca-wait.sh` prints no Context line; `status --json` has no context field; `cost` counts other plans'
+  transcripts in the same checkouts and misses Claude Code's hashed long project-dir names.
+- `review_pairing` is still read for unrouted fallbacks and named in the plan and subplan schemas;
+  `docs/pipeline-cli.md` "validate" still names the Which model table; the delivery.md CI bullet lost "one matrix
+  job per suite" and `--no-claude` for the size cap.
+- Test nits in `tests/pipeline.test.sh`: a dead `^BLOCKED` alternative and a "one warning" case that does not count.
+
 ### vfx-graph-production-followups
 
 From plan vfx-graph-production (task reports):
@@ -104,6 +120,11 @@ From plan vfx-graph-production (task reports):
 - A capture with `characters` null is untested because the artifact-lint mini validator cannot evaluate that anyOf.
 
 ## Covered
+
+- **routing-chains** (owner request 2026-11-30: dev-flow step-chain routing with fallbacks, fix rounds, lead context
+  handoff, prices and cost): shipped in plan routing-chains (`changelog.d/routing-chains-core.md`,
+  `changelog.d/routing-chains-dispatch.md`, `changelog.d/routing-chains-handoff.md`,
+  `changelog.d/routing-chains-policy.md`).
 
 - **small-lows** (session-lows review nits, Codex hook trust detection in `agents`, a tier XS task inside a
   multi-task plan, the workspace env drive spelling): shipped in plan small-lows (`changelog.d/small-lows-trust.md`,

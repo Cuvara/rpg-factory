@@ -327,7 +327,7 @@ PY2
 )
 [ -n "$rx_err" ] && problems="${problems:+$problems$'\n'}$rx_err"
 
-# pipeline.models: every profile inside scope, every role and grade present per agent (lib/model_policy.py)
+# pipeline.models: every step routed, every chain entry inside scope and in pipeline.agents, lead/prices/token_weights well formed (lib/model_policy.py)
 mp_err=$(python3 -B - "$REGISTRY" "$PLUGIN_ROOT/scripts/lib" <<'PY4'
 import json, sys
 sys.path.insert(0, sys.argv[2])

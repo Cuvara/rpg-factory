@@ -3,11 +3,11 @@
 # (ownership, cycles, cross-model review, the no-worktree rule for Unity projects, exclusive resources), dispatch
 # commands for Orca and the Agent fallback, verdicts and the READY_FOR_PR gate, and run-all's --affected python3 guard
 # and suite timings (runall-preflight). Never touches the real workspace.
-# case-map: validate scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: plan-edit scripts/factory-pipeline.py::cmd_plan_edit scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: validate scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: plan-edit scripts/factory-pipeline.py::cmd_plan_edit scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: subplan docs/schemas/pipeline-subplan.schema.json scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: dispatch scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::known_failing_block scripts/factory-pipeline.py::python_alias_line scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: model-policy docs/schemas/pipeline-subplan.schema.json docs/schemas/pipeline-plan.schema.json scripts/lib/model_policy.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::grade_paths scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::task_grades scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: model-policy docs/schemas/pipeline-subplan.schema.json docs/schemas/pipeline-plan.schema.json scripts/lib/model_policy.py tests/fixtures/model-policy/* scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_routing scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::grade_paths scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::task_grades scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: child-dispatch scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: tier scripts/factory-pipeline.py::cmd_tier scripts/lib/pipeline_route.py::above_xs
 # case-map: verdict-gate scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
@@ -28,6 +28,7 @@
 # case-map: tier-xs scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::implementer_of scripts/factory-pipeline.py::task_context scripts/factory-pipeline.py::validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
 # function selects only the groups that name it or a symbol that reaches it (a group names the `cmd_*` verb functions its
@@ -45,7 +46,7 @@
 # plan_paths.py: measured with sys.monitoring and an audit hook over a full run; fstate.py in 17 of 20), so they have no
 # map: ALL is the safe fallback for them (and for any file not listed).
 set -uo pipefail
-CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge cli-selftest'
+CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 usage() {
   printf '%s\n' 'Usage: pipeline.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.' \
@@ -122,7 +123,7 @@ P="$ROOT/scripts/factory-pipeline.py"
 # Units: groups of cases that need no state of any other unit. With more than one unit selected the suite re-runs
 # itself once per unit (up to PIPELINE_TEST_UNITS at once, default 4), then prints the outputs in this order and
 # adds the counts; a child (PIPELINE_TEST_UNIT set) runs its own cases inline. The chain is the longest unit, first.
-UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge cli-selftest'
+UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 unit_cases() {
   case "$1" in
     chain) echo 'validate subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings' ;;
@@ -298,6 +299,14 @@ fi
 TMP="$(mktemp_win)" || exit 1; [ -d "$TMP" ] || exit 1; trap 'wait; rm -rf "$TMP"' EXIT
 export RPG_FACTORY_AGENTS=claude,codex
 export RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" RPG_FACTORY_WORKSPACE="$TMP/ws"
+# no personal model policy or routing file of the caller: both default to <state dir>/model-policy.json and
+# <state dir>/routing.json under $TMP (the cases that set one do so on purpose)
+unset RPG_FACTORY_MODEL_POLICY RPG_FACTORY_ROUTING
+# no session transcript of the caller: status and orca-wait print a Context line read from CLAUDE_CONFIG_DIR and
+# CODEX_HOME (else the home .claude and .codex), so both point at empty directories under $TMP for every case (the
+# context-cost case sets its own copies of tests/fixtures/context-usage)
+mkdir -p "$TMP/no-claude-config" "$TMP/no-codex-home"
+export CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home"
 # Process starts dominate this suite and python3 -B compiles the 7000-line factory-pipeline.py on every start (the
 # main script is never cached): run it through a launcher that loads its bytecode from a cache under $TMP (never the
 # repository; set in the process only, children see no such variable), with the same argv[0], __file__, sys.path[0] and
@@ -603,18 +612,35 @@ if case == 'model-composition':
     task.pop('implementer', None)
     task.update(kind='code', grade='heavy')
     sub = {'task': task['id'], 'subtasks': [{'id': 's', 'kind': 'code', 'grade': 'light'}]}
+    # every session resolves through the step routes over the agents available now: implement prefers the planned
+    # implementer (agent_routing code), review and QA avoid the implement route's agent (only it up: SAME_MODEL)
+    keys = ('agent', 'model', 'effort', 'step', 'why')
+    planned = pipe['agent_routing']['code']
     for agents in ('claude,codex', 'claude', 'codex'):
         with patch.dict(os.environ, {'RPG_FACTORY_AGENTS': agents}):
             errors = []
             row = m.plan_models(plan, reg, errors)['tasks'][task['id']]
             subrow = m.subplan_models(sub, plan, reg, errors)['subtasks']['s']
-            roles = r.roles(pipe, task, r.available(pipe, plan))
-            for phase, role in (('implement', 'heavy'), ('review', 'heavy'), ('qa', 'qa')):
-                agent = roles[phase][0]
-                assert row[phase] == dict(m.model_policy.resolve(policy, agent, role), agent=agent, role=role), row
-            for phase, role in (('implement', 'light'), ('review', 'review')):
-                agent = roles[phase][0]
-                assert subrow[phase] == dict(m.model_policy.resolve(policy, agent, role), agent=agent, role=role), subrow
+            avail = agents.split(',')
+
+            def want(step, **kw):
+                got = m.model_policy.resolve_step(policy, step, avail, **kw)
+                return {k: got[k] for k in keys}
+            impl = want('impl-risk', prefer=planned)  # the task is heavy
+            assert row['implement'] == impl, row
+            assert row['review'] == want('review', avoid=impl['agent']), row
+            assert row['qa'] == want('qa-risk', avoid=impl['agent']), row
+            simpl = want('mechanical', prefer=planned)  # the subtask is light
+            assert subrow['implement'] == simpl, subrow
+            assert subrow['review'] == want('review', avoid=simpl['agent']), subrow
+            assert all(set(x) == set(keys) for x in (row['implement'], row['review'], row['qa'])), row
+            if len(avail) == 2:
+                assert row['implement']['agent'] == planned and row['review']['agent'] != planned, row
+                assert row['qa']['agent'] != planned and 'SAME_MODEL' not in row['review']['why'], row
+            else:
+                assert all(row[p]['agent'] == agents for p in ('implement', 'review', 'qa')), row
+                assert row['review']['why'].startswith('SAME_MODEL (fallback: '), row
+                assert row['qa']['why'].startswith('SAME_MODEL (fallback: '), row
             assert not errors, errors
 if case == 'validation':
     assert any('without reason' in w for w in m.validate(plan, reg)['warnings'])
@@ -843,11 +869,17 @@ for sole in ('claude', 'codex'):
         result = subprocess.run(args, capture_output=True, text=True, env=env)
         assert result.returncode == 0, result.stderr
         assert '# agent: ' + sole in result.stdout, result.stdout
-        assert 'model: ' + phase + ' -> ' + sole in result.stderr, result.stderr
+        # `model: <task> <role> -> <agent> <model> <effort> (step <step>: <why>)`
+        line = next((x for x in result.stderr.splitlines() if x.startswith('model: t ' + phase + ' -> ')), '')
+        fields = line.split(' ')
+        assert len(fields) > 8 and fields[4] == sole and fields[7] == '(step' and line.endswith(')'), result.stderr
+        if phase in ('review', 'qa'):  # avoid the planned implementer (code: codex); only it up: SAME_MODEL
+            assert ('SAME_MODEL (fallback: ' in line) == (sole == pipe['agent_routing']['code']), line
         if phase == 'lead':
             assert 'the task lead is ' + sole in result.stderr and 'always' not in result.stderr
             if sole == 'codex':
-                assert 'fallback: claude unavailable' in result.stderr
+                first = pipe['models']['routes']['lead']['chain'][0]
+                assert f"{first['agent']} {first['model']} {first['effort']}: claude unavailable" in line, line
 if case == 'registry-defaults':
     custom = dict(pipe, available_agents=['claude'], agent_routing=dict(pipe['agent_routing'], default='codex'))
     with patch.dict(os.environ, {'RPG_FACTORY_AGENTS': 'claude,codex'}):
@@ -3365,7 +3397,7 @@ refute "the task lead is no nested Orca worker (no worker-start)" "^orca orchest
 expect "task lead of a claude-implementer task is claude" 0 "^orca agent launch --agent claude --worktree .* --prompt " dispatch "$OK" --task gw --phase lead --runner orca
 expect "task lead of a codex-implementer task is still claude (pipeline.lead_agent)" 0 "^orca agent launch --agent claude " dispatch "$OK" --task c2 --phase lead --runner orca
 refute "task lead of a codex-implementer task is never codex" "^orca .*--agent codex" dispatch "$OK" --task c2 --phase lead --runner orca
-expect "--agent codex on --phase lead warns" 0 "the task lead is claude \(lead_agent\); --agent codex is ignored" dispatch "$OK" --task gw --phase lead --runner orca --agent codex
+expect "--agent codex on --phase lead warns" 0 "the task lead is claude \(step lead: first entry\); --agent codex is ignored for --phase lead \(implement, review and QA keep their routes\)" dispatch "$OK" --task gw --phase lead --runner orca --agent codex
 expect "--agent codex on --phase lead still prints --agent claude" 0 "^orca agent launch --agent claude --worktree .* --prompt " dispatch "$OK" --task gw --phase lead --runner orca --agent codex
 refute "--agent codex on --phase lead never launches codex" "^orca .*--agent codex" dispatch "$OK" --task gw --phase lead --runner orca --agent codex
 expect "the codex task's implement session keeps its implementer" 0 "^orca orchestration worker-start .*--agent codex" dispatch "$OK" --task c2 --phase implement --runner orca
@@ -3402,6 +3434,7 @@ expect "task lead: rule 7 is the lead's subagent rule" 0 "^7\. Subagents: read-o
 expect "task lead: the push rule is now rule 8, after the subagent rule" 0 "^8\. Never push, tag, merge into the integration branch" dispatch "$OK" --task gw --phase lead
 expect_spec "task lead (orca handoff spec): rule 7 is the subagent rule" "^7\. Subagents: read-only scouts only, at most 2 in parallel" dispatch "$OK" --task gw --phase lead --runner orca
 expect_spec "task lead retains delivery reference" "Task lead for task .*references/delivery\.md" dispatch "$OK" --task gw --phase lead --runner orca
+expect_spec "task lead runs context at each boundary and hands off on HANDOFF" "At each boundary \(after each subtask commit and each verdict\) run .<pipeline> context.; once it prints HANDOFF, write the handoff state .* ask the run lead for a fresh lead session instead of continuing" dispatch "$OK" --task gw --phase lead --runner orca
 expect "task lead --runner agent runs claude: the claude subagent clause" 0 "7\. Subagents: read-only scouts only, at most 2 in parallel.*use Agent subagent_type rpg-factory:factory-explorer with model sonnet \(claude-sonnet-5-5\)" dispatch "$OK" --task gw --phase lead --runner agent
 expect "Unity task lead: rule 7 is the subagent rule" 0 "^7\. Subagents: read-only scouts only, at most 2 in parallel" dispatch "$OK" --task c1 --phase lead
 refute "Unity task lead prompt has no double period after the reason" "\.\. " dispatch "$OK" --task c1 --phase lead
@@ -3818,7 +3851,7 @@ fi
 
 if has_case model-policy; then
 case_start
-echo "-- model policy (registry pipeline.models, lib/model_policy.py): grades, roles, scope, override file"
+echo "-- model policy (registry pipeline.models, lib/model_policy.py): grades, step routes, scope, override file"
 MOD="--model claude-opus-5-5 --effort medium --json$"
 # $OK with task gw owning a gateway directory free of contract and generated paths (backend/gateway/ holds the
 # join-token source, so it grades heavy): its derived grade is light
@@ -3826,27 +3859,39 @@ LT=$(plan light "$(sed 's#"backend/gateway/"#"backend/gateway/internal/"#' < "$O
 
 expect "lead in the Unity project (orca agent launch): claude-opus-5-5 medium" 0 "^orca agent launch --agent claude .*$MOD" dispatch "$OK" --task c1 --phase lead --runner orca
 expect "lead (print): the header names model and effort" 0 "^# agent: claude   model: claude-opus-5-5   effort: medium   worktree: " dispatch "$LT" --task gw --phase lead --runner print
-expect "planner (orca): the planner profile" 0 "^orca orchestration worker-start .*--worktree current .*$MOD" planner --request "add a thing" --runner orca
+expect "planner (orca): the planner step" 0 "^orca orchestration worker-start .*--worktree current .*$MOD" planner --request "add a thing" --runner orca
+expect "planner (orca): the model line names agent, model, effort, step and why" 0 "^model: plan planner -> claude claude-opus-5-5 medium \(step planner: first entry\)$" planner --request "add a thing" --runner orca
+expect "lead: the model line of the lead session" 0 "^model: gw lead -> claude claude-opus-5-5 medium \(step lead: first entry\)$" dispatch "$LT" --task gw --phase lead --runner print
+expect "lead: the forecast of the implement route" 0 "^model: gw implement -> claude claude-sonnet-5-5 medium \(step mechanical: codex gpt-6-luna high: not preferred \(prefer claude\)\)$" dispatch "$LT" --task gw --phase lead --runner print
+expect "lead: the forecast of the review route avoids the implementer's family" 0 "^model: gw review -> codex gpt-6.1-sol xhigh \(step review: claude claude-opus-5-5 high: avoided \(implementer family\)\)$" dispatch "$LT" --task gw --phase lead --runner print
 expect "planner prompt: grade each task with the rubric" 0 "Grade each task light\|standard\|heavy with the rubric \(registry pipeline.models.rubric\)" planner --request "add a thing"
 expect "planner prompt carries the rubric" 0 "^   - heavy: " planner --request "add a thing"
 expect "planner prompt carries the planner's subagent rule" 0 "^Subagents: read-only scouts only, at most 3 in parallel, only when the plan needs facts from many files or repos.*never edits, git writes, Orca, dispatch or verdict, or nested subagents" planner --request "add a thing"
 expect "planner --runner agent: the claude subagent clause" 0 "Subagents: read-only scouts only, at most 3 in parallel, only when the plan needs facts.*use Agent subagent_type rpg-factory:factory-explorer with model sonnet \(claude-sonnet-5-5\)" planner --request "add a thing" --runner agent
 expect "lead spec: grade each subtask, write grade + grade_reason" 0 "Grade each subtask light\|standard\|heavy .*write .grade. \+ .grade_reason. per subtask \(none: the task's grade, light\)" dispatch "$LT" --task gw --phase lead
-expect "lead spec: never a model outside the scope" 0 "never pass one outside its scope \(exit 2\)" dispatch "$LT" --task gw --phase lead
+expect "lead spec: never a model outside the scope" 0 "Never pass --model/--effort outside the scope \(exit 2\)" dispatch "$LT" --task gw --phase lead
+expect "lead spec: every session resolves through the step routes, review and QA avoid the implementer's family" 0 "Dispatch resolves every session through the step routes \(.<pipeline> routing show --plan <plan>. prints each step's entry and why\); review and QA avoid the implementer's family \(only that family up: SAME_MODEL\)" dispatch "$LT" --task gw --phase lead
+expect "lead spec: fix-1, fix-2, then BLOCKED" 0 "Fix rounds: after the first FAIL implement runs step fix-1, after the second fix-2 \(heavy: the -risk steps\); after the third FAIL dispatch refuses with BLOCKED: report to the run lead" dispatch "$LT" --task gw --phase lead
+expect "planner prompt: a UI task may set its step" 0 "a UI task may set .step. ui-draft or ui-review" planner --request "add a thing"
 expect "lead spec carries the registry rubric" 0 "^- standard: Ordinary feature" dispatch "$LT" --task gw --phase lead
 expect "lead spec names the task grade" 0 '"grade": "light"' dispatch "$LT" --task gw --phase lead
-expect "validate prints the task lead's model" 0 "^Model: task lead claude claude-opus-5-5 medium$" validate "$LT"
-expect "validate: grade derived from tier S is light" 0 "^Model: task gw grade light \(tier S of the owned paths\): implement claude claude-sonnet-5-5 high, review codex gpt-6.1-sol high, qa codex gpt-6.1-terra high$" validate "$LT"
+expect "validate prints the task lead's model" 0 "^Model: task lead claude claude-opus-5-5 medium \(step lead\)$" validate "$LT"
+expect "validate: grade derived from tier S is light: mechanical, review avoids claude, qa" 0 "^Model: task gw grade light \(tier S of the owned paths\): implement claude claude-sonnet-5-5 medium \(step mechanical\), review codex gpt-6.1-sol xhigh \(step review\), qa codex gpt-6.1-sol high \(step qa\)$" validate "$LT"
 expect "validate --json carries the models" 0 '"implement": \{' validate "$LT" --json
+if python3 -c 'import json,sys; d=json.loads(sys.argv[1])["models"]; e=d["tasks"]["gw"]["review"]
+assert d["lead"] == {"agent": "claude", "model": "claude-opus-5-5", "effort": "medium", "step": "lead", "why": "first entry"}, d["lead"]
+assert e == {"agent": "codex", "model": "gpt-6.1-sol", "effort": "xhigh", "step": "review", "why": "claude claude-opus-5-5 high: avoided (implementer family)"}, e' "$(python3 -B "$P" validate "$LT" --json 2>/dev/null)"
+then pass=$((pass + 1)); echo "PASS  validate --json: each model entry is agent, model, effort, step and why (no role)"
+else fail=$((fail + 1)); echo "FAIL  validate --json: each model entry is agent, model, effort, step and why (no role)"; fi
 GR=$(plan grades "{$HEAD,\"tasks\":[
  {\"id\":\"wire\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"backend/shared/proto/wire.proto\"],\"acceptance\":[\"a\"],\"implementer\":\"codex\"},
  {\"id\":\"two\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"backend/loadtest/\",\"backend/integration_test/\"],\"acceptance\":[\"a\"]},
  {\"id\":\"pg\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"backend/gameserver-dotnet/\"],\"acceptance\":[\"a\"],\"grade\":\"heavy\",\"grade_reason\":\"tick loop\"}]}")
-expect "validate: a contract path derives heavy; codex heavy implement, claude heavy review" 0 "^Model: task wire grade heavy \(tier L of the owned paths, contract or generated path\): implement codex gpt-6.1-sol high, review claude claude-opus-5-5 high, qa claude claude-sonnet-5-5 high$" validate "$GR"
-expect "lead (new worktree launch): the lead profile, claude-opus-5-5 medium" 0 "^orca agent launch --agent claude .*--prompt .*$MOD" dispatch "$GR" --task two --phase lead --runner orca
+expect "validate: a contract path derives heavy; codex impl-risk, claude review and qa-risk" 0 "^Model: task wire grade heavy \(tier L of the owned paths, contract or generated path\): implement codex gpt-6.1-sol xhigh \(step impl-risk\), review claude claude-opus-5-5 high \(step review\), qa claude claude-opus-5-5 high \(step qa-risk\)$" validate "$GR"
+expect "lead (new worktree launch): the lead step, claude-opus-5-5 medium" 0 "^orca agent launch --agent claude .*--prompt .*$MOD" dispatch "$GR" --task two --phase lead --runner orca
 expect "lead (orca agent launch, task worktree exists): claude-opus-5-5 medium" 0 "^orca agent launch --agent claude .*--prompt .*$MOD" dispatch "$LT" --task gw --phase lead --runner orca
-expect "validate: two modules derive standard" 0 "^Model: task two grade standard \(tier M of the owned paths\): implement claude claude-sonnet-5-5 high" validate "$GR"
-expect "validate: the plan's grade wins" 0 "^Model: task pg grade heavy \(plan\): implement claude claude-opus-5-5 high, review codex gpt-6.1-sol high" validate "$GR"
+expect "validate: two modules derive standard" 0 "^Model: task two grade standard \(tier M of the owned paths\): implement claude claude-sonnet-5-5 high \(step impl\)" validate "$GR"
+expect "validate: the plan's grade wins" 0 "^Model: task pg grade heavy \(plan\): implement claude claude-opus-5-5 high \(step impl-risk\), review codex gpt-6.1-sol xhigh \(step review\), qa codex gpt-6.1-sol xhigh \(step qa-risk\)$" validate "$GR"
 X=$(plan badgrade "{$HEAD,\"tasks\":[{\"id\":\"a\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"],\"grade\":\"huge\"}]}")
 expect "validate: an unknown grade is an error" 1 'ERROR task a: grade "huge" is not one of light, standard, heavy' validate "$X"
 expect "dispatch refuses a plan with an unknown grade" 1 "grade .*huge.* is not one of" dispatch "$X" --task a --phase lead --runner orca
@@ -3856,9 +3901,9 @@ GSP=$(subplan graded gw '[
  {"id":"s3","objective":"o","paths":["backend/gateway/internal/c/"],"implementer":"claude","grade":"heavy","grade_reason":"locking"},
  {"id":"s4","objective":"o","paths":["backend/gateway/internal/d/"],"implementer":"codex","grade":"heavy"},
  {"id":"s5","objective":"o","paths":["backend/gateway/internal/e/"],"implementer":"claude","grade":"standard"}]' light.json)
-expect "subplan validate: a graded subtask prints its models" 0 "^Model: subtask s1 grade light \(subplan\): implement claude claude-sonnet-5-5 high, review codex gpt-6.1-sol high$" subplan validate "$GSP"
-expect "subplan validate: an ungraded subtask inherits the task grade" 0 "^Model: subtask s2 grade light \(task grade: tier S of the owned paths\): implement codex gpt-6.1-terra high, review claude claude-opus-5-5 medium$" subplan validate "$GSP"
-expect "subplan validate: a heavy codex subtask gets the heavy claude reviewer" 0 "^Model: subtask s4 grade heavy \(subplan\): implement codex gpt-6.1-sol high, review claude claude-opus-5-5 high$" subplan validate "$GSP"
+expect "subplan validate: a graded subtask prints its models" 0 "^Model: subtask s1 grade light \(subplan\): implement claude claude-sonnet-5-5 medium \(step mechanical\), review codex gpt-6.1-sol xhigh \(step review\)$" subplan validate "$GSP"
+expect "subplan validate: an ungraded subtask inherits the task grade" 0 "^Model: subtask s2 grade light \(task grade: tier S of the owned paths\): implement codex gpt-6-luna high \(step mechanical\), review claude claude-opus-5-5 high \(step review\)$" subplan validate "$GSP"
+expect "subplan validate: a heavy codex subtask: impl-risk, the claude reviewer" 0 "^Model: subtask s4 grade heavy \(subplan\): implement codex gpt-6.1-sol xhigh \(step impl-risk\), review claude claude-opus-5-5 high \(step review\)$" subplan validate "$GSP"
 expect "subplan validate --json carries the models" 0 '"subtasks": \{' subplan validate "$GSP" --json
 X=$(subplan badgrade gw '[{"id":"s1","objective":"o","paths":["backend/gateway/a/"],"implementer":"claude","grade":"huge"}]')
 expect "subplan validate: an unknown subtask grade is an error" 1 "ERROR subtask s1: grade huge is not one of light, standard, heavy" subplan validate "$X"
@@ -3877,21 +3922,22 @@ done
 X=$(subplan rawimpl gw '[{"id":"s1","objective":"o","paths":["backend/gateway/a/"],"implementer":["claude"],"reviewer":{"a":1}}]')
 expect "subplan validate: a non-string implementer and reviewer are errors, not a traceback" 1 "ERROR subtask s1: .implementer. must be a string" subplan validate "$X"
 refute "subplan validate: a non-string implementer raises no traceback" "Traceback|TypeError" subplan validate "$X"
-expect "implement of a light subtask: claude-sonnet-5-5 high" 0 "^orca orchestration worker-start .*--agent claude .*--model claude-sonnet-5-5 --effort high --json$" dispatch "$LT" --task gw --phase implement --subplan "$GSP" --subtask s1 --runner orca
+expect "implement of a light subtask: step mechanical, claude-sonnet-5-5 medium" 0 "^orca orchestration worker-start .*--agent claude .*--model claude-sonnet-5-5 --effort medium --json$" dispatch "$LT" --task gw --phase implement --subplan "$GSP" --subtask s1 --runner orca
 expect "implement of a heavy subtask: claude-opus-5-5 high" 0 "^orca orchestration worker-start .*--model claude-opus-5-5 --effort high --json$" dispatch "$LT" --task gw --phase implement --subplan "$GSP" --subtask s3 --runner orca
-expect "implement of an ungraded codex subtask of a light task: gpt-6.1-terra high" 0 "^orca orchestration worker-start .*--agent codex .*--model gpt-6.1-terra --effort high --json$" dispatch "$LT" --task gw --phase implement --subplan "$GSP" --subtask s2 --runner orca
-expect "implement of the task (no subplan): the task grade" 0 "^orca orchestration worker-start .*--model claude-sonnet-5-5 --effort high --json$" dispatch "$LT" --task gw --phase implement --runner orca
+expect "implement of an ungraded codex subtask of a light task: gpt-6-luna high" 0 "^orca orchestration worker-start .*--agent codex .*--model gpt-6-luna --effort high --json$" dispatch "$LT" --task gw --phase implement --subplan "$GSP" --subtask s2 --runner orca
+expect "implement of the task (no subplan): the task grade" 0 "^orca orchestration worker-start .*--model claude-sonnet-5-5 --effort medium --json$" dispatch "$LT" --task gw --phase implement --runner orca
 expect "implement --grade heavy overrides the grade" 0 "^orca orchestration worker-start .*--model claude-opus-5-5 --effort high --json$" dispatch "$LT" --task gw --phase implement --grade heavy --runner orca
-expect "codex review: gpt-6.1-sol high" 0 "^orca orchestration worker-start .*--agent codex .*--model gpt-6.1-sol --effort high --json$" dispatch "$LT" --task gw --phase review --sha abc1234 --runner orca
-expect "claude review of a light codex subtask: the review profile" 0 "^orca orchestration worker-start .*--agent claude .*$MOD" dispatch "$LT" --task gw --phase review --sha abc1234 --subplan "$GSP" --subtask s2 --runner orca
-expect "claude review of a heavy subtask: the heavy profile" 0 "^orca orchestration worker-start .*--agent claude .*--model claude-opus-5-5 --effort high --json$" dispatch "$LT" --task gw --phase review --sha abc1234 --subplan "$GSP" --subtask s4 --runner orca
-expect "codex qa: gpt-6.1-terra high" 0 "^orca orchestration worker-start .*--agent codex .*--model gpt-6.1-terra --effort high --json$" dispatch "$LT" --task gw --phase qa --sha abc1234 --runner orca
+expect "codex review: gpt-6.1-sol xhigh" 0 "^orca orchestration worker-start .*--agent codex .*--model gpt-6.1-sol --effort xhigh --json$" dispatch "$LT" --task gw --phase review --sha abc1234 --runner orca
+expect "claude review of a light codex subtask: the review step" 0 "^orca orchestration worker-start .*--agent claude .*--model claude-opus-5-5 --effort high --json$" dispatch "$LT" --task gw --phase review --sha abc1234 --subplan "$GSP" --subtask s2 --runner orca
+expect "claude review of a heavy subtask: the review step" 0 "^orca orchestration worker-start .*--agent claude .*--model claude-opus-5-5 --effort high --json$" dispatch "$LT" --task gw --phase review --sha abc1234 --subplan "$GSP" --subtask s4 --runner orca
+expect "codex qa: gpt-6.1-sol high" 0 "^orca orchestration worker-start .*--agent codex .*--model gpt-6.1-sol --effort high --json$" dispatch "$LT" --task gw --phase qa --sha abc1234 --runner orca
 expect "claude qa: claude-sonnet-5-5 high" 0 "^orca orchestration worker-start .*--agent claude .*--model claude-sonnet-5-5 --effort high --json$" dispatch "$OK" --task c2 --phase qa --sha abc1234 --runner orca
-expect "--model inside the scope overrides the profile model" 0 "--model claude-sonnet-5-5 --effort medium --json$" dispatch "$LT" --task gw --phase lead --runner orca --model claude-sonnet-5-5
+expect "--model inside the scope overrides the route's model" 0 "--model claude-sonnet-5-5 --effort medium --json$" dispatch "$LT" --task gw --phase lead --runner orca --model claude-sonnet-5-5
+expect "--model inside the scope: the model line says so" 0 "^model: gw lead -> claude claude-sonnet-5-5 medium \(step lead: first entry; explicit --model/--effort\)$" dispatch "$LT" --task gw --phase lead --runner orca --model claude-sonnet-5-5
 expect "--model outside the scope: usage error" 2 "claude claude-haiku-4-5 / medium is outside the model scope .*Nothing was dispatched" dispatch "$LT" --task gw --phase lead --runner orca --model claude-haiku-4-5
 refute "--model outside the scope prints no command" "^orca |^# agent:" dispatch "$LT" --task gw --phase implement --runner orca --model claude-haiku-4-5
 expect "--effort outside the scope: usage error" 2 "claude-sonnet-5-5 / low is outside the model scope" dispatch "$LT" --task gw --phase implement --runner orca --effort low
-expect "--model of another agent's scope: usage error" 2 "codex claude-opus-5-5 / high is outside the model scope" dispatch "$LT" --task gw --phase review --sha abc1234 --runner orca --model claude-opus-5-5
+expect "--model of another agent's scope: usage error" 2 "codex claude-opus-5-5 / xhigh is outside the model scope" dispatch "$LT" --task gw --phase review --sha abc1234 --runner orca --model claude-opus-5-5
 expect "planner --model outside the scope: usage error" 2 "outside the model scope" planner --request "add a thing" --runner orca --model claude-haiku-4-5
 expect "--grade takes light, standard or heavy only" 2 "invalid choice" dispatch "$LT" --task gw --phase implement --grade huge
 # a non-canonical spelling of a path grades like the canonical one (dot and empty segments are dropped)
@@ -3983,7 +4029,7 @@ X=$(plan handoff "{$HEAD,\"tasks\":[
  {\"id\":\"feature\",\"repo\":\"authoring\",\"objective\":\"o\",\"paths\":[\"design/features/example.md\"],\"acceptance\":[\"a\"]},
  {\"id\":\"brief\",\"repo\":\"authoring\",\"objective\":\"o\",\"paths\":[\"art2d/briefs/example.md\"],\"acceptance\":[\"a\"]}]}")
 expect "validate: a handoff source task is heavy" 0 "^Model: task feature grade heavy \(tier L of the owned paths, contract or generated path\)" validate "$X"
-expect "validate: the copy-side task beside it stays light" 0 "^Model: task brief grade light \(tier XS of the owned paths\): implement claude claude-sonnet-5-5 high" validate "$X"
+expect "validate: the copy-side task beside it stays light" 0 "^Model: task brief grade light \(tier XS of the owned paths\): implement claude claude-sonnet-5-5 medium \(step mechanical\)" validate "$X"
 expect_spec "dispatch of the copy-side task: light, as validate says" '"grade": "light"' dispatch "$X" --task brief --phase lead --runner orca
 expect_spec "dispatch of the handoff source task: heavy, as validate says" '"grade": "heavy"' dispatch "$X" --task feature --phase lead --runner orca
 # parity: validate's batch and a one-task call (dispatch, subplan) give every task the same grade
@@ -4021,30 +4067,168 @@ else fail=$((fail + 1)); echo "FAIL  validate with an empty alias (rc=$rc)"; sed
 expect "--runner orca still works for a model without an alias" 0 "^orca orchestration worker-start" --registry "$TMP/reg-noalias.json" dispatch "$LT" --task gw --phase implement --runner orca
 # the Agent-tool fallback: the model alias, never an effort; a stderr note and one prompt line say so
 out=$(python3 -B "$P" dispatch "$LT" --task gw --phase implement --runner agent 2>/dev/null)
-if jq -e '.model == "sonnet" and (.prompt | test("\nModel: claude-sonnet-5-5 \\(light profile\\), planned effort high\\. The Claude Code Agent tool takes the model alias sonnet but cannot set an effort")) and has("effort") == false' <<<"$out" >/dev/null
+if jq -e '.model == "sonnet" and (.prompt | test("\nModel: claude-sonnet-5-5 \\(step mechanical\\), planned effort medium\\. The Claude Code Agent tool takes the model alias sonnet but cannot set an effort")) and has("effort") == false' <<<"$out" >/dev/null
 then pass=$((pass + 1)); echo "PASS  --runner agent: JSON carries the model alias and a prompt line on effort"
 else fail=$((fail + 1)); echo "FAIL  --runner agent model alias"; sed 's/^/      /' <<<"$out" | head -10; fi
-expect "--runner agent: a stderr note that effort cannot be set" 0 "--runner agent: model sonnet \(claude-sonnet-5-5\); effort high cannot be set through the Agent tool" dispatch "$LT" --task gw --phase implement --runner agent
+expect "--runner agent: a stderr note that effort cannot be set" 0 "--runner agent: model sonnet \(claude-sonnet-5-5\); effort medium cannot be set through the Agent tool" dispatch "$LT" --task gw --phase implement --runner agent
 out=$(python3 -B "$P" dispatch "$LT" --task gw --phase review --sha abc1234 --runner agent 2>/dev/null)
-if jq -e '.model == "opus"' <<<"$out" >/dev/null; then pass=$((pass + 1)); echo "PASS  --runner agent: a codex review runs the claude review profile (opus)"
+if jq -e '.model == "opus"' <<<"$out" >/dev/null; then pass=$((pass + 1)); echo "PASS  --runner agent: a codex review re-resolves the review step over claude (opus)"
 else fail=$((fail + 1)); echo "FAIL  --runner agent codex review model"; sed 's/^/      /' <<<"$out" | head -10; fi
-# a personal override file narrows the scope and replaces profiles; it is re-checked, never widens the scope
-SON='{"model":"claude-sonnet-5-5","effort":"high"}'
-printf '{"scope":{"claude":{"claude-sonnet-5-5":["high"]}},"profiles":{"claude":{"lead":%s,"planner":%s,"heavy":%s,"review":%s}}}\n' "$SON" "$SON" "$SON" "$SON" > "$TMP/mp-narrow.json"
-RPG_FACTORY_MODEL_POLICY="$TMP/mp-narrow.json" expect "override file: a narrowed scope and its profiles apply" 0 "--model claude-sonnet-5-5 --effort high --json$" dispatch "$LT" --task gw --phase lead --runner orca
+expect "--runner agent: the model line says the Agent tool runs claude only" 0 "^model: gw review -> claude claude-opus-5-5 high \(step review: .*; --runner agent runs claude only\)$" dispatch "$LT" --task gw --phase review --sha abc1234 --runner agent
+# a personal override file narrows the scope and replaces step routes (routes: step -> {use?, chain}); it is re-checked,
+# never widens the scope. Here every claude chain entry of every step runs claude-sonnet-5-5 high.
+jq '{scope: {claude: {"claude-sonnet-5-5": ["high"]}}, routes: (.pipeline.models.routes | map_values({chain: [.chain[] | if .agent == "claude" then {agent: "claude", model: "claude-sonnet-5-5", effort: "high"} else . end]}))}' "$ROOT/registry.json" > "$TMP/mp-narrow.json"
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-narrow.json" expect "override file: a narrowed scope and its routes apply" 0 "--model claude-sonnet-5-5 --effort high --json$" dispatch "$LT" --task gw --phase lead --runner orca
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-narrow.json" expect "override file: the lead's model line names the replaced route" 0 "^model: gw lead -> claude claude-sonnet-5-5 high \(step lead: first entry\)$" dispatch "$LT" --task gw --phase lead --runner orca
 RPG_FACTORY_MODEL_POLICY="$TMP/mp-narrow.json" expect "override file: --model outside the narrowed scope exits 2" 2 "claude-opus-5-5 / high is outside the model scope .*claude: claude-sonnet-5-5: high\)" dispatch "$LT" --task gw --phase implement --runner orca --model claude-opus-5-5
-RPG_FACTORY_MODEL_POLICY="$TMP/mp-narrow.json" expect "override file: validate prints the narrowed models" 0 "^Model: task lead claude claude-sonnet-5-5 high$" validate "$LT"
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-narrow.json" expect "override file: validate prints the narrowed models" 0 "^Model: task lead claude claude-sonnet-5-5 high \(step lead\)$" validate "$LT"
 printf '{"scope":{"claude":{"claude-sonnet-5-5":["high"]}}}\n' > "$TMP/mp-bad.json"
-RPG_FACTORY_MODEL_POLICY="$TMP/mp-bad.json" expect "override file: a profile left outside the narrowed scope is an error" 1 "profiles claude/lead: claude-opus-5-5 / medium is outside the scope" dispatch "$LT" --task gw --phase lead --runner orca
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-bad.json" expect "override file: a route entry left outside the narrowed scope is an error" 1 "routes lead/chain\[0\]: claude claude-opus-5-5 / medium is outside the scope" dispatch "$LT" --task gw --phase lead --runner orca
 RPG_FACTORY_MODEL_POLICY="$TMP/mp-bad.json" refute "override file: a broken policy dispatches nothing" "^orca " dispatch "$LT" --task gw --phase lead --runner orca
-RPG_FACTORY_MODEL_POLICY="$TMP/mp-bad.json" expect "override file: validate is INVALID with a profile outside the scope" 1 "^ERROR model policy .*profiles claude/lead" validate "$LT"
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-bad.json" expect "override file: validate is INVALID with a route entry outside the scope" 1 "^ERROR model policy .*routes lead/chain\[0\]" validate "$LT"
 RPG_FACTORY_MODEL_POLICY="$TMP/mp-bad.json" expect "override file: subplan validate is INVALID too" 1 "^ERROR model policy" subplan validate "$GSP"
+printf '{"profiles":{"claude":{"lead":{"model":"claude-sonnet-5-5","effort":"high"}}}}\n' > "$TMP/mp-profiles.json"
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-profiles.json" expect "override file: the old profiles key is refused (routes replaced it)" 1 "profiles was replaced by routes" dispatch "$LT" --task gw --phase lead --runner orca
 printf '{"scope":{"claude":{"claude-haiku-4-5":["high"]}}}\n' > "$TMP/mp-wide.json"
 RPG_FACTORY_MODEL_POLICY="$TMP/mp-wide.json" expect "override file: widening the scope is an error" 1 "claude/claude-haiku-4-5 is outside the registry scope" dispatch "$LT" --task gw --phase lead --runner orca
 STATE_MP=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/scripts/lib"); import model_policy; print(model_policy.override_path())' "$ROOT")
 mkdir -p "$(dirname "$STATE_MP")"; cp "$TMP/mp-narrow.json" "$STATE_MP"
 expect "override file in the persistent state dir applies without the variable" 0 "--model claude-sonnet-5-5 --effort high --json$" dispatch "$LT" --task gw --phase lead --runner orca
 rm -f "$STATE_MP"
+# routing check: the registry routes plus the personal routing file and override, or with --file one dev-flow routing
+# file over the registry alone; OK exits 0, else one `routing: ERROR <problem>` line per problem and exit 1
+SAMPLE="$ROOT/tests/fixtures/model-policy/routing-sample.json"
+expect "routing check: the registry routes are OK" 0 "^routing: OK \(registry\)$" routing check
+expect "routing check --file: the dev-flow sample is OK" 0 "^routing: OK \(registry plus routing file .*routing-sample\.json\)$" routing check --file "$SAMPLE"
+printf '{"backend":"cli","steps":{"impl":{"chain":[{"agent":"claude","model":"claude-haiku-4-5","effort":"high"}]},"review":{"chain":[]}}}\n' > "$TMP/rt-bad.json"
+pp routing check --file "$TMP/rt-bad.json"
+if [ "$RC" = 1 ] && [ "$(grep -c '^routing: ERROR ' <<<"$OUT")" = 2 ] && ! has_ere "$OUT" '^routing: OK' \
+   && has_ere "$OUT" '^routing: ERROR routes impl/chain\[0\]: claude claude-haiku-4-5 / high is outside the scope$' \
+   && has_ere "$OUT" '^routing: ERROR routes review: chain must name at least one entry$'; then
+  pass=$((pass + 1)); echo "PASS  routing check --file: a bad dev-flow file exits 1 naming each problem on its own line"
+else fail=$((fail + 1)); echo "FAIL  routing check --file: a bad dev-flow file (rc=$RC)"; sed 's/^/      /' <<<"$OUT" | head -10; fi
+printf '{"backend":"cli","bogus":1}\n' > "$TMP/rt-unknown.json"
+expect "routing check --file: an unknown key is a problem" 1 "^routing: ERROR routing file .*rt-unknown\.json: unknown key bogus" routing check --file "$TMP/rt-unknown.json"
+expect "routing check --file: a missing file is a problem" 1 "^routing: ERROR routing file .*rt-missing\.json: file not found$" routing check --file "$TMP/rt-missing.json"
+RPG_FACTORY_ROUTING="$TMP/rt-bad.json" expect "routing check: the personal routing file is checked over the registry" 1 "^routing: ERROR routes review: chain must name at least one entry$" routing check
+RPG_FACTORY_ROUTING="$TMP/rt-bad.json" expect "a broken personal routing file makes validate INVALID" 1 "^ERROR model policy \(registry plus routing file .*rt-bad\.json\): routes impl/chain\[0\]" validate "$LT"
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-bad.json" expect "routing check: the override file is checked too, one line per problem" 1 "^routing: ERROR routes lead/chain\[0\]: claude claude-opus-5-5 / medium is outside the scope$" routing check
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-narrow.json" expect "routing check names the override it read" 0 "^routing: OK \(registry plus override .*mp-narrow\.json\)$" routing check
+expect "routing check takes no --plan" 2 "--plan goes with .routing show." routing check --plan "$LT"
+# routing show: the source, each agent's availability, then per step the resolved entry and why (the skipped entries)
+STEPS_N=$(jq '.pipeline.models.routes | length' "$ROOT/registry.json")
+pp routing show
+if [ "$RC" = 0 ] && has_ere "$OUT" '^routing: registry$' && has_ere "$OUT" '^agent claude: available ' && has_ere "$OUT" '^agent codex: available ' \
+   && has_ere "$OUT" '^impl: codex gpt-6.1-sol medium \(first entry\)$' && has_ere "$OUT" '^review: claude claude-opus-5-5 high \(first entry\)$' \
+   && [ "$(grep -cE '^[a-z0-9-]+: (claude|codex) ' <<<"$OUT")" = "$STEPS_N" ] && ! has_ere "$OUT" 'UNRESOLVED'; then
+  pass=$((pass + 1)); echo "PASS  routing show: both agents up, every step resolves to its first entry"
+else fail=$((fail + 1)); echo "FAIL  routing show with both agents (rc=$RC)"; sed 's/^/      /' <<<"$OUT" | head -20; fi
+RPG_FACTORY_AGENTS=claude expect "routing show with codex down: codex unavailable" 0 "^agent codex: unavailable \(RPG_FACTORY_AGENTS override\)$" routing show
+RPG_FACTORY_AGENTS=claude expect "routing show with codex down: a step names its skipped codex entry" 0 "^impl: claude claude-sonnet-5-5 high \(codex gpt-6.1-sol medium: codex unavailable\)$" routing show
+expect "routing show --file: the dev-flow file is the source" 0 "^routing: registry plus routing file .*routing-sample\.json$" routing show --file "$SAMPLE"
+expect "routing show --file: a policy that does not load exits 1" 1 "^routing: ERROR routes review: chain must name at least one entry$" routing show --file "$TMP/rt-bad.json"
+RTP=$(plan routing-show "$(sed 's/"id":"demo"/"id":"demo-routing"/' < "$LT")")
+python3 -B "$P" agents "$RTP" --down codex --reason "401 revoked" >/dev/null
+expect "routing show --plan: the plan's availability marks" 0 "^agent codex: unavailable \(MODEL_UNAVAILABLE: 401 revoked\)$" routing show --plan "$RTP"
+expect "routing show --plan: a step resolves without the marked agent" 0 "^qa: claude claude-sonnet-5-5 high \(codex gpt-6.1-sol high: codex unavailable\)$" routing show --plan "$RTP"
+python3 -B "$P" agents "$RTP" --up codex >/dev/null
+expect "routing show --plan: codex back" 0 "^qa: codex gpt-6.1-sol high \(first entry\)$" routing show --plan "$RTP"
+# --agent ID restricts the step's chain to that agent; a step with no in-scope entry for it needs both --model and
+# --effort (else exit 2); --model/--effort replace the resolved entry's and stay inside the scope (else exit 2)
+expect "--agent of the implementer's family: said in the model line" 0 "^model: gw review -> claude claude-opus-5-5 high \(step review: explicit --agent claude; the implementer's family \(SAME_MODEL\)\)$" dispatch "$LT" --task gw --phase review --sha abc1234 --agent claude --runner print
+refute "--agent of the implementer's family with the other family up: no SAME_MODEL fallback prompt" "^SAME_MODEL \(fallback" dispatch "$LT" --task gw --phase review --sha abc1234 --agent claude --runner print
+expect "--agent codex on an ad hoc --paths slice: the step's codex entry" 0 "^model: gw implement -> codex gpt-6-luna high \(step mechanical: explicit --agent codex\)$" dispatch "$LT" --task gw --phase implement --paths backend/gateway/internal/x.go --agent codex --runner print
+expect "--agent with --effort inside the scope" 0 "^model: gw review -> codex gpt-6.1-sol high \(step review: explicit --agent codex; explicit --model/--effort\)$" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --effort high --runner print
+expect "--agent with --effort outside the scope: usage error" 2 "codex gpt-6.1-sol / low is outside the model scope" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --effort low --runner print
+printf '{"routes":{"review":{"chain":[{"agent":"claude","model":"claude-opus-5-5","effort":"high"}]}}}\n' > "$TMP/mp-claude-review.json"
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-claude-review.json" expect "--agent without an in-scope entry of the step needs --model and --effort" 2 "--agent codex: step review: no chain entry is available and in scope .*pass both --model and --effort for it\. Nothing was dispatched" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --runner print
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-claude-review.json" expect "--agent without an in-scope entry, --model and --effort inside the scope: dispatched" 0 "^model: gw review -> codex gpt-6.1-sol xhigh \(step review: explicit --agent codex --model --effort \(step review has no in-scope codex entry\)\)$" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --model gpt-6.1-sol --effort xhigh --runner print
+RPG_FACTORY_MODEL_POLICY="$TMP/mp-claude-review.json" expect "--agent without an in-scope entry, --effort outside the scope: usage error" 2 "codex gpt-6.1-sol / ultra is outside the model scope" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --model gpt-6.1-sol --effort ultra --runner print
+# --step: the session's step instead of the derived one (implement mechanical|impl|impl-risk|ui-draft, review and
+# verify review|ui-review, qa qa|qa-risk); a task's `step` (ui-draft, ui-review) is the default, --step wins over it
+expect "--step ui-draft on implement" 0 "^model: gw implement -> claude claude-opus-5-5 high \(step ui-draft: first entry\)$" dispatch "$LT" --task gw --phase implement --step ui-draft --runner print
+expect "--step ui-review on review avoids the implementer's family" 0 "^model: gw review -> codex gpt-6.1-sol high \(step ui-review: claude claude-sonnet-5-5 high: avoided \(implementer family\)\)$" dispatch "$LT" --task gw --phase review --sha abc1234 --step ui-review --runner print
+expect "--step ui-review on verify" 0 "^model: gw verify -> codex gpt-6.1-sol high \(step ui-review: " dispatch "$LT" --task gw --phase verify --sha abc1234 --step ui-review --runner print
+expect "--step qa-risk on qa" 0 "^model: gw qa -> codex gpt-6.1-sol xhigh \(step qa-risk: first entry\)$" dispatch "$LT" --task gw --phase qa --sha abc1234 --step qa-risk --runner print
+expect "--step of another phase: usage error" 2 "--step qa does not fit --phase review" dispatch "$LT" --task gw --phase review --sha abc1234 --step qa --runner print
+refute "--step of another phase dispatches nothing" "^# agent:|^model: " dispatch "$LT" --task gw --phase review --sha abc1234 --step qa --runner print
+expect "--step on --phase lead: usage error" 2 "--step review does not fit --phase lead" dispatch "$LT" --task gw --phase lead --step review --runner print
+UIP=$(plan ui-step "$(jq -c '.id = "demo-ui" | .tasks[0].step = "ui-draft"' "$LT")")
+expect "task step ui-draft: validate prints implement ui-draft and review ui-review" 0 "^Model: task gw grade light \(tier S of the owned paths\): implement claude claude-opus-5-5 high \(step ui-draft\), review codex gpt-6.1-sol high \(step ui-review\), qa codex gpt-6.1-sol high \(step qa\)$" validate "$UIP"
+expect "task step ui-draft: implement runs ui-draft" 0 "^model: gw implement -> claude claude-opus-5-5 high \(step ui-draft: first entry\)$" dispatch "$UIP" --task gw --phase implement --runner print
+expect "task step ui-draft: --step wins over it" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step impl: codex gpt-6.1-sol medium: not preferred \(prefer claude\)\)$" dispatch "$UIP" --task gw --phase implement --step impl --runner print
+expect "task step ui-draft: review runs ui-review" 0 "^model: gw review -> codex gpt-6.1-sol high \(step ui-review: " dispatch "$UIP" --task gw --phase review --sha abc1234 --runner print
+X=$(plan bad-step "$(jq -c '.tasks[0].step = "impl"' "$LT")")
+expect "validate: a task step other than ui-draft or ui-review is an error" 1 'ERROR task gw: step "impl" is not one of ui-draft, ui-review' validate "$X"
+# integration QA: qa (qa-risk when a task of the repo is heavy, or --grade heavy), avoiding the implementers' family when
+# they all share one (only that family up: SAME_MODEL)
+INT2=$(plan int-two "$(jq -c '.id = "demo-int2"' "$OK")")
+INT1=$(plan int-one "$(jq -c '.id = "demo-int1" | .tasks = [.tasks[1]]' "$OK")")
+expect "integration QA of two implementer families: step qa, nothing avoided" 0 "^model: integration:client qa -> codex gpt-6.1-sol high \(step qa: first entry\)$" dispatch "$INT2" --task integration:client --phase qa --sha abc1234 --runner print
+expect "integration QA --grade heavy: step qa-risk" 0 "^model: integration:client qa -> codex gpt-6.1-sol xhigh \(step qa-risk: first entry\)$" dispatch "$INT2" --task integration:client --phase qa --sha abc1234 --grade heavy --runner print
+RPG_FACTORY_AGENTS=claude expect "integration QA of two families with codex down: no SAME_MODEL" 0 "^model: integration:client qa -> claude claude-sonnet-5-5 high \(step qa: codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$INT2" --task integration:client --phase qa --sha abc1234 --runner print
+RPG_FACTORY_AGENTS=claude expect "integration QA of one claude implementer with codex down: SAME_MODEL" 0 "^model: integration:client qa -> claude claude-sonnet-5-5 high \(step qa: SAME_MODEL \(fallback: codex unavailable\); codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$INT1" --task integration:client --phase qa --sha abc1234 --runner print
+# an explicit --agent that is unavailable is still dispatched as an explicit override, with one stderr warning
+RPG_FACTORY_AGENTS=claude expect "an unavailable explicit --agent: one warning" 0 "^factory-pipeline: --agent codex is unavailable \(RPG_FACTORY_AGENTS override\): dispatching it as an explicit override$" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --runner print
+RPG_FACTORY_AGENTS=claude expect "an unavailable explicit --agent: still dispatched" 0 "^model: gw review -> codex gpt-6\.1-sol [a-z]+ \(step review: explicit --agent codex\)$" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --runner print
+refute "an available explicit --agent: no warning" "is unavailable \(" dispatch "$LT" --task gw --phase review --sha abc1234 --agent codex --runner print
+# fix rounds: the FAIL count (distinct candidate SHAs with a FAIL among the task's review and qa verdicts; a subtask
+# counts its own plus the task's) picks fix-1, then fix-2 (heavy: the -risk steps); the third FAIL refuses implement
+# (exit 1, BLOCKED, nothing dispatched) and status shows it; --fix-round N replaces the count
+FX=$(plan fix-rounds "$(sed 's/"id":"demo"/"id":"demo-fix"/' < "$LT")")
+FXS=$(subplan fix-rounds gw '[{"id":"s1","objective":"o","paths":["backend/gateway/internal/a/"],"implementer":"claude"}]' fix-rounds.json)
+fsha() { gi "$S" commit-tree "HEAD^{tree}" -p HEAD -m "$1"; }  # a candidate commit that moves no ref
+F1=$(fsha "fix candidate 1"); F2=$(fsha "fix candidate 2"); F3=$(fsha "fix candidate 3"); F4=$(fsha "fix candidate 4")
+expect "fix round 0: the grade's implement step" 0 "^model: gw implement -> claude claude-sonnet-5-5 medium \(step mechanical: " dispatch "$FX" --task gw --phase implement --runner print
+expect "fix round 0: the prompt names it" 0 "^Fix round 0 \(step mechanical\): the first implementation" dispatch "$FX" --task gw --phase implement --runner print
+python3 -B "$P" verdict "$FX" --task gw --phase review --sha "$F1" --by codex --state FAIL >/dev/null
+expect "one FAIL: implement runs fix-1" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-1: codex gpt-6.1-sol high: not preferred \(prefer claude\)\)$" dispatch "$FX" --task gw --phase implement --runner print
+expect "one FAIL: the prompt names fix round 1" 0 "^Fix round 1 of 2 \(step fix-1\): the candidate failed review or QA" dispatch "$FX" --task gw --phase implement --runner print
+expect "one FAIL of heavy work: fix-1-risk" 0 "^model: gw implement -> claude claude-opus-5-5 high \(step fix-1-risk: " dispatch "$FX" --task gw --phase implement --grade heavy --runner print
+expect "one FAIL of the task: its subtask runs fix-1 too" 0 "^model: gw/s1 implement -> claude claude-sonnet-5-5 high \(step fix-1: " dispatch "$FX" --task gw --phase implement --subplan "$FXS" --subtask s1 --runner print
+python3 -B "$P" verdict "$FX" --task gw --phase qa --sha "$F2" --by codex --state FAIL >/dev/null
+python3 -B "$P" verdict "$FX" --task gw --phase review --sha "$F2" --by codex --state FAIL >/dev/null
+expect "two FAIL candidates (review and qa of one SHA count once): fix-2" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-2: first entry\)$" dispatch "$FX" --task gw --phase implement --runner print
+expect "two FAILs of heavy work: fix-2-risk" 0 "^model: gw implement -> claude claude-opus-5-5 xhigh \(step fix-2-risk: first entry\)$" dispatch "$FX" --task gw --phase implement --grade heavy --runner print
+refute "two FAILs: status shows no BLOCKED yet" "BLOCKED" status "$FX"
+python3 -B "$P" verdict "$FX" --task gw --phase verify --sha "$F3" --by codex --state FAIL --failed-at review >/dev/null 2>&1
+expect "a third FAIL: implement exits 1 with BLOCKED" 1 "BLOCKED: task gw has 3 FAIL verdicts \(two fix rounds spent\): report to the run lead\. Nothing was dispatched\." dispatch "$FX" --task gw --phase implement --runner print
+refute "a third FAIL: nothing is dispatched" "^# agent:|^model: " dispatch "$FX" --task gw --phase implement --runner print
+expect "a third FAIL: its subtask is blocked too" 1 "BLOCKED: task gw/s1 has 3 FAIL verdicts" dispatch "$FX" --task gw --phase implement --subplan "$FXS" --subtask s1 --runner print
+expect "a third FAIL: status shows BLOCKED" 0 "^      note: BLOCKED: task gw has 3 FAIL verdicts \(two fix rounds spent\): report to the run lead$" status "$FX"
+expect "status: the model lines name the step routes" 0 "^model: gw review -> codex gpt-6.1-sol xhigh \(step review: claude claude-opus-5-5 high: avoided \(implementer family\)\)$" status "$FX"
+if python3 -c 'import json,sys; t={x["id"]: x for x in json.loads(sys.argv[1])["tasks"]}["gw"]
+assert t["next"] is None and "BLOCKED: task gw has 3 FAIL verdicts (two fix rounds spent): report to the run lead" in t["notes"], t' "$(python3 -B "$P" status "$FX" --json 2>/dev/null)"
+then pass=$((pass + 1)); echo "PASS  status --json: a BLOCKED task has the note and no next command"
+else fail=$((fail + 1)); echo "FAIL  status --json: a BLOCKED task has the note and no next command"; fi
+expect "--fix-round 1 replaces the count (and the refusal)" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-1: " dispatch "$FX" --task gw --phase implement --fix-round 1 --runner print
+expect "--fix-round 0: the grade's step" 0 "^model: gw implement -> claude claude-sonnet-5-5 medium \(step mechanical: " dispatch "$FX" --task gw --phase implement --fix-round 0 --runner print
+expect "--fix-round above 2: usage error" 2 "--fix-round N goes with --phase implement, N 0 to 2" dispatch "$FX" --task gw --phase implement --fix-round 3 --runner print
+expect "--fix-round on review: usage error" 2 "--fix-round N goes with --phase implement" dispatch "$FX" --task gw --phase review --sha abc1234 --fix-round 1 --runner print
+python3 -B "$P" verdict "$FX" --task gw --phase review --sha "$F4" --by codex --state PASS >/dev/null
+refute "a later PASS clears the status BLOCKED note" "BLOCKED" status "$FX"
+# dispatch and status agree: 3+ FAILs with a later PASS are not blocked, and implement runs at most fix-2
+expect "3 FAILs and a later PASS: implement is not refused, step fix-2" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-2: " dispatch "$FX" --task gw --phase implement --runner print
+# the refusal text only: the fix-2 implement prompt itself names BLOCKED
+refute "3 FAILs and a later PASS: no BLOCKED refusal" "^BLOCKED: task gw has|Nothing was dispatched" dispatch "$FX" --task gw --phase implement --runner print
+# a subtask FAIL after that PASS blocks the subtask only (its own FAIL plus the task's three); the FAIL is dated later
+# than the PASS so a same-second record cannot count as the later PASS
+F5=$(fsha "fix candidate 5")
+python3 -B "$P" verdict "$FX" --task gw --phase review --sha "$F5" --by codex --state FAIL --subtask s1 >/dev/null
+python3 - "$RPG_FACTORY_STATE_DIR" "gw@s1__review__${F5:0:12}__codex.json" <<'PY'
+import glob, json, os, sys
+hits = glob.glob(os.path.join(sys.argv[1], "**", sys.argv[2]), recursive=True)
+assert len(hits) == 1, hits
+with open(hits[0], encoding="utf-8") as f:
+    rec = json.load(f)
+rec["timestamp"] = "2999-01-01T00:00:00Z"
+with open(hits[0], "w", encoding="utf-8") as f:
+    json.dump(rec, f)
+PY
+expect "a subtask FAIL after the PASS: its implement exits 1 with BLOCKED" 1 "BLOCKED: task gw/s1 has 4 FAIL verdicts \(two fix rounds spent\): report to the run lead\. Nothing was dispatched\." dispatch "$FX" --task gw --phase implement --subplan "$FXS" --subtask s1 --runner print
+expect "a subtask FAIL after the PASS: the task still runs fix-2" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-2: " dispatch "$FX" --task gw --phase implement --runner print
+expect "a subtask FAIL after the PASS: status shows the subtask BLOCKED note" 0 "^      note: BLOCKED: task gw/s1 has 4 FAIL verdicts \(two fix rounds spent\): report to the run lead$" status "$FX"
+refute "a subtask FAIL after the PASS: status shows no task-level BLOCKED note" "BLOCKED: task gw has" status "$FX"
 # Plan-specific widening is isolated from other plans and from the personal override.
 python3 - "$LT" "$TMP" <<'PY'
 import copy, json, pathlib, sys
@@ -4163,9 +4347,16 @@ for doc, schema_name in ((sys.argv[2], "pipeline-subplan"), (sys.argv[3], "pipel
     items = value["subtasks"] if "subtasks" in value else value["tasks"]
     items[0]["grade"] = "huge"
     assert m.schema_errors(value, schema, schema), f"{schema_name}: an unknown grade must fail the schema"
+schema = json.load(open(f"{sys.argv[1]}/docs/schemas/pipeline-plan.schema.json", encoding="utf-8"))
+value = json.load(open(sys.argv[3], encoding="utf-8"))
+for step in ("ui-draft", "ui-review"):
+    value["tasks"][0]["step"] = step
+    assert not m.schema_errors(value, schema, schema), (step, m.schema_errors(value, schema, schema))
+value["tasks"][0]["step"] = "impl"
+assert m.schema_errors(value, schema, schema), "a task step other than ui-draft or ui-review must fail the schema"
 PY
-then pass=$((pass + 1)); echo "PASS  plan and subplan schemas know grade and grade_reason"
-else fail=$((fail + 1)); echo "FAIL  plan and subplan schemas: grade"; fi
+then pass=$((pass + 1)); echo "PASS  plan and subplan schemas know grade and grade_reason, the plan schema a task's step"
+else fail=$((fail + 1)); echo "FAIL  plan and subplan schemas: grade, step"; fi
 case_end model-policy
 fi
 
@@ -5322,7 +5513,8 @@ fi
 if has_case review-findings; then
 case_start
 echo "-- review findings"
-expect "--agent cannot swap the planned implementer" 2 "is planned for claude; set .implementer: codex." dispatch "$OK" --task gw --phase implement --agent codex
+# (the step is impl-risk, or a fix round's step: plan id demo shares its verdicts with verdict-gate's FAIL of gw)
+expect "--agent cannot swap the planned implementer" 2 "is planned for claude \(step [a-z0-9-]+\); set .implementer: codex. in the plan \(review and QA avoid it\)" dispatch "$OK" --task gw --phase implement --agent codex
 X=$(plan alias "{$HEAD,\"repos\":{\"cli2\":{\"path\":\"ws/IndieRPGMMOAdventure\"}},\"tasks\":[
  {\"id\":\"a\",\"repo\":\"client\",\"objective\":\"o\",\"paths\":[\"Assets/A/\"],\"acceptance\":[\"a\"]},
  {\"id\":\"b\",\"repo\":\"cli2\",\"objective\":\"o\",\"paths\":[\"Assets/A/x.cs\"],\"acceptance\":[\"a\"]}]}")
@@ -6388,23 +6580,32 @@ RP=$(plan rec '{"schema":"rpg-factory.pipeline-plan/1","id":"rec","title":"Recor
  {"id":"d","repo":"rec","kind":"docs","objective":"o","paths":["docs/"],"acceptance":["a"]},
  {"id":"q","repo":"rec","kind":"code","objective":"o","paths":["ProjectSettings/"],"acceptance":["a"]}]}')
 RVD="$RPG_FACTORY_STATE_DIR/pipeline/rec"
-RPG_FACTORY_AGENTS=claude expect "claude-only: the code task is implemented by claude (fallback)" 0 "implement -> claude" dispatch "$RP" --task k --phase implement --runner orca
-expect "codex back: the review pairs against the recorded claude implementer" 0 "implement -> claude \(recorded implementer: fallback: codex unavailable\)" dispatch "$RP" --task k --phase review --sha "$RS" --runner print
+RPG_FACTORY_AGENTS=claude expect "claude-only: the code task is implemented by claude (fallback)" 0 "^model: k implement -> claude claude-sonnet-5-5 medium \(step mechanical: codex gpt-6-luna high: codex unavailable; prefer codex: no usable entry\)$" dispatch "$RP" --task k --phase implement --runner orca
+if jq -e '.agent == "claude" and .model == "claude-sonnet-5-5" and .effort == "medium" and .step == "mechanical" and .fix_round == 0' "$RVD/k__implementer.model.json" >/dev/null
+then pass=$((pass + 1)); echo "PASS  the implementer record names agent, model, effort, step and fix round"
+else fail=$((fail + 1)); echo "FAIL  the implementer record names agent, model, effort, step and fix round"; cat "$RVD/k__implementer.model.json"; fi
+expect "codex back: the review avoids the recorded claude implementer's family" 0 "^model: k review -> codex gpt-6.1-sol xhigh \(step review: claude claude-opus-5-5 high: avoided \(implementer family\)\)$" dispatch "$RP" --task k --phase review --sha "$RS" --runner print
 expect "codex back: the review of the recorded claude implementation goes to codex" 0 "^# agent: codex" dispatch "$RP" --task k --phase review --sha "$RS" --runner print
 expect "verdict records the recorded implementer" 0 "recorded review PASS for k" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS
 expect "explicit task implementer cannot contradict dispatch" 2 "--implementer codex conflicts with recorded implementer claude for k" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS --implementer codex
 expect "explicit task implementer matching dispatch is accepted" 0 "recorded review PASS for k" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS --implementer claude
 expect "a claude review of the recorded claude implementation is not cross-model" 1 "BLOCKER k: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
-RPG_FACTORY_AGENTS=codex expect "codex-only: the docs task is implemented by codex (fallback)" 0 "implement -> codex" dispatch "$RP" --task d --phase implement --runner orca
+RPG_FACTORY_AGENTS=codex expect "codex-only: the docs task is implemented by codex (fallback)" 0 "^model: d implement -> codex gpt-6-luna high \(step mechanical: prefer claude: no usable entry\)$" dispatch "$RP" --task d --phase implement --runner orca
 expect "claude back: the review of the recorded codex implementation goes to claude" 0 "^# agent: claude" dispatch "$RP" --task d --phase review --sha "$RS" --runner print
 python3 -B "$P" verdict "$RP" --task d --phase review --sha "$RS" --by codex --state PASS >/dev/null
 expect "a codex review of the recorded codex implementation is not cross-model" 1 "BLOCKER d: reviewed by codex, cross-model review needs claude" gate "$RP" --no-run-checks
-expect "per-task QA pairs against the recorded implementer too" 0 "qa -> codex" dispatch "$RP" --task k --phase qa --sha "$RS" --runner print
-RPG_FACTORY_AGENTS=claude expect "no record: review pairs against the planned implementer, not availability" 0 "implement -> codex \(planned implementer: kind: code\)" dispatch "$RP" --task q --phase review --sha "$RS" --runner print
+expect "per-task QA avoids the recorded implementer too" 0 "^model: k qa -> codex gpt-6.1-sol high \(step qa: first entry\)$" dispatch "$RP" --task k --phase qa --sha "$RS" --runner print
+expect "per-task QA of the recorded codex implementation avoids codex" 0 "^model: d qa -> claude claude-sonnet-5-5 high \(step qa: codex gpt-6.1-sol high: avoided \(implementer family\)\)$" dispatch "$RP" --task d --phase qa --sha "$RS" --runner print
+RPG_FACTORY_AGENTS=claude expect "no record: review avoids the planned implementer (codex), not availability" 0 "^model: q review -> claude claude-opus-5-5 high \(step review: first entry\)$" dispatch "$RP" --task q --phase review --sha "$RS" --runner print
+RPG_FACTORY_AGENTS=claude refute "no record: a claude review of the planned codex implementation is no SAME_MODEL" "^model: q review -> .*SAME_MODEL" dispatch "$RP" --task q --phase review --sha "$RS" --runner print
+RPG_FACTORY_AGENTS=claude expect "claude-only QA of the recorded claude implementation is SAME_MODEL" 0 "^model: k qa -> claude claude-sonnet-5-5 high \(step qa: SAME_MODEL \(fallback: codex unavailable\); codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$RP" --task k --phase qa --sha "$RS" --runner print
 # verdict stamps a fallback only from this candidate's review dispatch and only for its reviewer
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS >/dev/null
 expect "claude-only verdict with no fallback review dispatch: still NOT_READY" 1 "BLOCKER k: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
-RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of the claude implementation is a SAME_MODEL fallback" 0 "review -> claude \(SAME_MODEL \(fallback: codex unavailable\)\)" dispatch "$RP" --task k --phase review --sha "$RS" --runner orca
+RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of the claude implementation is a SAME_MODEL fallback" 0 "^model: k review -> claude claude-opus-5-5 high \(step review: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$RP" --task k --phase review --sha "$RS" --runner orca
+if jq -e '.agent == "claude" and .implementer == "claude" and .fallback == "codex"' "$RVD/k__reviewer__${RS:0:12}.model.json" >/dev/null
+then pass=$((pass + 1)); echo "PASS  the SAME_MODEL review dispatch records the unavailable family as the reviewer's fallback"
+else fail=$((fail + 1)); echo "FAIL  the SAME_MODEL review dispatch records the unavailable family as the reviewer's fallback"; cat "$RVD/k__reviewer__${RS:0:12}.model.json"; fi
 python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS" --by codex --state FAIL >/dev/null
 if ! grep -q '"fallback": "' "$RVD/k__review.json"; then pass=$((pass + 1)); echo "PASS  a verdict by another model than the dispatched fallback reviewer stamps no fallback"
 else fail=$((fail + 1)); echo "FAIL  a verdict by another model than the dispatched fallback reviewer stamps no fallback"; fi
@@ -6419,7 +6620,7 @@ if [ -f "$QK" ] && ! grep -q '"fallback": "' "$QK"; then pass=$((pass + 1)); ech
 else fail=$((fail + 1)); echo "FAIL  a first review without a dispatch record stamps no fallback"; fi
 expect "a first review without a dispatch record still blocks" 1 "BLOCKER q: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
 # a delta review: a later SHA of an already reviewed task keeps the fallback its earlier review's dispatch recorded
-RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of k at the next candidate is a SAME_MODEL fallback" 0 "review -> claude \(SAME_MODEL \(fallback: codex unavailable\)\)" dispatch "$RP" --task k --phase review --sha "$RS2" --runner orca
+RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of k at the next candidate is a SAME_MODEL fallback" 0 "^model: k review -> claude claude-opus-5-5 high \(step review: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$RP" --task k --phase review --sha "$RS2" --runner orca
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS2" --by claude --state PASS >/dev/null
 KK="$RVD/k__review__${RS2:0:12}__claude.json"
 if [ -f "$KK" ] && grep -q '"fallback": "' "$KK"; then pass=$((pass + 1)); echo "PASS  the dispatched fallback review of k at the next candidate is stamped"
@@ -6436,16 +6637,16 @@ refute "a delta review with a recorded fallback is not a cross-model blocker" "B
 # a review dispatch at the SHA that was not a fallback (codex available again) decides alone: a claude verdict after it is
 # not a delta review and never inherits the earlier fallback
 gi "$R" commit -q --allow-empty -m "chore: delta dispatched"; RS6=$(git -C "$R" rev-parse HEAD)
-expect "both models available: the review dispatch of k at the next candidate goes to codex without a fallback" 0 "review -> codex" dispatch "$RP" --task k --phase review --sha "$RS6" --runner orca
+expect "both models available: the review dispatch of k at the next candidate goes to codex without a fallback" 0 "^model: k review -> codex gpt-6.1-sol xhigh \(step review: claude claude-opus-5-5 high: avoided \(implementer family\)\)$" dispatch "$RP" --task k --phase review --sha "$RS6" --runner orca
 expect "a claude verdict at a SHA whose review dispatch went to codex is recorded" 0 "recorded review PASS for k" verdict "$RP" --task k --phase review --sha "$RS6" --by claude --state PASS
 KX="$RVD/k__review__${RS6:0:12}__claude.json"
 if [ -f "$KX" ] && ! grep -q '"fallback": "' "$KX"; then pass=$((pass + 1)); echo "PASS  a claude verdict after a non-fallback codex review dispatch does not inherit the earlier fallback"
 else fail=$((fail + 1)); echo "FAIL  a claude verdict after a non-fallback codex review dispatch does not inherit the earlier fallback"; fi
 expect "that claude verdict stays a cross-model blocker" 1 "BLOCKER k: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
 # negative: an earlier fallback review whose SHA is not an ancestor of the new SHA (a commit on a side line) is not inherited
-RPG_FACTORY_AGENTS=claude expect "claude-only: the code task q is implemented by claude (fallback)" 0 "implement -> claude" dispatch "$RP" --task q --phase implement --runner orca
+RPG_FACTORY_AGENTS=claude expect "claude-only: the code task q is implemented by claude (fallback)" 0 "^model: q implement -> claude " dispatch "$RP" --task q --phase implement --runner orca
 SS=$(gi "$R" commit-tree "$RS^{tree}" -p "$RS" -m "side line")
-RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of q on a side-line commit is a SAME_MODEL fallback" 0 "review -> claude \(SAME_MODEL \(fallback: codex unavailable\)\)" dispatch "$RP" --task q --phase review --sha "$SS" --runner orca
+RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of q on a side-line commit is a SAME_MODEL fallback" 0 "^model: q review -> claude claude-opus-5-5 high \(step review: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$RP" --task q --phase review --sha "$SS" --runner orca
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task q --phase review --sha "$SS" --by claude --state PASS >/dev/null
 QS="$RVD/q__review__${SS:0:12}__claude.json"
 if [ -f "$QS" ] && grep -q '"fallback": "' "$QS"; then pass=$((pass + 1)); echo "PASS  the side-line fallback review of q is stamped"
@@ -7157,6 +7358,217 @@ if rp_waitfor "$RT/holder.up"; then
 else rp_no "timings lock held: the holder never started"; fi
 touch "$RT/holder.stop"; wait "$rp_h"
 case_end runall-preflight
+fi
+
+if has_case context-cost; then
+case_start
+echo "-- context and cost: session context against handoff_at, the Context line of status and orca-wait, cost per task"
+# Synthetic transcripts only (tests/fixtures/context-usage, its README holds the expected numbers): a temp copy is the
+# Claude config dir and the Codex home, never the home directory of this machine. Git keeps no mtimes, so the order the
+# newest-session rule sees is set with touch -d. The placeholder cwd is the drive form C:/rpgf-fixture/demo-project.
+# The suite runs inside agent sessions: their own session id (CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID,
+# CODEX_SESSION_ID) would pick a transcript in the current directory, so no case sees the runner's id; the cases that
+# test the id set it themselves.
+unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID
+CU="$TMP/cu"; mkdir -p "$CU"; cp -R "$ROOT/tests/fixtures/context-usage/." "$CU/"
+export CLAUDE_CONFIG_DIR="$CU/claude" CODEX_HOME="$CU/codex"
+FX="C:/rpgf-fixture/demo-project"; CPD="$CU/claude/projects/C--rpgf-fixture-demo-project"
+OLD=11111111-1111-4111-8111-111111111111.jsonl; NEW=22222222-2222-4222-8222-222222222222.jsonl
+CXD="$CU/codex/sessions/2026/11/30"
+ROLL="$CXD/rollout-2026-11-30T10-00-00-0000fixt-0000-4000-8000-000000000001.jsonl"
+ROLL2="$CXD/rollout-2026-11-30T09-00-00-0000fixt-0000-4000-8000-000000000002.jsonl"
+touch -d '2026-11-30 08:00:00' "$CPD/$OLD"; touch -d '2026-11-30 09:00:00' "$ROLL"; touch -d '2026-11-30 10:00:00' "$CPD/$NEW"
+expect "context: the newest Claude session's last turn (input + cache read + cache write) against handoff_at" 0 \
+  "^context: 26502 tokens / handoff_at 200000$" context --cwd "$FX"
+refute "context: under handoff_at there is no HANDOFF" "HANDOFF" context --cwd "$FX"
+refute "context: no message text of the Claude transcript" "SECRET-FIXTURE-TEXT" context --cwd "$FX"
+expect "context --transcript: that file's last turn (the older session)" 0 "^context: 1305 tokens / handoff_at 200000$" \
+  context --transcript "$CPD/$OLD"
+expect "context --transcript: a subagent transcript (sidechain records only) counts its own last turn" 0 \
+  "^context: 1104 tokens / handoff_at 200000$" context --transcript "$CPD/${NEW%.jsonl}/subagents/agent-fixture01.jsonl"
+printf '%s\n' '{"$comment": "context-cost case", "lead": {"handoffAt": 26502}}' > "$TMP/cc-routing-at.json"
+printf '%s\n' '{"lead": {"handoffAt": 26503}}' > "$TMP/cc-routing-above.json"
+printf '%s\n' '{"lead": {"handoff_at": 1000}}' > "$TMP/cc-policy-low.json"
+RPG_FACTORY_ROUTING="$TMP/cc-routing-at.json" expect "context: HANDOFF at handoff_at (personal routing file lead.handoffAt)" 0 \
+  "^context: 26502 tokens / handoff_at 26502  HANDOFF$" context --cwd "$FX"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-policy-low.json" expect "context: HANDOFF over handoff_at (personal override lead.handoff_at)" 0 \
+  "^context: 26502 tokens / handoff_at 1000  HANDOFF$" context --cwd "$FX"
+RPG_FACTORY_ROUTING="$TMP/cc-routing-above.json" expect "context: one token under handoff_at is no HANDOFF" 0 \
+  "^context: 26502 tokens / handoff_at 26503$" context --cwd "$FX"
+expect "context: UNKNOWN with the reason when the cwd has no transcript" 0 \
+  "^context: UNKNOWN / handoff_at 200000 \(no transcript for .*nothing-here\)$" context --cwd C:/rpgf-fixture/nothing-here
+expect "context: UNKNOWN for a --transcript in an unrecognised format" 0 \
+  "^context: UNKNOWN / handoff_at 200000 \(format not recognised: .*unrecognised\.jsonl\)$" context --transcript "$CU/unrecognised.jsonl"
+refute "context: no line of an unrecognised transcript is printed" "SECRET-FIXTURE-TEXT" context --transcript "$CU/unrecognised.jsonl"
+expect "context: UNKNOWN for a --transcript that does not exist" 0 \
+  "^context: UNKNOWN / handoff_at 200000 \(no transcript for .*missing\.jsonl\)$" context --transcript "$CU/missing.jsonl"
+# the Codex rollout of this cwd (recorded as c:\RPGF-Fixture\demo-project) becomes the newest session; the rollout of
+# another cwd is newer still and never counts (it would say 9000)
+touch -d '2026-11-30 11:00:00' "$ROLL"; touch -d '2026-11-30 12:00:00' "$ROLL2"
+expect "context: a newer Codex rollout whose recorded cwd matches (case and slashes differ) is the session" 0 \
+  "^context: 2100 tokens / handoff_at 200000$" context --cwd "$FX"
+refute "context: no message text of the Codex rollout" "SECRET-FIXTURE-TEXT" context --cwd "$FX"
+# the session's own id: context(session_id=...) picks that session's transcript over the newest one (a shared task
+# worktree holds the transcripts of the lead and its workers in one project directory)
+cc_sid() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import context_usage as c
+r = c.context(cwd=sys.argv[2], session_id=sys.argv[3]); print(r["tokens"], r["source"])' "$ROOT/scripts/lib" "$@"; }
+cc_check() {  # cc_check <name> <want> <session id>: the tokens and source of context(cwd=FX, session_id=id)
+  local got; got=$(cc_sid "$FX" "$3" 2>&1)
+  if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "PASS  $1"
+  else fail=$((fail + 1)); echo "FAIL  $1 (got '$got', want '$2')"; fi
+}
+cc_check "context(session_id): the older Claude session by its id, not the newer Codex rollout" "1305 claude"   11111111-1111-4111-8111-111111111111
+touch -d '2026-11-30 13:00:00' "$CPD/$NEW"
+cc_check "context(session_id): a Codex rollout by its session_meta id, not the newer Claude session" "2100 codex"   0000fixt-0000-4000-8000-000000000001
+cc_check "context(session_id): an id without a transcript falls back to the newest session" "26502 claude"   no-such-session
+cc_check "context(session_id): an id that is not a file name never names a path" "26502 claude"   ../11111111-1111-4111-8111-111111111111
+touch -d '2026-11-30 10:00:00' "$CPD/$NEW"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "context --cwd: the caller's own session id applies only to its own directory, not to another --cwd" 0   "^context: 2100 tokens / handoff_at 200000$" context --cwd "$FX"
+# a plan: the run lead's checkout (holds plan.json) and one task worktree; the lead's Claude project directory gets the
+# three Claude transcripts, the task worktree a Codex rollout whose recorded cwd is that worktree
+CCL="$TMP/cc-lead"; CCR="$TMP/cc-repo"; CCT="$TMP/cc-t1"
+for d in "$CCL" "$CCR"; do git init -q -b develop "$d"; echo base > "$d/README.md"; gi "$d" add -A; gi "$d" commit -qm base; done
+git -C "$CCR" worktree add -q -b feat/cc-t1 "$CCT" develop 2>/dev/null
+CCP="$CCL/plan.json"
+printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"cc\",\"title\":\"t\",\"topic\":\"feat/cc\",\"repos\":{\"srv\":{\"path\":\"$CCR\",\"base\":\"develop\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"a/\"],\"acceptance\":[\"a\"]}]}" > "$CCP"
+# cc_pdir [dir]: the Claude project directory context_usage derives for dir (none: the current directory, as a process
+# started there sees it). The lead's transcripts go to both spellings (git's toplevel for cost, the process cwd for the
+# Context line), which are one directory wherever the two spellings agree.
+cc_pdir() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import context_usage as c
+print(c.claude_project_dir(sys.argv[2] if len(sys.argv) > 2 else None))' "$ROOT/scripts/lib" "$@"; }
+for pd in "$(cc_pdir "$(git -C "$CCL" rev-parse --show-toplevel)")" "$(cd "$CCL" && cc_pdir)"; do
+  mkdir -p "$pd"; cp -R "$CPD/." "$pd/"; touch -d '2026-11-30 08:00:00' "$pd/$OLD"; touch -d '2026-11-30 10:00:00' "$pd/$NEW"
+done
+python3 -B -c 'import json, sys
+src, dst, cwd = sys.argv[1:4]
+lines = open(src, encoding="utf-8").read().splitlines(True)
+first = json.loads(lines[0]); first["payload"]["cwd"] = cwd
+open(dst, "w", encoding="utf-8", newline="\n").write(json.dumps(first) + "\n" + "".join(lines[1:]))' \
+  "$ROLL" "$CXD/rollout-2026-11-30T12-00-00-0000fixt-0000-4000-8000-000000000003.jsonl" "$(git -C "$CCT" rev-parse --show-toplevel)"
+ccwd="$PWD"; cd "$CCL" || exit 1
+expect "status: a Context line for the run lead's checkout (the current directory)" 0 \
+  "^Context: context: 26502 tokens / handoff_at 200000$" status "$CCP"
+refute "status: no message text in the Context line" "SECRET-FIXTURE-TEXT" status "$CCP"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "status: the Context line reads the caller's own session (CLAUDE_CODE_SESSION_ID), not the newest transcript" 0   "^Context: context: 1305 tokens / handoff_at 200000$" status "$CCP"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "context: without --cwd the caller's own session (CLAUDE_CODE_SESSION_ID)" 0   "^context: 1305 tokens / handoff_at 200000$" context
+CLAUDE_CODE_SESSION_ID=no-such-session expect "context: an own session id without a transcript falls back to the newest" 0   "^context: 26502 tokens / handoff_at 200000$" context
+python3 -B "$P" status --json "$CCP" > "$TMP/cc-status.json" 2> "$TMP/cc-status.err"
+if jq -e '.plan == "cc"' "$TMP/cc-status.json" >/dev/null && ! grep -q 'Context' "$TMP/cc-status.json" \
+    && ! grep -q 'Context' "$TMP/cc-status.err" \
+    && python3 -B "$P" status --json "$CCP" 2>&1 | jq -e '.plan == "cc"' >/dev/null
+then pass=$((pass + 1)); echo "PASS  status --json: no Context line on stdout or stderr (2>&1 still parses as JSON)"
+else fail=$((fail + 1)); echo "FAIL  status --json Context line"; head -c 600 "$TMP/cc-status.err"; fi
+# a fake `orca` first on PATH: `worktree list` lists $CC_ORCA_PATH, anything else fails
+CB="$TMP/ccbin"; mkdir -p "$CB"
+cat > "$CB/fake_orca.py" <<'PY'
+import json, os, sys
+if sys.argv[1:3] == ["worktree", "list"]:
+    rows = [{"id": "r::cc", "path": os.environ["CC_ORCA_PATH"], "parentWorktreeId": None}]
+    print(json.dumps({"ok": True, "result": {"worktrees": rows}})); sys.exit(0)
+print("error: unexpected call", file=sys.stderr); sys.exit(1)
+PY
+CCPY=$(python3 -c 'import sys; print(sys.executable)')
+if [ -n "$RPGF_WINDOWS" ]; then printf '@"%s" "%%~dp0fake_orca.py" %%*\r\n' "$CCPY" > "$CB/orca.cmd"
+else printf '#!/bin/sh\nexec "%s" "$(dirname "$0")/fake_orca.py" "$@"\n' "$CCPY" > "$CB/orca"; chmod +x "$CB/orca"; fi
+ccpath="$(path_entry "$CB"):$PATH"
+CC_ORCA_PATH="$CCT" PATH="$ccpath" expect "orca-wait: listed, then the Context line of the current directory" 0 \
+  "^Context: context: 26502 tokens / handoff_at 200000$" orca-wait --worktree "$CCT" --interval 0
+CC_ORCA_PATH="$CCT" PATH="$ccpath" expect "orca-wait: the listed line is still printed" 0 "^orca-wait: [^ ]*cc-t1 is listed by Orca$" \
+  orca-wait --worktree "$CCT" --interval 0
+CC_ORCA_PATH="$CCT" PATH="$ccpath" refute "orca-wait: no message text in the Context line" "SECRET-FIXTURE-TEXT" \
+  orca-wait --worktree "$CCT" --interval 0
+CC_ORCA_PATH="$CCT" PATH="$ccpath" expect "orca-wait: the Context line after the timeout too (exit 1)" 1 \
+  "^Context: context: 26502 tokens / handoff_at 200000$" orca-wait --worktree "$CCT-none" --interval 0 --timeout 0
+cd "$ccwd" || exit 1
+# cost without prices: every model as weighted tokens by the registry token_weights (in 1, cached 0.1, write 1.25, out 5)
+expect "cost: the header names the token_weights and that no price applies" 0 \
+  '^cost: plan cc: since: all transcripts \(plan file not committed\); no price date; models without a price are shown as weighted tokens by token_weights \(in=1 cached=0\.1 write=1\.25 out=5\)$' cost "$CCP"
+expect "cost: the run lead's sonnet as weighted tokens without a price" 0 \
+  '^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 -> 17630 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: haiku summed over the session and its subagent transcript" 0 \
+  '^cost: run lead claude-haiku-5-5 in=11 cached=900 write=300 out=69 -> 821 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: the task worktree's Codex rollout counts for the task, first model" 0 \
+  '^cost: t1 gpt-fixture-a in=1600 cached=900 write=0 out=150 -> 2440 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: the task worktree's Codex rollout, the model after the switch" 0 \
+  '^cost: t1 gpt-fixture-b in=600 cached=1400 write=100 out=80 -> 1265 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: a per-model total line" 0 \
+  '^cost: total claude-opus-5-5 in=15 cached=2200 write=300 out=80 -> 1010 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: the total without prices is weighted tokens only" 0 '^cost: total \$0\.00 \+ 23166 weighted tokens$' cost "$CCP"
+refute "cost: no message text" "SECRET-FIXTURE-TEXT" cost "$CCP"
+# cost with a price for one model (personal override): USD for it, weighted tokens for the others
+printf '%s\n' '{"prices": {"as_of": "2026-11-30", "claude-sonnet-5-5": {"in": 3, "cached": 0.3, "write": 3.75, "out": 15}}}' > "$TMP/cc-prices.json"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: the header names the price date" 0 \
+  '^cost: plan cc: since: all transcripts \(plan file not committed\); prices as of 2026-11-30; models without a price are shown as weighted tokens' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: USD for the priced model" 0 \
+  '^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 -> \$0\.05$' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: an unpriced model stays weighted tokens, labelled so" 0 \
+  '^cost: run lead claude-opus-5-5 in=15 cached=2200 write=300 out=80 -> 1010 weighted tokens \(no price\)$' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: the total is USD plus the remaining weighted tokens" 0 \
+  '^cost: total \$0\.05 \+ 5536 weighted tokens$' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" python3 -B "$P" cost --json "$CCP" > "$TMP/cc-cost.json" 2> "$TMP/cc-cost.err"
+if jq -e '(.models["claude-sonnet-5-5"].usd * 1000000 | round) == 52890 and .models["claude-sonnet-5-5"].weighted == null
+          and .tasks.t1["gpt-fixture-a"].weighted == 2440 and .tasks["run lead"]["claude-haiku-5-5"].in == 11
+          and .as_of == "2026-11-30" and .since == null and (.total.weighted | round) == 5536' "$TMP/cc-cost.json" >/dev/null \
+    && ! grep -q 'SECRET-FIXTURE-TEXT' "$TMP/cc-cost.json" "$TMP/cc-cost.err"
+then pass=$((pass + 1)); echo "PASS  cost --json: usd for the priced model, weighted for the others, per task and in total, no message text"
+else fail=$((fail + 1)); echo "FAIL  cost --json"; head -c 1500 "$TMP/cc-cost.json"; head -c 300 "$TMP/cc-cost.err"; fi
+# usage(path, since): a record stamped before since is skipped, one at or after it and one without a timestamp count;
+# a Codex turn before since still moves the running total (its delta is not counted again later)
+cc_since() { python3 -B -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import context_usage as c
+since = c.parse_time(sys.argv[3]) if sys.argv[3] != "-" else None
+print(json.dumps(c.usage(sys.argv[2], since), sort_keys=True))' "$ROOT/scripts/lib" "$@"; }
+CCS="$TMP/cc-since"; mkdir -p "$CCS"
+cat > "$CCS/claude.jsonl" <<'JSONL'
+{"type":"user","timestamp":"2026-11-29T23:00:00.000Z","message":{"role":"user","content":"SECRET-FIXTURE-TEXT"}}
+{"type":"assistant","timestamp":"2026-11-29T23:00:01.000Z","requestId":"r1","message":{"id":"m1","role":"assistant","model":"claude-since","usage":{"input_tokens":1,"cache_read_input_tokens":10,"cache_creation_input_tokens":100,"output_tokens":1000}}}
+{"type":"assistant","timestamp":"2026-11-30T01:00:00.000+01:00","requestId":"r2","message":{"id":"m2","role":"assistant","model":"claude-since","usage":{"input_tokens":2,"cache_read_input_tokens":20,"cache_creation_input_tokens":200,"output_tokens":2000}}}
+{"type":"assistant","timestamp":"2026-11-30T09:00:00.123456789Z","requestId":"r3","message":{"id":"m3","role":"assistant","model":"claude-since","usage":{"input_tokens":4,"cache_read_input_tokens":40,"cache_creation_input_tokens":400,"output_tokens":4000}}}
+{"type":"assistant","requestId":"r4","message":{"id":"m4","role":"assistant","model":"claude-since","usage":{"input_tokens":8,"cache_read_input_tokens":80,"cache_creation_input_tokens":800,"output_tokens":8000}}}
+JSONL
+cat > "$CCS/codex.jsonl" <<'JSONL'
+{"timestamp":"2026-11-29T22:00:00.000Z","type":"session_meta","payload":{"id":"0000fixt-0000-4000-8000-0000000000ss","cwd":"C:/rpgf-fixture/since"}}
+{"timestamp":"2026-11-29T22:00:01.000Z","type":"turn_context","payload":{"model":"gpt-since"}}
+{"timestamp":"2026-11-29T23:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10},"last_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10}}}}
+{"timestamp":"2026-11-30T09:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":250,"cached_input_tokens":100,"output_tokens":30},"last_token_usage":{"input_tokens":150,"cached_input_tokens":60,"output_tokens":20}}}}
+JSONL
+cc_since_check() {  # cc_since_check <name> <want json> <file> <since or ->
+  local got; got=$(cc_since "$CCS/$3" "$4" 2>&1)
+  if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "PASS  $1"
+  else fail=$((fail + 1)); echo "FAIL  $1 (got '$got', want '$2')"; fi
+}
+cc_since_check "usage(since=None): every Claude record counts" \
+  '{"claude-since": {"cached": 150, "in": 15, "out": 15000, "write": 1500}}' claude.jsonl -
+cc_since_check "usage(since): Claude records before since are skipped (offsets compared in UTC; no timestamp counts)" \
+  '{"claude-since": {"cached": 140, "in": 14, "out": 14000, "write": 1400}}' claude.jsonl 2026-11-30T00:00:00Z
+cc_since_check "usage(since=None): every Codex turn counts" \
+  '{"gpt-since": {"cached": 100, "in": 150, "out": 30, "write": 0}}' codex.jsonl -
+cc_since_check "usage(since): a Codex turn before since is skipped, the later delta counts once" \
+  '{"gpt-since": {"cached": 60, "in": 90, "out": 20, "write": 0}}' codex.jsonl 2026-11-30T00:00:00+00:00
+# cost: since = the plan file's first commit (committed at 2026-11-30T00:00:00Z); the stamped Claude transcript in the
+# lead's project directory counts only from there (m2 at the commit time, m3, m4 without a timestamp), the fixture
+# transcripts carry no timestamp and count whole
+for pd in "$(cc_pdir "$(git -C "$CCL" rev-parse --show-toplevel)")" "$(cd "$CCL" && cc_pdir)"; do
+  cp "$CCS/claude.jsonl" "$pd/33333333-3333-4333-8333-333333333333.jsonl"
+done
+CCQ="$CCL/cc-q.json"; sed 's/"id":"cc"/"id":"cq"/' "$CCP" > "$CCQ"
+gi "$CCL" add cc-q.json
+GIT_COMMITTER_DATE="2026-11-30T00:00:00+00:00" GIT_AUTHOR_DATE="2026-11-30T00:00:00+00:00" gi "$CCL" commit -qm "plan cq"
+CCQT=$(git -C "$CCL" log --diff-filter=A --format=%cI -- cc-q.json | tail -n 1)
+expect "cost: the header names the plan file's first commit as the window" 0 \
+  '^cost: plan cq: since 2026-11-30T00:00:00(Z|\+00:00); no price date' cost "$CCQ"
+expect "cost: records before the plan file's first commit do not count" 0 \
+  "^cost: run lead claude-since in=14 cached=140 write=1400 out=14000 " cost "$CCQ"
+expect "cost: records without a timestamp still count" 0 \
+  "^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 " cost "$CCQ"
+python3 -B "$P" cost --json "$CCQ" > "$TMP/cc-cost-q.json" 2>/dev/null
+if jq -e --arg t "$CCQT" '.since == $t and .tasks["run lead"]["claude-since"].in == 14' "$TMP/cc-cost-q.json" >/dev/null \
+    && ! grep -q 'SECRET-FIXTURE-TEXT' "$TMP/cc-cost-q.json"
+then pass=$((pass + 1)); echo "PASS  cost --json: since is the plan file's first commit and older records drop out"
+else fail=$((fail + 1)); echo "FAIL  cost --json since"; head -c 800 "$TMP/cc-cost-q.json"; fi
+CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home" expect "cost: no transcript in any checkout of the plan" 0 \
+  "^cost: no transcripts for the plan's checkouts$" cost "$CCP"
+export CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home"
+case_end context-cost
 fi
 [ "$reused" = 0 ] || echo "capture once: $reused assertion(s) reused the output of the identical command before them"
 total=$((pass + fail)); echo "pipeline tests: $total run, $pass passed, $fail failed"

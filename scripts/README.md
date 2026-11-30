@@ -82,8 +82,9 @@ Two conventions every new script under `scripts/` (so every new check in `checks
   `runtime`), `hookspeed.py` (hook bytecode cache, Store-alias check), `procrun.py` (check processes, timeouts,
   pollution fingerprints), `runchecks_grade.py` (check parser choice and result grading for `run-checks.py`),
   `artifacts.py` (artifact discovery and quality), `orca_cmd.py` (Orca and Agent dispatch
-  argv, with `--model`/`--effort`), `model_policy.py` (model scope, role and grade profiles, personal override; `delivery.md`
-  section 10 "Model choice"), `evidence.py`, `fstate.py` (state paths), `devtools.py`, `tools.py`, `registry_src.py`, `shells.py`,
+  argv, with `--model`/`--effort`), `model_policy.py` (model scope, step routes and the role -> step table
+  (`resolve_step`, `step_for`), personal override and routing file; `delivery.md` section 10 "Model choice"),
+  `evidence.py`, `fstate.py` (state paths), `devtools.py`, `tools.py`, `registry_src.py`, `shells.py`,
   `pluginroot.py`, `plugin_registry.py` (plugin root and `registry.json` loader for the pin checks), `codexconfig.py`, `compat.sh` and `gitcfg-guard.sh` (sourced by tests).
   `tests/routing-properties.test.py`, `tests/compat.test.sh`, `tests/devtools.test.sh`, `tests/git-env-isolation.test.sh`,
   `tests/hook-perf.test.sh`, `tests/workspace-default.test.sh`
