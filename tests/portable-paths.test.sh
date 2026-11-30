@@ -98,4 +98,18 @@ base = 'Users' + slash + 'workspaceowner' + slash + 'project'
     slash + 'mnt' + slash + 'c' + slash + base + slash + 'child']) + '\n')
 PYCODE
 python3 -B "$CHECK" --root "$TMP" --enforce >/dev/null
-echo 'PASS portable-paths fixture cases'
+# The workspace from RPG_FACTORY_WORKSPACE reaches native git in this platform's form: Windows Python started
+# without Git Bash's conversion (PowerShell, Orca, MSYS_NO_PATHCONV=1) gets the Git Bash spelling literally.
+# env and nt are explicit, so the case does not depend on the host OS, its tools or home directory.
+python3 -B - "$ROOT/scripts/lib" <<'PYCODE'
+import sys
+sys.path.insert(0, sys.argv[1])
+import workspace
+cases = [('/c/ws', True, 'C:/ws'), ('/mnt/c/ws', True, 'C:/ws'), ('C:/ws', True, 'C:/ws'),
+         ('/c/ws', False, '/c/ws'), ('/mnt/c/ws', False, '/mnt/c/ws'), ('C:/ws', False, 'C:/ws')]
+for value, nt, want in cases:
+    got = workspace.default_workspace(env={'RPG_FACTORY_WORKSPACE': value}, nt=nt)
+    if got != want:
+        sys.exit(f'FAIL default_workspace env {value!r} nt={nt}: {got!r}, want {want!r}')
+PYCODE
+echo 'PASS portable-paths fixture and workspace env cases'
