@@ -497,7 +497,12 @@ never print message text, only token counts, model ids and paths.
   `lead.handoff_at` replaces it): `context: N tokens / handoff_at M`, plus `  HANDOFF` when N >= M. Without a usable
   transcript it prints `context: UNKNOWN / handoff_at M (<why>)`, where the why is `no transcript for <cwd or file>`,
   `format not recognised: <file>` or `no usage in <file>`. It exits 0 in every case.
-- The transcript: `--transcript F` (a Claude Code JSONL or a Codex rollout), else the newer by mtime of the newest
+- The transcript: `--transcript F` (a Claude Code JSONL or a Codex rollout), else the caller's own session when D is
+  the current directory (no `--cwd`, or `--cwd` naming it) and its id is set: `CLAUDE_CODE_SESSION_ID` picks
+  `<project directory>/<id>.jsonl`, `CODEX_THREAD_ID` (or `CODEX_SESSION_ID`) the newest Codex rollout of D whose file
+  name or `session_meta` id contains it. A shared task worktree holds the transcripts of the task lead and its workers
+  in one project directory, so the newest is often another session's. The ids are never read for another `--cwd`;
+  an id without a transcript falls back to the next rule. Otherwise the newer by mtime of the newest
   top-level Claude Code JSONL of the project directory of D (default: the current directory) under
   `CLAUDE_CONFIG_DIR` (else the home `.claude`) and the newest Codex rollout under `CODEX_HOME` (else the home
   `.codex`) whose recorded cwd is D. Subagent transcripts are never the session. A Claude Code turn counts once

@@ -19,7 +19,9 @@ API (used by scripts/factory-pipeline.py `context`, `status`, `orca-wait` and `c
   claude_transcripts(cwd)     every Claude transcript of cwd, subagents included
   codex_rollouts(cwd)         every Codex rollout whose session_meta cwd matches
   last_context(path)          {'tokens', 'source', 'model'}: the context size of the last turn
-  context(cwd, transcript)    {'tokens', 'source', 'model', 'transcript', 'why'}: the newest session of cwd
+  context(cwd, transcript, session_id)
+                              {'tokens', 'source', 'model', 'transcript', 'why'}: the session of cwd (its own
+                              id first, else the newest)
   usage(path)                 {model: {'in', 'cached', 'write', 'out'}} summed over one transcript
   usd(counts, price), weighted(counts, weights)
 """
@@ -310,24 +312,66 @@ def _newest(paths):
     return max(paths, key=lambda p: (_mtime(p), p)) if paths else None
 
 
-def context(cwd=None, transcript=None):
+SESSION_ENV = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID")
+_SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def own_session_ids(cwd=None):
+    """The session ids of the calling process from SESSION_ENV, in that order, when cwd is None or the current
+    directory (an id belongs to the session the process runs in, whose transcripts sit under the current directory);
+    [] for any other cwd. Only ids of [A-Za-z0-9._-] count (an id becomes part of a file name)."""
+    if cwd is not None and canon(_absolute(cwd)) != canon(_absolute(None)):
+        return []
+    ids = [os.environ.get(k, "").strip() for k in SESSION_ENV]
+    return [i for i in ids if _SESSION_ID.match(i)]
+
+
+def _session_transcript(pdir, rollouts, ids):
+    """The transcript of the first id that has one: the Claude Code <pdir>/<id>.jsonl, else the newest Codex rollout
+    of cwd whose file name or session_meta id contains the id; None when no id has one."""
+    for sid in ids:
+        if not _SESSION_ID.match(sid):
+            continue
+        path = os.path.join(pdir, sid + ".jsonl")
+        if os.path.isfile(path):
+            return path
+        hits = []
+        for r in rollouts:
+            meta = _session_meta(r) or {}
+            if sid in os.path.basename(r) or (isinstance(meta.get("id"), str) and sid in meta["id"]):
+                hits.append(r)
+        if _newest(hits):
+            return _newest(hits)
+    return None
+
+
+def context(cwd=None, transcript=None, session_id=None):
     """The context size of the session working in cwd: {'tokens', 'source', 'model', 'transcript', 'why'}.
 
-    transcript given: last_context of that file. Otherwise the newer by mtime of the newest top-level *.jsonl of the
-    Claude project dir (subagent transcripts are not the session) and the newest Codex rollout of cwd. tokens is None
-    with a why when nothing is usable: 'no transcript for <cwd>', 'format not recognised: <file>' or
-    'no usage in <file>'."""
+    transcript given: last_context of that file. Otherwise the session's own transcript when an id is known:
+    session_id, or with session_id None the caller's own ids (own_session_ids: CLAUDE_CODE_SESSION_ID,
+    CODEX_THREAD_ID, CODEX_SESSION_ID, read only when cwd is None or the current directory); session_id '' reads no
+    id. The id picks <Claude project dir>/<id>.jsonl, else the newest Codex rollout of cwd whose file name or
+    session_meta id contains it: in a shared worktree several sessions write transcripts to one project dir, and the
+    newest is often another session's. Without an id, or when no transcript has it, the newer by mtime of the newest
+    top-level *.jsonl of the Claude project dir (subagent transcripts are not the session) and the newest Codex
+    rollout of cwd. tokens is None with a why when nothing is usable: 'no transcript for <cwd>',
+    'format not recognised: <file>' or 'no usage in <file>'."""
     if transcript is None:
+        ids = own_session_ids(cwd) if session_id is None else ([str(session_id)] if session_id else [])
         cwd = _absolute(cwd)
         pdir = claude_project_dir(cwd)
-        top = []
-        try:
-            top = [os.path.join(pdir, f) for f in os.listdir(pdir)
-                   if f.endswith(".jsonl") and os.path.isfile(os.path.join(pdir, f))]
-        except OSError:
-            pass
-        picks = [p for p in (_newest(top), _newest(codex_rollouts(cwd))) if p]
-        transcript = _newest(picks)
+        rollouts = codex_rollouts(cwd)
+        transcript = _session_transcript(pdir, rollouts, ids) if ids else None
+        if transcript is None:
+            top = []
+            try:
+                top = [os.path.join(pdir, f) for f in os.listdir(pdir)
+                       if f.endswith(".jsonl") and os.path.isfile(os.path.join(pdir, f))]
+            except OSError:
+                pass
+            picks = [p for p in (_newest(top), _newest(rollouts)) if p]
+            transcript = _newest(picks)
         if transcript is None:
             return {"tokens": None, "source": None, "model": None, "transcript": None,
                     "why": f"no transcript for {cwd}"}

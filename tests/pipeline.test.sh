@@ -7365,6 +7365,10 @@ echo "-- context and cost: session context against handoff_at, the Context line 
 # Synthetic transcripts only (tests/fixtures/context-usage, its README holds the expected numbers): a temp copy is the
 # Claude config dir and the Codex home, never the home directory of this machine. Git keeps no mtimes, so the order the
 # newest-session rule sees is set with touch -d. The placeholder cwd is the drive form C:/rpgf-fixture/demo-project.
+# The suite runs inside agent sessions: their own session id (CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID,
+# CODEX_SESSION_ID) would pick a transcript in the current directory, so no case sees the runner's id; the cases that
+# test the id set it themselves.
+unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID
 CU="$TMP/cu"; mkdir -p "$CU"; cp -R "$ROOT/tests/fixtures/context-usage/." "$CU/"
 export CLAUDE_CONFIG_DIR="$CU/claude" CODEX_HOME="$CU/codex"
 FX="C:/rpgf-fixture/demo-project"; CPD="$CU/claude/projects/C--rpgf-fixture-demo-project"
@@ -7403,6 +7407,22 @@ touch -d '2026-11-30 11:00:00' "$ROLL"; touch -d '2026-11-30 12:00:00' "$ROLL2"
 expect "context: a newer Codex rollout whose recorded cwd matches (case and slashes differ) is the session" 0 \
   "^context: 2100 tokens / handoff_at 200000$" context --cwd "$FX"
 refute "context: no message text of the Codex rollout" "SECRET-FIXTURE-TEXT" context --cwd "$FX"
+# the session's own id: context(session_id=...) picks that session's transcript over the newest one (a shared task
+# worktree holds the transcripts of the lead and its workers in one project directory)
+cc_sid() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import context_usage as c
+r = c.context(cwd=sys.argv[2], session_id=sys.argv[3]); print(r["tokens"], r["source"])' "$ROOT/scripts/lib" "$@"; }
+cc_check() {  # cc_check <name> <want> <session id>: the tokens and source of context(cwd=FX, session_id=id)
+  local got; got=$(cc_sid "$FX" "$3" 2>&1)
+  if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "PASS  $1"
+  else fail=$((fail + 1)); echo "FAIL  $1 (got '$got', want '$2')"; fi
+}
+cc_check "context(session_id): the older Claude session by its id, not the newer Codex rollout" "1305 claude"   11111111-1111-4111-8111-111111111111
+touch -d '2026-11-30 13:00:00' "$CPD/$NEW"
+cc_check "context(session_id): a Codex rollout by its session_meta id, not the newer Claude session" "2100 codex"   0000fixt-0000-4000-8000-000000000001
+cc_check "context(session_id): an id without a transcript falls back to the newest session" "26502 claude"   no-such-session
+cc_check "context(session_id): an id that is not a file name never names a path" "26502 claude"   ../11111111-1111-4111-8111-111111111111
+touch -d '2026-11-30 10:00:00' "$CPD/$NEW"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "context --cwd: the caller's own session id applies only to its own directory, not to another --cwd" 0   "^context: 2100 tokens / handoff_at 200000$" context --cwd "$FX"
 # a plan: the run lead's checkout (holds plan.json) and one task worktree; the lead's Claude project directory gets the
 # three Claude transcripts, the task worktree a Codex rollout whose recorded cwd is that worktree
 CCL="$TMP/cc-lead"; CCR="$TMP/cc-repo"; CCT="$TMP/cc-t1"
@@ -7428,6 +7448,9 @@ ccwd="$PWD"; cd "$CCL" || exit 1
 expect "status: a Context line for the run lead's checkout (the current directory)" 0 \
   "^Context: context: 26502 tokens / handoff_at 200000$" status "$CCP"
 refute "status: no message text in the Context line" "SECRET-FIXTURE-TEXT" status "$CCP"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "status: the Context line reads the caller's own session (CLAUDE_CODE_SESSION_ID), not the newest transcript" 0   "^Context: context: 1305 tokens / handoff_at 200000$" status "$CCP"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "context: without --cwd the caller's own session (CLAUDE_CODE_SESSION_ID)" 0   "^context: 1305 tokens / handoff_at 200000$" context
+CLAUDE_CODE_SESSION_ID=no-such-session expect "context: an own session id without a transcript falls back to the newest" 0   "^context: 26502 tokens / handoff_at 200000$" context
 python3 -B "$P" status --json "$CCP" > "$TMP/cc-status.json" 2> "$TMP/cc-status.err"
 if jq -e '.plan == "cc"' "$TMP/cc-status.json" >/dev/null && ! grep -q 'Context' "$TMP/cc-status.json" \
     && grep -q '^Context: context: 26502 tokens / handoff_at 200000' "$TMP/cc-status.err"
