@@ -47,7 +47,7 @@ Without `GAME_DB_URL` the game server uses the memory store.
 4. Do not touch `init-gamestate.sql` or any shipped `NNN` file.
 5. Update `backend/deploy/docs/DATABASE.md` only if procedure changes; CHANGELOG entries in
    `backend/gameserver-dotnet/CHANGELOG.md` and `backend/deploy/CHANGELOG.md`.
-6. Run the MigratorTests filter (SKILL.md Validation delta). With Docker available the 8
+6. Run the MigratorTests filter (SKILL.md Validation delta). With Docker available the
    Postgres-backed tests also run against an ephemeral container (`EphemeralPostgres.cs`); ask
    before relying on Docker.
 
