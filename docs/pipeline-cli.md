@@ -478,6 +478,48 @@ read-only: it polls `orca worktree list --json` every `--interval` seconds (defa
 - Callers: the `dispatch --phase lead` handoff chains it before `orca worktree set` (Orca lists a worktree it did not
   create only after a while); `cleanup` prints `orca-wait --gone` per path it removes through `orca worktree rm`
   before a repo's first `git branch -d` (`orca worktree rm` removes asynchronously).
+- Each time it returns once the condition holds or the timeout ends (exit 0 or 1), it also prints
+  `Context: <context line>` for the current directory (see "context and cost"), so the run lead sees its own context
+  at each wake. The exits for a missing or failing `orca` print no Context line.
+
+## context and cost
+
+```
+factory-pipeline.py context [--cwd D] [--transcript F]
+factory-pipeline.py cost <plan.json> [--json]
+```
+
+Both are read-only (`scripts/lib/context_usage.py`, stdlib only): they read session transcripts, write nothing and
+never print message text, only token counts, model ids and paths.
+
+- `context` prints the context size of a session's last turn (input + cache read + cache write tokens) against
+  registry `pipeline.models.lead.handoff_at` (a personal routing file's `lead.handoffAt` or override file's
+  `lead.handoff_at` replaces it): `context: N tokens / handoff_at M`, plus `  HANDOFF` when N >= M. Without a usable
+  transcript it prints `context: UNKNOWN / handoff_at M (<why>)`, where the why is `no transcript for <cwd or file>`,
+  `format not recognised: <file>` or `no usage in <file>`. It exits 0 in every case.
+- The transcript: `--transcript F` (a Claude Code JSONL or a Codex rollout), else the newer by mtime of the newest
+  top-level Claude Code JSONL of the project directory of D (default: the current directory) under
+  `CLAUDE_CONFIG_DIR` (else the home `.claude`) and the newest Codex rollout under `CODEX_HOME` (else the home
+  `.codex`) whose recorded cwd is D. Subagent transcripts are never the session. A Claude Code turn counts once
+  however many lines it spans; synthetic API-error records are skipped; a Codex turn is the last `token_count` event.
+- The Context line: `status` (stderr with `--json`: never part of the status JSON) and `orca-wait` end with
+  `Context: <context line>` for the current directory, the run lead's checkout. The task lead prompt tells a task lead
+  to run `<pipeline> context` at each boundary (after each subtask commit and each verdict) and, once it prints
+  HANDOFF, to write the handoff state to its report file, record it with `report` and ask the run lead for a fresh
+  lead session instead of continuing.
+- `cost <plan.json>` sums token usage (`in`, `cached`, `write`, `out`) per task and model over the transcripts of the
+  plan's checkouts: the run lead's checkout (the git toplevel of the plan file's directory) and every task, child and
+  integration worktree of the plan as `status` finds them; each transcript counts once. A checkout belongs to the
+  task whose branch (or child prefix `<task branch>--`) it carries, else to `run lead` or `integration`. Claude Code
+  messages count once by message id; a Codex rollout counts the deltas of its running total per current model.
+- Each row prints `cost: <task> <model> in=.. cached=.. write=.. out=.. -> $X.XX` where `pipeline.models.prices` has
+  the model (USD per million tokens; a price without `write` charges it at the `in` rate), else
+  `-> W weighted tokens (no price)` by `pipeline.models.token_weights`. A header line names `prices as of <as_of>`
+  (or `no price date`) and the weights; per-model `cost: total <model> ...` lines and
+  `cost: total $X.XX + W weighted tokens` follow. Without any transcript: `cost: no transcripts for the plan's
+  checkouts`. `--json` prints the same as `{plan, as_of, token_weights, note, checkouts, tasks, models, total}`.
+  Exit 0; 1 on a broken model policy. Prices are point-in-time values the owner sets in a personal file, never in
+  the registry.
 
 ## Orca commands
 
