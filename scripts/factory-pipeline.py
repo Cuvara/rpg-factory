@@ -280,8 +280,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         (agentTerminalHandle in `orca terminal list` of its worktree). A worker whose observation.agentWait is set is
         `ok  waiting on a human`; a terminal silent for less than --stall seconds (default 900) is `ok  active`; missing
         data is `ok ... (no opinion)`. Otherwise one row `<run>  <dispatch>  idle <n>s  STALLED  <reason>`: `no turn
-        start` (the last dispatch_input effect is `turn_unobserved`, or lastError says the turn start was not observed)
-        or `turn ended without worker_done`, then a `re-dispatch:` line (read the terminal, `worker-stop`, dispatch a
+        start` (the last dispatch_input effect is `turn_unobserved`, or the worker has no dispatch_input effect at all
+        and lastError says the turn start was not observed) or `turn ended without worker_done`, then a `re-dispatch:` line (read the terminal, `worker-stop`, dispatch a
         fresh session with the same phase, `worker-release`). --send never sends anything for a STALLED row and nothing
         is written for it; a STALLED row does not change the exit code.
   status <plan.json> [--orca-run RUN_ID]... [--json]
@@ -320,8 +320,11 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         status never stops the process. It prints a stop command only for a slot left by a verify dispatch: a slot
         whose holder is alive (or cannot be checked) in a task worktree of the plan (the task branch's worktree or one
         of its children) where, at or after the slot's start, that task's verify reported (a `qa` verdict or a
-        `review` FAIL of the task or a subtask) or a worker of the task's Orca Run in that checkout was released
-        (releaseCompletedAt, else releaseRequestedAt of a released row). It prints `Slots: LEFT BY VERIFY slot <n>
+        `review` FAIL of the task or a subtask) or a verify worker of the task's Orca Run in that checkout was released
+        (releaseCompletedAt, else releaseRequestedAt of a released row). Only verify workers count: a worker whose
+        Orca task title (one read-only `orca orchestration task-list --run <run> --json` per Run with a released
+        worker, only while a slot is held) is `verify <plan>/<task>[/<subtask>]`; an implement or fix worker, or one
+        whose title is unknown, flags nothing. It prints `Slots: LEFT BY VERIFY slot <n>
         held by PID <pid> ... in <checkout> since <start>: task <id>: <what reported or was released, when> ...; stop
         that PID only: <command>` (`kill <pid>`, or `taskkill //PID <winpid> //T //F` when the slot has a Windows PID;
         stderr with --json, a text line only: the schema's slot entries take no extra field), a note on the task row
@@ -476,7 +479,8 @@ def git_blob(repo, head, path):
 # ---------------------------------------------------------------- tier
 
 def tier_of(ctx, pipe, lines=None):
-    """lines: the changed-line count of the change when known (tier --plan with a checkout), else None (counts as 0)."""
+    """lines: the changed-line count of the change when the caller measured it (tier --plan with a checkout, and a plain
+    tier whose judged repos have a checkout: snapshot_lines), else None (counts as 0)."""
     repos = tier_repos(ctx)
     modules = sorted({m for r in repos for m in r.get("touched", [])})
     files = sum(1 for r in repos for f in r.get("files", []) if f.get("source") in ("given", "branch"))
@@ -638,8 +642,9 @@ def snapshot_lines(ctx, given_base=None):
     """(lines, basis) of a routing snapshot (plain tier): for every judged repo with a checkout (`path` is a directory),
     the changed lines of its files against the merge-base of a base and HEAD, plus untracked ones. The base is the
     repo's `branch_diff_base` (the branch scan of factory-context.sh), else `given_base` (the `--base` of the args:
-    with --paths factory-context.sh leaves branch_diff_base null), else none: against HEAD. lines is None when no repo
-    has a checkout."""
+    with --paths factory-context.sh leaves branch_diff_base null), else none: against HEAD. When `git merge-base` fails
+    the repo is measured against HEAD and the basis says so (`HEAD (merge-base <base> HEAD failed)`); `--end-of-options`
+    keeps a base starting with '-' from reaching git as an option. lines is None when no repo has a checkout."""
     total, refs, nfiles = None, [], 0
     for r in tier_repos(ctx):
         path = r.get("path")
@@ -649,9 +654,11 @@ def snapshot_lines(ctx, given_base=None):
         ref, label = "HEAD", "HEAD"
         base = r.get("branch_diff_base") or given_base
         if base:
-            mb, rc = git(path, "merge-base", base, "HEAD")
+            mb, rc = git(path, "merge-base", "--end-of-options", base, "HEAD")
             if rc == 0 and mb:
                 ref, label = mb.split()[0], f"$(git merge-base {base} HEAD)"
+            else:
+                label = f"HEAD (merge-base {base} HEAD failed)"
         total = (total or 0) + diff_lines(path, files, ref)
         nfiles += len(files)
         if label not in refs:
@@ -4760,14 +4767,44 @@ def verify_reports(plan, task_id):
     return out
 
 
-def verify_slot_leftovers(plan, rows, slots, run_rows, extra_runs=None):
+def orca_task_titles(runs):
+    """{run: {Orca task id: title}} from one read-only `orca orchestration task-list --run <run> --json` per Run
+    (result.tasks[]: id, status, title). A Run whose call fails or lists no tasks is left out: the titles of its workers'
+    tasks are unknown (no opinion). Never raises."""
+    out = {}
+    for run in runs:
+        res, _ = orca_json(["orca", "orchestration", "task-list", "--run", run, "--json"])
+        tasks = res.get("tasks") if isinstance(res, dict) else None
+        if isinstance(tasks, list):
+            out[run] = {str(t["id"]): str(t.get("title") or "") for t in tasks if isinstance(t, dict) and t.get("id")}
+    return out
+
+
+def _worker_task_id(w):
+    """The Orca task id of a worker-list row: taskId, else projection.taskId; '' when neither is set."""
+    proj = w.get("projection") if isinstance(w.get("projection"), dict) else {}
+    return str(w.get("taskId") or proj.get("taskId") or "")
+
+
+def _verify_title(title, plan_id, task_id):
+    """Whether an Orca task title is the one dispatch gives a verify worker of this task: `verify <plan>/<task>`, with
+    an optional `/<subtask>`."""
+    head = f"verify {plan_id}/{task_id}"
+    return isinstance(title, str) and (title == head or title.startswith(head + "/"))
+
+
+def verify_slot_leftovers(plan, rows, slots, run_rows, extra_runs=None, titles=None):
     """Held test slots a verify dispatch left behind. A slot whose holder is alive (True) or cannot be checked (None) in a
     task worktree of the plan (the task branch's worktree or one of its children, as the status rows name them; tier XS
     has none) is left by verify when, at or after the slot's `started`, that task's verify reported (verify_reports) or
-    a worker of an Orca Run of the task (its orca_run, or extra_runs) running in that checkout had its terminal released
-    (releaseCompletedAt, else releaseRequestedAt of a released row; one without a time flags nothing). `run_rows` are
-    the worker rows orca_sessions already listed: no orca call here. A slot without a parsable start or a usable PID is
-    never flagged. [{slot, task, reason, at, stop}] (slot: the slot_holders entry). Read-only: never stops anything."""
+    a verify worker of an Orca Run of the task (its orca_run, or extra_runs) running in that checkout had its terminal
+    released (releaseCompletedAt, else releaseRequestedAt of a released row; one without a time flags nothing). A
+    verify worker is one whose Orca task title (`titles`: orca_task_titles, {run: {task id: title}}) is the dispatch
+    title `verify <plan>/<task>[/<subtask>]`; an implement or fix worker, or one whose title is unknown (no task-list
+    row, the call failed), flags nothing through that leg (no opinion). `run_rows` are the worker rows orca_sessions
+    already listed: no orca call here. A slot without a parsable start or a usable PID is never flagged.
+    [{slot, task, reason, at, stop}] (slot: the slot_holders entry). Read-only: never stops anything."""
+    titles = titles or {}
     out = []
     for h in slots:
         start, stop = _utc_time(h.get("started")), slot_stop_command(h)
@@ -4787,6 +4824,8 @@ def verify_slot_leftovers(plan, rows, slots, run_rows, extra_runs=None):
                     res = w.get("resource") if isinstance(w.get("resource"), dict) else {}
                     at = _utc_time(res.get("releaseCompletedAt") or res.get("releaseRequestedAt"))
                     path = _canon(_worker_checkout(w))
+                    if not _verify_title((titles.get(run) or {}).get(_worker_task_id(w)), plan.get("id"), t["id"]):
+                        continue  # not a verify dispatch, or its title is unknown: no opinion
                     if worker_released(w) and at and at >= start and path and (where == path or where.startswith(path + "/")):
                         events.append((at, f"its Orca worker {w.get('dispatchId') or '?'} was released "
                                            f"({res.get('releaseCompletedAt') or res.get('releaseRequestedAt')})"))
@@ -5752,7 +5791,10 @@ def status(plan, reg, orca_run=None):
     # a test slot still held after the task's verify reported or its session was released: the run outlived the
     # session; name the stop command for that PID only, first in `next` (status never runs it)
     slots = slot_holders(plan, reg)
-    left = verify_slot_leftovers(plan, rows, slots, run_rows, orca_run)
+    # the Orca task titles tell a verify worker from an implement or fix worker: one read-only task-list per Run that
+    # has a released worker, only when a slot is held
+    titles = orca_task_titles([r for r, ws in run_rows.items() if any(worker_released(w) for w in ws)]) if slots else {}
+    left = verify_slot_leftovers(plan, rows, slots, run_rows, orca_run, titles)
     for e in left:
         rows[e["task"]]["notes"].append(f"test slot {e['slot']['slot']} (PID {e['slot']['pid']}) in "
                                         f"{e['slot']['checkout']} left by the verify session ({e['reason']}): stop "

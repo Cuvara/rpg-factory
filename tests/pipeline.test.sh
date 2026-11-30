@@ -2626,6 +2626,23 @@ if section == 'tier':
         out = cli('tier', '--context-json', snap('ctx-given', str(repo), None), '--', *given)
         assert out.startswith('Tier: S ') and 'above XS: 50 changed lines > 40' in out, (given, out)
         assert '  changed lines: 50 (git diff --numstat $(git merge-base main HEAD) plus untracked, 1 file(s))' in out.splitlines(), out
+    # a base whose merge-base fails is measured against HEAD and the basis says so, never silently
+    out = cli('tier', '--context-json', snap('ctx-nobase', str(repo), 'no-such-base'))
+    assert ('  changed lines: 0 (git diff --numstat HEAD (merge-base no-such-base HEAD failed) plus untracked, 1 file(s))'
+            in out.splitlines()), out
+    # a base starting with '-' reaches git after --end-of-options, never as an option
+    calls, real_git = [], m.git
+    def spy(path, *args):
+        calls.append(args); return real_git(path, *args)
+    m.git = spy
+    try:
+        ctx = {'repos': [{'repo': 'fixture', 'path': str(repo), 'branch_diff_base': None, 'touched': ['docs'],
+                          'files': [{'path': 'docs/plain.md', 'source': 'branch'}], 'contracts': [], 'generated_hits': []}]}
+        lines, basis = m.snapshot_lines(ctx, '--all')
+    finally:
+        m.git = real_git
+    assert ('merge-base', '--end-of-options', '--all', 'HEAD') in calls, calls
+    assert lines == 0 and 'HEAD (merge-base --all HEAD failed)' in basis, (lines, basis)
     # tier --plan without a checkout measures nothing: no changed_lines fact, as in the plain form
     plan['repos']['fixture']['path'] = str(work / 'missing'); save()
     o = json.loads(cli('tier', '--json', '--plan', pf, '--repo', 'fixture', '--paths', 'docs/guide.md'))
@@ -4383,7 +4400,8 @@ case_start
 echo "-- cleanup and status: settled Orca workers that are not released"
 # a fake `orca` first on PATH: worker-list prints $FAKE_ORCA_JSON (page 2 when --cursor is given), worktree list
 # prints $FAKE_ORCA_WT (when set; only from the $FAKE_ORCA_WT_FROM-th call and before the $FAKE_ORCA_WT_UNTIL-th, calls
-# counted in $FAKE_ORCA_WT.count, else an empty list), `error` exits 1,
+# counted in $FAKE_ORCA_WT.count, else an empty list), orchestration task-list prints $FAKE_ORCA_TASKS (exit 1 when
+# unset), `error` exits 1,
 # `garbage` prints no JSON; every call is logged so the tests can prove only worker-list ran
 FB="$TMP/fakebin"; mkdir -p "$FB"
 cat > "$FB/fake_orca.py" <<'PY'
@@ -4407,6 +4425,8 @@ if sys.argv[1:3] == ["terminal", "list"] and mode != "error" and os.environ.get(
     print(open(os.environ["FAKE_ORCA_TERMS"], encoding="utf-8").read()); sys.exit(0)
 if sys.argv[1:3] == ["orchestration", "check"] and mode != "error" and os.environ.get("FAKE_ORCA_CHECK"):
     print(open(os.environ["FAKE_ORCA_CHECK"], encoding="utf-8").read()); sys.exit(0)
+if sys.argv[1:3] == ["orchestration", "task-list"] and mode != "error" and os.environ.get("FAKE_ORCA_TASKS"):
+    print(open(os.environ["FAKE_ORCA_TASKS"], encoding="utf-8").read()); sys.exit(0)
 if sys.argv[1:3] != ["orchestration", "worker-list"] or mode == "error":
     print("error: run not found", file=sys.stderr); sys.exit(1)
 if mode in ("no_full", "no_full_json") and "--full" in sys.argv:
@@ -5053,26 +5073,41 @@ assert not m.schema_errors(out, schema, schema), m.schema_errors(out, schema, sc
 PY
 then pass=$((pass + 1)); echo "PASS  status --json: the LEFT BY VERIFY line on stderr, the stop command first in next, schema-valid"
 else fail=$((fail + 1)); echo "FAIL  status --json LEFT BY VERIFY (rc $rc)"; grep "LEFT BY" "$TMP/se-left.txt" | head -3; jq -c '.next' "$TMP/so-left.json" 2>/dev/null; fi
-# released: slot 23 started after the verdict; an Orca worker of gw's Run in that checkout released after the slot's
-# start flags it; a worker released in another checkout, or released before the start, does not
+# released: slot 23 started after the verdict; a verify worker of gw's Run (Orca task title `verify demo/gw`) in that
+# checkout released after the slot's start flags it; a worker released in another checkout, or released before the
+# start, does not; an implement worker released there, or a worker whose task title is unknown, flags nothing
 GOL=$(plan gate-orca-left "$(sed 's/"id":"gw","repo":"srv"/"id":"gw","repo":"srv","orca_run":"run:run_L"/' "$G")")
-# lw <dispatch> <checkout> <releaseCompletedAt>: a settled, released full worker-list row of Run run_L
-lw() { jq -nc --arg d "$1" --arg p "$2" --arg c "$3" '{dispatchId:$d,runId:"run_L",workerState:"succeeded",
+# lw <dispatch> <checkout> <releaseCompletedAt> <Orca task id>: a settled, released full worker-list row of Run run_L
+lw() { jq -nc --arg d "$1" --arg p "$2" --arg c "$3" --arg t "$4" '{dispatchId:$d,runId:"run_L",taskId:$t,workerState:"succeeded",
   dispatchStatus:"completed",terminalState:"released",resource:{ownershipState:"released",releaseState:"released",
   worktreeId:("repo-id::" + $p),releaseRequestedAt:$c,releaseCompletedAt:$c},
-  projection:{stage:{detail:"settled"},workspace:{id:("repo-id::" + $p)},resource:{state:"released"}}}'; }
-jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "$RELEASED")" --argjson b "$(lw ctx_other "$(wtp "$S")" "$RELEASED")" \
+  projection:{taskId:$t,stage:{detail:"settled"},workspace:{id:("repo-id::" + $p)},resource:{state:"released"}}}'; }
+jq -n '{ok:true,result:{tasks:[{id:"task_v",status:"completed",title:"verify demo/gw"},
+  {id:"task_vs",status:"completed",title:"verify demo/gw/nits"},{id:"task_i",status:"completed",title:"implement demo/gw/nits"},
+  {id:"task_f",status:"completed",title:"fix demo/gw"}]}}' > "$TMP/tasks-left.json"
+export FAKE_ORCA_TASKS="$TMP/tasks-left.json"
+jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "$RELEASED" task_v)" --argjson b "$(lw ctx_other "$(wtp "$S")" "$RELEASED" task_v)" \
   '{ok:true,result:{workers:[$a,$b],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left.json"
-FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" opath "a worker of the task's Run released in the slot's checkout after its start flags the slot" 0 "^Slots: LEFT BY VERIFY slot 23 held by PID 7104 in .*slot-gw since $LATER \(alive\): task gw: its Orca worker ctx_vfy was released \($RELEASED\) after the run started; stop that PID only: taskkill //PID 7104 //T //F \(status never runs it\)$" status "$GOL"
+FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" opath "a verify worker of the task's Run released in the slot's checkout after its start flags the slot" 0 "^Slots: LEFT BY VERIFY slot 23 held by PID 7104 in .*slot-gw since $LATER \(alive\): task gw: its Orca worker ctx_vfy was released \($RELEASED\) after the run started; stop that PID only: taskkill //PID 7104 //T //F \(status never runs it\)$" status "$GOL"
 FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "a worker released in another checkout flags no slot there" "LEFT BY VERIFY slot 24 |ctx_other" status "$GOL"
-jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "2026-11-11 04:00:00")" \
+# a subtask verify (title verify demo/gw/nits) counts; its task id only in projection.taskId is enough
+jq -n --argjson a "$(lw ctx_vsub "$(wtp "$TMP/slot-gw")" "$RELEASED" task_vs | jq -c 'del(.taskId)')" \
+  '{ok:true,result:{workers:[$a],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left-sub.json"
+FAKE_ORCA_JSON="$TMP/workers-left-sub.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" opath "a subtask verify worker (task id in projection.taskId) flags the slot" 0 "^Slots: LEFT BY VERIFY slot 23 held by PID 7104 .*: task gw: its Orca worker ctx_vsub was released" status "$GOL"
+jq -n --argjson a "$(lw ctx_impl "$(wtp "$TMP/slot-gw")" "$RELEASED" task_i)" --argjson b "$(lw ctx_fix "$(wtp "$TMP/slot-gw")" "$RELEASED" task_f)" \
+  '{ok:true,result:{workers:[$a,$b],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left-impl.json"
+FAKE_ORCA_JSON="$TMP/workers-left-impl.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "an implement or fix worker released in the slot's checkout flags nothing" "LEFT BY VERIFY slot 23 |ctx_impl|ctx_fix" status "$GOL"
+FAKE_ORCA_TASKS= FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "task-list failing: a released worker's title is unknown, no opinion" "LEFT BY VERIFY slot 23 |ctx_vfy|Traceback" status "$GOL"
+jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "2026-11-11 04:00:00" task_v)" \
   '{ok:true,result:{workers:[$a],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left-old.json"
 FAKE_ORCA_JSON="$TMP/workers-left-old.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "a worker released before the slot's start flags nothing" "LEFT BY VERIFY slot 23 " status "$GOL"
 : > "$FAKE_ORCA_LOG"
 FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" PATH="$fpath" python3 -B "$P" status "$GOL" >/dev/null 2>&1
-if [ "$(grep -c 'worker-list' "$FAKE_ORCA_LOG")" = 1 ]
-then pass=$((pass + 1)); echo "PASS  the released-worker check reuses the one worker-list call of status"
-else fail=$((fail + 1)); echo "FAIL  status called worker-list more than once"; cat "$FAKE_ORCA_LOG"; fi
+if [ "$(grep -c 'worker-list' "$FAKE_ORCA_LOG")" = 1 ] && [ "$(grep -c 'task-list' "$FAKE_ORCA_LOG")" = 1 ] \
+   && grep -qx "orchestration task-list --run run_L --json" <(tr -d '\r' < "$FAKE_ORCA_LOG")
+then pass=$((pass + 1)); echo "PASS  the released-worker check reuses the one worker-list call of status and reads the titles with one task-list call"
+else fail=$((fail + 1)); echo "FAIL  status called worker-list or task-list more than once"; cat "$FAKE_ORCA_LOG"; fi
+unset FAKE_ORCA_TASKS
 git -C "$S" worktree remove --force "$TMP/slot-gw"; git -C "$S" worktree remove --force "$TMP/slot-gw-verify"
 git -C "$S" branch -q -D feat/core/demo-gw feat/core/demo-gw--verify
 rm -rf "$SLOTS"
