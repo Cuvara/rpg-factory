@@ -17,7 +17,10 @@
    "sha256": "f994b2cbbecfd0304f56ae71073345a01f9be0ef922ae42d9df013d46a43c033"
   },
   "inspect": null,
-  "stats": "project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json",
+  "stats": {
+   "path": "project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json",
+   "sha256": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a"
+  },
   "spec": "authoring/vfx/specs/fire-bolt.md",
   "golden": null
  },

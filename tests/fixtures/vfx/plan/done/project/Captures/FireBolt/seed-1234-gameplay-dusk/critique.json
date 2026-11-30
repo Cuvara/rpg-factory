@@ -4,6 +4,8 @@
   "stats_hash": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a",
   "grader_session": "critic-fixture",
   "builder_session": "builder-fixture",
+  "grader_model": "critic-model-fixture",
+  "independence": "CROSS_MODEL",
   "references": [
     "fire-bolt-anticipation-fixture",
     "fire-bolt-contact-fixture",

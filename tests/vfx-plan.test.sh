@@ -245,11 +245,23 @@ refresh_critique_citation; wplan; rc=$?
   && q '.steps[4].evidence | join(" ")' | grep -q 'critique FAIL rows: A1' \
   && ok "critic: a bound record with a FAIL row FAILs the step" || no "critic FAIL row: rc=$rc $(steps)"
 reset_work
-patch_json '.grader_model = "Codex fixture" | .independence = "CROSS_MODEL"' "$CRIT"
+patch_json '.grader_model = "Codex fixture" | .independence = "SAME_MODEL"' "$CRIT"
 refresh_critique_citation; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[4].state')" = DONE ] \
-  && q '.steps[4].evidence | join(" ")' | grep -q 'grader_model=Codex fixture.*independence=CROSS_MODEL' \
-  && ok "critic: optional model and independence are reported as evidence" || no "critic model evidence: rc=$rc $(steps)"
+[ $rc -eq 0 ] && [ "$(q '.steps[4].state')" = DONE ] && [ "$(q '.context.critique.independence')" = SAME_MODEL ] \
+  && q '.steps[4].evidence | join(" ")' | grep -q 'grader_model=Codex fixture.*independence=SAME_MODEL' \
+  && ok "critic: grader_model and independence are reported as evidence (SAME_MODEL fallback is DONE)" \
+  || no "critic model evidence: rc=$rc $(steps)"
+# The critic step is DONE only with the critic metadata: a legacy record without it, or an invalid value, stays open.
+for patch in 'del(.grader_model)' 'del(.independence)' '.grader_model = "  "' '.grader_model = 42' \
+             '.independence = "OTHER_MODEL"' '.independence = null' 'del(.grader_model, .independence)'; do
+  reset_work
+  patch_json "$patch" "$CRIT"
+  refresh_critique_citation; wplan; rc=$?
+  [ $rc -eq 0 ] && [ "$(q '.steps[4].state')" = IN_PROGRESS ] && [ "$(q .current_step)" = critic ] \
+    && q '.steps[4].evidence | join(" ")' | grep -q 'critique missing critic metadata' \
+    && ok "critic: $patch keeps the critic step IN_PROGRESS (metadata named)" \
+    || no "critic metadata $patch: rc=$rc $(steps) $(q '.steps[4].evidence')"
+done
 
 reset_work
 patch_json '.status = "draft"' "$REF"; wplan; rc=$?
@@ -290,9 +302,34 @@ patch_json '.rows |= map(select(.id != "golden-histogram"))' "$LINT"; wplan; rc=
   && ok "lint: missing golden-histogram is IN_PROGRESS" || no "lint missing golden: rc=$rc $(steps)"
 
 reset_work
-patch_json '.inputs.stats = {path: .inputs.stats, sha256: ("0" * 64)}' "$LINT"; wplan; rc=$?
+patch_json '.inputs.stats.sha256 = ("0" * 64)' "$LINT"; wplan; rc=$?
 [ $rc -eq 0 ] && [ "$(q '.steps[5].state')" = STALE ] \
   && ok "lint: report of another capture is STALE" || no "lint stale capture: rc=$rc $(steps)"
+
+# A capture overwritten at the same path after lint ran: the digest recorded at lint time no longer matches.
+reset_work
+printf '\n' >> "$CAP/stats.json"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[3].state')" = DONE ] && [ "$(q '.steps[5].state')" = STALE ] \
+  && [ "$(q '.context.lint.stats_hash')" != "$(q '.context.capture.sha256')" ] \
+  && ok "lint: stats.json overwritten at the same path after lint is STALE, never DONE" \
+  || no "lint overwritten capture: rc=$rc $(steps) lint=$(q .context.lint)"
+
+# A legacy path-only stats input is never hashed at plan time: no digest from lint time, so not bound.
+for patch in '.inputs.stats = .inputs.stats.path' '.inputs.stats = {path: .inputs.stats.path}' \
+             '.inputs.stats.sha256 = "not-a-digest"'; do
+  reset_work
+  patch_json "$patch" "$LINT"; wplan; rc=$?
+  [ $rc -eq 0 ] && [ "$(q '.steps[5].state')" = IN_PROGRESS ] && [ "$(q '.context.lint.stats_hash')" = null ] \
+    && q '.steps[5].evidence | join(" ")' | grep -q 'records no capture digest' \
+    && ok "lint: $patch leaves the lint step IN_PROGRESS (no invented digest)" \
+    || no "lint path-only $patch: rc=$rc $(steps) lint=$(q .context.lint)"
+done
+# The same legacy report after the capture is overwritten at the same path: still never DONE.
+reset_work
+patch_json '.inputs.stats = .inputs.stats.path' "$LINT"; printf '\n' >> "$CAP/stats.json"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[5].state')" != DONE ] && [ "$(q '.context.lint.stats_hash')" = null ] \
+  && ok "lint: a path-only report with stats.json overwritten after lint is not DONE" \
+  || no "lint path-only overwritten: rc=$rc $(steps) lint=$(q .context.lint)"
 
 reset_work
 rm -f "$REVIEW"; wplan; rc=$?

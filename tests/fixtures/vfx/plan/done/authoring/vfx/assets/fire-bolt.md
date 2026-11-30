@@ -43,11 +43,11 @@
     ],
     "critique": {
       "path": "Captures/FireBolt/seed-1234-gameplay-dusk/critique.json",
-      "sha256": "240762dfbb60ac94cba81b8ca34493b7de6279e9f49236d486b45eadc2c5c5e5"
+      "sha256": "8683dbd0e7e7cc4adf4743890fff38cd4ef0ee2858b00166fa3d3acd42728a1d"
     },
     "lint": {
       "state": "WARN",
-      "report_hash": "d3fb694ba6d934508b2dd318d2f5ae3ff5e0b1ca7ca6f17a2ecf76741a4d2254"
+      "report_hash": "69d2e67e66f8c4e9276d07ce8c26102bb65ba55d51caff2fe5321aa63277ce3c"
     },
     "capture": {
       "stats_hash": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a",

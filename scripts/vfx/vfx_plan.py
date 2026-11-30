@@ -423,6 +423,15 @@ def grade_critic(path, ref, stats_hash, r, evidence):
     if not rows or not obj.get("references") or incomplete:
         evidence.append("critique incomplete rows/references: " + ", ".join(incomplete))
         return "IN_PROGRESS", obj
+    # The production critic records who graded and how independent it was; a legacy record without them stays open.
+    model, independence = obj.get("grader_model"), obj.get("independence")
+    absent = [] if isinstance(model, str) and model.strip() else ["grader_model (a non-empty model identifier)"]
+    allowed = (schema.get("properties", {}).get("independence") or {}).get("enum") or []
+    if not allowed or independence not in allowed:
+        absent.append("independence (" + " or ".join(allowed) + f", got {independence!r})")
+    if absent:
+        evidence.append("critique missing critic metadata: " + "; ".join(absent) + ": record it and grade again")
+        return "IN_PROGRESS", obj
     evidence.append(f"independent critique binds current stats_hash {stats_hash[:12]}, {len(rows)} rows, no FAIL")
     return "DONE", obj
 
@@ -778,17 +787,10 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
         bound = lint_recipe_sha(res)
         inputs = res.get("inputs") if isinstance(res.get("inputs"), dict) else {}
         stats_ref = inputs.get("stats")
-        stats_name = stats_ref.get("path") if isinstance(stats_ref, dict) else stats_ref
-        # Older lint output stores a path, not a digest. Resolve it relative to the lint or repo roots.
-        bases = [root, project, os.path.dirname(lint_path), os.path.dirname(capture_path)]
-        parent = os.path.abspath(os.path.dirname(lint_path))
-        while os.path.dirname(parent) != parent:
-            parent = os.path.dirname(parent)
-            bases.append(parent)
-        stats_file = resolve_file(stats_name, *bases)
+        # Only a digest recorded when lint ran binds it to a capture: a path-only (legacy) input is never hashed
+        # here, since the file at that path may have been overwritten after the lint ran.
         stats_sha = stats_ref.get("sha256") if isinstance(stats_ref, dict) else None
-        if stats_file and not stats_sha:
-            stats_sha = hashlib.sha256(read_bytes(stats_file)).hexdigest()
+        stats_sha = stats_sha if isinstance(stats_sha, str) and re.fullmatch(r"[0-9a-f]{64}", stats_sha) else None
         absent = [aid for aid in r["required_lint_rows"] if not any(
             isinstance(row, dict) and row.get("id") == aid and row.get("state") in ("PASS", "WARN") for row in rows)]
         ctx["lint"] = {"path": posix(lint_path) if lint else rel(lint_path, cap_dir), "rows": len(rows),
@@ -807,6 +809,9 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
             sl["evidence"].append("lint result is bound to another capture: lint again")
         elif not stats_sha or absent:
             sl["state"] = "IN_PROGRESS"
+            if not stats_sha:
+                sl["evidence"].append("lint result records no capture digest (inputs.stats.sha256) from when it ran: "
+                                      "a path-only stats input is not bound to the current capture; lint again")
             sl["evidence"].append("lint missing current capture binding or completed rows: " + ", ".join(absent))
         else:
             sl["state"] = "DONE"
