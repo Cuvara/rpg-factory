@@ -4196,6 +4196,27 @@ expect "--fix-round above 2: usage error" 2 "--fix-round N goes with --phase imp
 expect "--fix-round on review: usage error" 2 "--fix-round N goes with --phase implement" dispatch "$FX" --task gw --phase review --sha abc1234 --fix-round 1 --runner print
 python3 -B "$P" verdict "$FX" --task gw --phase review --sha "$F4" --by codex --state PASS >/dev/null
 refute "a later PASS clears the status BLOCKED note" "BLOCKED" status "$FX"
+# dispatch and status agree: 3+ FAILs with a later PASS are not blocked, and implement runs at most fix-2
+expect "3 FAILs and a later PASS: implement is not refused, step fix-2" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-2: " dispatch "$FX" --task gw --phase implement --runner print
+refute "3 FAILs and a later PASS: no BLOCKED refusal" "BLOCKED" dispatch "$FX" --task gw --phase implement --runner print
+# a subtask FAIL after that PASS blocks the subtask only (its own FAIL plus the task's three); the FAIL is dated later
+# than the PASS so a same-second record cannot count as the later PASS
+F5=$(fsha "fix candidate 5")
+python3 -B "$P" verdict "$FX" --task gw --phase review --sha "$F5" --by codex --state FAIL --subtask s1 >/dev/null
+python3 - "$RPG_FACTORY_STATE_DIR" "gw@s1__review__${F5:0:12}__codex.json" <<'PY'
+import glob, json, os, sys
+hits = glob.glob(os.path.join(sys.argv[1], "**", sys.argv[2]), recursive=True)
+assert len(hits) == 1, hits
+with open(hits[0], encoding="utf-8") as f:
+    rec = json.load(f)
+rec["timestamp"] = "2999-01-01T00:00:00Z"
+with open(hits[0], "w", encoding="utf-8") as f:
+    json.dump(rec, f)
+PY
+expect "a subtask FAIL after the PASS: its implement exits 1 with BLOCKED" 1 "BLOCKED: task gw/s1 has 4 FAIL verdicts \(two fix rounds spent\): report to the run lead\. Nothing was dispatched\." dispatch "$FX" --task gw --phase implement --subplan "$FXS" --subtask s1 --runner print
+expect "a subtask FAIL after the PASS: the task still runs fix-2" 0 "^model: gw implement -> claude claude-sonnet-5-5 high \(step fix-2: " dispatch "$FX" --task gw --phase implement --runner print
+expect "a subtask FAIL after the PASS: status shows the subtask BLOCKED note" 0 "^      note: BLOCKED: task gw/s1 has 4 FAIL verdicts \(two fix rounds spent\): report to the run lead$" status "$FX"
+refute "a subtask FAIL after the PASS: status shows no task-level BLOCKED note" "BLOCKED: task gw has" status "$FX"
 # Plan-specific widening is isolated from other plans and from the personal override.
 python3 - "$LT" "$TMP" <<'PY'
 import copy, json, pathlib, sys
@@ -5481,7 +5502,7 @@ if has_case review-findings; then
 case_start
 echo "-- review findings"
 # (the step is impl-risk, or a fix round's step: plan id demo shares its verdicts with verdict-gate's FAIL of gw)
-expect "--agent cannot swap the planned implementer" 2"is planned for claude \(step [a-z0-9-]+\); set .implementer: codex. in the plan \(review and QA avoid it\)" dispatch "$OK" --task gw --phase implement --agent codex
+expect "--agent cannot swap the planned implementer" 2 "is planned for claude \(step [a-z0-9-]+\); set .implementer: codex. in the plan \(review and QA avoid it\)" dispatch "$OK" --task gw --phase implement --agent codex
 X=$(plan alias "{$HEAD,\"repos\":{\"cli2\":{\"path\":\"ws/IndieRPGMMOAdventure\"}},\"tasks\":[
  {\"id\":\"a\",\"repo\":\"client\",\"objective\":\"o\",\"paths\":[\"Assets/A/\"],\"acceptance\":[\"a\"]},
  {\"id\":\"b\",\"repo\":\"cli2\",\"objective\":\"o\",\"paths\":[\"Assets/A/x.cs\"],\"acceptance\":[\"a\"]}]}")

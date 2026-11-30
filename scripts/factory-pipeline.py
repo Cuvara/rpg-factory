@@ -107,10 +107,11 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         fix rounds: the task's FAIL count (a subtask: its own verdicts plus the task's) is the number of distinct
         candidate SHAs with a FAIL among its review and qa candidate verdict files (<task>__<phase>__<sha12>__<by>.json;
         verify records land there). 0: the grade's implement step; 1: fix-1; 2: fix-2 (heavy: fix-1-risk,
-        fix-2-risk); 3 or more: refused, exit 1, `BLOCKED: task <id> has <n> FAIL verdicts (two fix rounds spent):
-        report to the run lead`, nothing dispatched or recorded. The implement prompt names its fix round. --fix-round
-        N (0, 1 or 2; else exit 2) replaces the count, also the refusal. `status` shows the BLOCKED note (text and
-        --json notes) on a task with 3 or more and no later PASS.
+        fix-2-risk); 3 or more and no PASS recorded at or after the latest FAIL: refused, exit 1, `BLOCKED: task <id>
+        has <n> FAIL verdicts (two fix rounds spent): report to the run lead`, nothing dispatched or recorded (3 or more
+        with such a later PASS: fix-2). The implement prompt names its fix round. --fix-round N (0, 1 or 2; else exit 2)
+        replaces the count, also the refusal. `status` shows the same BLOCKED note (text and --json notes, no next
+        command) on a blocked task, and on a blocked subtask that has verdict records (status reads no subplan).
   routing check [--file F]
         without --file: the registry routes plus the personal routing file ($RPG_FACTORY_ROUTING or <persistent state
         dir>/routing.json) and override ($RPG_FACTORY_MODEL_POLICY or <persistent state dir>/model-policy.json); with
@@ -1058,6 +1059,27 @@ def fail_rounds(plan, task_id, subtask=None):
     last_fail = max(fails.values(), default="")
     later_pass = any(ts >= last_fail for sha, ts in passes.items() if sha not in fails)
     return {"count": len(fails), "blocked": len(fails) > FIX_ROUNDS and not later_pass}
+
+
+def verdict_subtasks(plan, task_id):
+    """The subtask ids that have review or qa candidate verdict files of the task (<task>@<subtask>__<phase>__...):
+    status reads no subplan, so the verdict records name the subtasks whose fix rounds it checks."""
+    pre = f"{safe_name(task_id)}{SUB_SEP}"
+    vdir = verdict_dir(plan)
+    try:
+        names = sorted(n for n in os.listdir(vdir) if n.startswith(pre) and n.endswith(".json"))
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        if n.count("__") < 3:
+            continue  # the current <task>@<subtask>__<phase>.json: its candidate file has the same record
+        rec = fstate.read_json(os.path.join(vdir, n))
+        sid = rec.get("subtask") if isinstance(rec, dict) and rec.get("task") == task_id else None
+        if (isinstance(sid, str) and rec.get("phase") in ("review", "qa") and sid not in out
+                and n.startswith(f"{pre}{safe_name(sid)}__")):
+            out.append(sid)
+    return out
 
 
 def session_agent(a, agent):
@@ -3078,15 +3100,16 @@ def cmd_dispatch(a, reg):
     impl = (implementer_of(pipe, plan, task, sid, sub)[0] if a.phase in ("review", "qa", "verify") or xs
             else planned_implementer(pipe, sub or task))
     # fix rounds: the FAIL verdicts of the task (a subtask: its own plus the task's) pick fix-1, fix-2, then BLOCKED;
-    # --fix-round N overrides the count (also the refusal). Nothing is printed or recorded before the refusal.
+    # --fix-round N overrides the count (also the refusal). The refusal is fail_rounds' `blocked`, the same test status
+    # uses: 3+ FAILs with a later PASS are not blocked and run at most fix-2. Nothing is printed or recorded before it.
     fix_n = None
     if a.phase == "implement" and not xs:
         fix_n = a.fix_round
         if fix_n is None:
-            count = fail_rounds(plan, task["id"], sid)["count"]
-            if count > FIX_ROUNDS:
-                die(blocked_text(label, count) + ". Nothing was dispatched.", 1)
-            fix_n = count
+            fr = fail_rounds(plan, task["id"], sid)
+            if fr["blocked"]:
+                die(blocked_text(label, fr["count"]) + ". Nothing was dispatched.", 1)
+            fix_n = min(fr["count"], FIX_ROUNDS)
     placement = a.placement or (sub or {}).get("placement") or "shared"
     if placement == "child" and not info["worktrees"]:
         die(f"--placement child: repo {task['repo']} takes no worktree ({info['reason']}); nothing was printed")
@@ -6104,11 +6127,16 @@ def status(plan, reg, orca_run=None):
             blocked = True
             rows[t["id"]]["notes"] += fails
             rows[t["id"]]["next"] = f"{me} dispatch {pf} --task {t['id']} --phase lead --runner orca"
-    # two fix rounds spent: a third FAIL without a later PASS blocks the task (dispatch --phase implement refuses)
+    # two fix rounds spent: a third FAIL without a later PASS blocks the task (dispatch --phase implement refuses); a
+    # subtask (its own FAILs plus the task's, found through its verdict records) gets its own note when the task is not
+    # blocked itself
     for t in tasks:
         fr = fail_rounds(plan, t["id"])
-        if fr["blocked"]:
-            rows[t["id"]]["notes"].append(blocked_text(t["id"], fr["count"]))
+        blocked_labels = ([(t["id"], fr["count"])] if fr["blocked"] else
+                          [(f"{t['id']}/{sid}", sfr["count"]) for sid in verdict_subtasks(plan, t["id"])
+                           for sfr in [fail_rounds(plan, t["id"], sid)] if sfr["blocked"]])
+        for lbl, count in blocked_labels:
+            rows[t["id"]]["notes"].append(blocked_text(lbl, count))
             rows[t["id"]]["next"] = None
     open_waves =[n for n, w in enumerate(v["waves"], 1) if any(rows[tid]["phase"] not in done for tid in w)]
     nxt = [f"{me} gate {pf}"] if tasks and not blocked and all(r["phase"] == "qa" for r in rows.values()) else []

@@ -268,12 +268,13 @@ step whose agent is available and in scope. `routing show` prints what each step
 - Count 0 runs the grade's implement step, 1 runs `fix-1`, 2 runs `fix-2` (a heavy grade: `fix-1-risk`,
   `fix-2-risk`). The implement prompt names its round (`Fix round <n> of 2 (step <step>): ...`, or `Fix round 0` for
   the first implementation) and the implementer record keeps `fix_round`.
-- A third FAIL blocks the task: `dispatch --phase implement` exits 1 with `BLOCKED: task <id> has <n> FAIL verdicts
-  (two fix rounds spent): report to the run lead. Nothing was dispatched.` before anything is printed, written or
-  recorded. The dispatch refuses on the count alone.
+- A third FAIL with no later PASS blocks the task: `dispatch --phase implement` exits 1 with `BLOCKED: task <id> has
+  <n> FAIL verdicts (two fix rounds spent): report to the run lead. Nothing was dispatched.` before anything is
+  printed, written or recorded. With a later PASS, three or more FAILs run at most `fix-2`; the refusal and the
+  `status` note use the same rule.
 - `--fix-round N` (implement only, N 0, 1 or 2; otherwise exit 2) replaces the count and also lifts the refusal, for a
   run lead who decided to continue. `--step` still wins over the round's step.
-- `status` adds the same `BLOCKED: ...` note to a task with three or more FAIL candidates and no PASS recorded at or
+- `status` adds the same `BLOCKED: ...` note to a task (and to a subtask with verdict records) with three or more FAIL candidates and no PASS recorded at or
   after the latest FAIL on a candidate without a FAIL, and names no next command for it; `status --json` carries the
   note in the task's `notes`.
 - A tier XS task has no fix rounds: the run lead edits it and `--phase implement` exits 2.

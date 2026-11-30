@@ -9,7 +9,8 @@
   fallback `SAME_MODEL (fallback: <agent> unavailable)` and the reviewer record keeps it as before, so `verdict` and
   the gate handle SAME_MODEL unchanged. Each dispatch prints
   `model: <task> <role> -> <agent> <model> <effort> (step <step>: <why>)` with the skipped entries in the why;
-  `status`, `validate` and `subplan validate` print the step routes too (`--json` entries carry `step` and `why`).
+  `status`, `validate` and `subplan validate` print the step routes too (`--json` model entries carry `step` and
+  `why` and no longer the `role` key).
   `--agent`, `--model` and `--effort` stay explicit overrides inside the scope. Docs: `docs/pipeline-cli.md`
   "Model routing".
 
@@ -20,10 +21,11 @@
   the phase is exit 2), and the optional plan task field `step` (`ui-draft`: implement on `ui-draft`, review on
   `ui-review`; `ui-review`: review only) is its default.
 - **Fix rounds.** `dispatch --phase implement` after one FAIL candidate of the task (a subtask: its own plus the
-  task's) runs step `fix-1`, after two `fix-2` (heavy: `fix-1-risk`, `fix-2-risk`), and after a third FAIL refuses
-  with exit 1 `BLOCKED: task <id> has <n> FAIL verdicts (two fix rounds spent): report to the run lead`, dispatching
-  and recording nothing. `--fix-round N` (0-2) overrides the count. `status` shows the BLOCKED note with no next
-  command. Docs: `docs/pipeline-cli.md` "Fix rounds".
+  task's) runs step `fix-1`, after two `fix-2` (heavy: `fix-1-risk`, `fix-2-risk`), and after a third FAIL with no later
+  PASS refuses with exit 1 `BLOCKED: task <id> has <n> FAIL verdicts (two fix rounds spent): report to the run lead`,
+  dispatching and recording nothing (a later PASS keeps it at `fix-2`). `--fix-round N` (0-2) overrides the count.
+  `status` shows the same BLOCKED note with no next command, for a task and for a subtask with verdict records.
+  Docs: `docs/pipeline-cli.md` "Fix rounds".
 - **Routing verb.** `factory-pipeline.py routing check [--file F]` validates the registry routes plus the personal
   routing and override files, or one dev-flow routing file over the registry (exit 0 `routing: OK`, exit 1 with one
   `routing: ERROR` line per problem); `routing show [--plan P] [--file F]` prints each agent's availability and each
