@@ -327,7 +327,7 @@ One verify session reviews the whole task diff: a prose subtask written by the v
 
 1. **Tier.** `factory-pipeline.py tier -- --repo <key> --paths <files>` prints XS, S, M or L.
    XS (every owned path prose, within `pipeline.tiers.XS`; `validate` refuses other XS tasks): a plan tier XS has
-   one task, a task tier XS may sit in any plan. The run lead edits and commits only its owned paths (explicit paths)
+   one task, a task tier XS may sit in any plan. The run lead itself changes and commits only its owned paths (explicit paths)
    on the `topic` branch, runs `dispatch --phase review --sha <sha>` (implementer: its own model), then the QA tiers
    XS row; no task lead, task worktree or implement session; no dependent stacks on it.
    S: a one-task `plan.json` whose task lead the run lead dispatches (step 3); steps 4-8 follow.
@@ -340,7 +340,7 @@ One verify session reviews the whole task diff: a prose subtask written by the v
 4. **Verify (cross-model review, then QA, one session).** On the stable candidate the task lead runs
    `dispatch ... --phase verify --sha <sha>` once (section 6) and records `verdict --phase verify`; a FAIL gets a scoped fix in a fresh session and one fresh
    `--phase verify`. `--phase review` or `--phase qa` alone: integration QA (step 6), tier XS.
-   `--phase implement` in the shared placement starts a sub-session that never commits; with
+   `--phase implement` in the shared placement starts a sub-session that does not commit; with
    `--placement child` (or a `child` subtask) the session commits on its own child branch only. Without the paired model a fresh same-model session
    verifies, carrying `SAME_MODEL (fallback: <model> unavailable)`, recorded for the SHA and accepted by the gate (other
    forms: `docs/pipeline-cli.md`, "Fallback reviews"). Then the report (section 3).
