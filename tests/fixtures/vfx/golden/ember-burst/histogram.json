@@ -1,0 +1,31 @@
+{
+ "schema": "rpg-factory.vfx-luma-histogram/1",
+ "note": "test fixture: a dark frame with a small bright core; the shape of authoring vfx/golden/<effect>/histogram.json, cut to 8 bins and the fields the lint reads",
+ "method": {
+  "luma": "Y' = 0.2126 R + 0.7152 G + 0.0722 B (Rec. 709 coefficients)",
+  "bins": {
+   "count": 8,
+   "range": [
+    0,
+    255
+   ]
+  },
+  "distance": "0.5 * sum |a_i - b_i| over the normalized bins (total variation, 0..1)",
+  "input": {
+   "frames_dir": "frames",
+   "stats": "stats.json"
+  }
+ },
+ "aggregate": {
+  "bins": [
+   0.6,
+   0.15,
+   0.1,
+   0.06,
+   0.04,
+   0.03,
+   0.015,
+   0.005
+  ]
+ }
+}

@@ -16,7 +16,9 @@ no() { fail=$((fail + 1)); echo "FAIL  $1"; }
 STYLE="$ROOT/scripts/vfx/vfx_style.py"; PLAN="$ROOT/scripts/vfx/vfx_plan.py"
 ADAPTER="$ROOT/scripts/adapters/vfx/vfxgraph.py"
 FX="$ROOT/tests/fixtures/vfx"; L="$FX/lint"; PROFILE="$FX/style/profile.json"; PROFILE_MD="$FX/style/profile.md"
-RULES="recipe-schema,vfx-graph-version,timing-sum,timing-ratios,hdr-intensity,palette,texture-size,texture-flipbook-grid,texture-color-space,output-type,blend-mode,shader,budget-capacity,budget-systems,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match"
+V2_RULES="layer-count,value-structure,white-reserved,palette-values,brightness-area,budget-gpu-ms,budget-overdraw,tier-parity,golden-histogram"
+RULES="recipe-schema,vfx-graph-version,timing-sum,timing-ratios,hdr-intensity,palette,texture-size,texture-flipbook-grid,texture-color-space,output-type,blend-mode,shader,budget-capacity,budget-systems,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match,$V2_RULES"
+NRULES=28
 
 # Every Python run of the scripts goes through a sitecustomize that makes any socket or subprocess use fail:
 # a script that reaches the network or launches Unity (or any other program) errors instead of passing.
@@ -99,11 +101,36 @@ broken = json.loads(json.dumps(profile)); broken["bogus"] = 1
 cases.append(("vfx-style schema rejects an unknown top-level field", errors(broken, style) != []))
 broken = json.loads(json.dumps(profile)); broken["palette"]["elements"]["fire"]["colors"]["ember_core"] = "orange"
 cases.append(("vfx-style schema rejects a palette colour that is not #RRGGBB", errors(broken, style) != []))
-stats = [fx + "/lint/good.stats.json", fx + "/lint/bad-budget-alive.stats.json", fx + "/lint/bad-capture-conditions.stats.json",
-         fx + "/lint/bad-recipe-hash.stats.json", fx + "/vfxgraph/Captures/Sparks/stats.json",
+broken = json.loads(json.dumps(profile)); broken["perf_budgets"]["windows"]["Ultra"] = {"max_gpu_ms_p95": 1}
+cases.append(("vfx-style schema rejects a perf_budgets quality tier that is not High, Medium or Low", errors(broken, style) != []))
+broken = json.loads(json.dumps(profile)); del broken["layer_count"]["ambient"]
+cases.append(("vfx-style schema rejects a layer_count without every importance tier", errors(broken, style) != []))
+broken = json.loads(json.dumps(profile)); broken["value_bands"][0]["max"] = 1.5
+cases.append(("vfx-style schema rejects a value band above luminance 1", errors(broken, style) != []))
+lite = json.loads(json.dumps(profile))
+for k in ("layer_count", "value_structure", "white_reserved", "value_bands", "brightness_area", "perf_budgets", "golden"):
+    del lite[k]
+cases.append(("vfx-style schema accepts a profile without the optional capture v2 fields", errors(lite, style) == []))
+import glob, os
+stats = sorted(glob.glob(fx + "/lint/*.stats.json")) + [fx + "/vfxgraph/Captures/Sparks/stats.json",
          fx + "/plan/done/project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json"]
 bad = [p for p in stats if errors(load(p), capture)]
-cases.append(("every fixture stats.json validates against the vfx-capture mirror", not bad))
+cases.append(("every fixture stats.json (%d, capture v1 and v2) validates against the vfx-capture mirror" % len(stats), not bad and len(stats) >= 18))
+v2 = load(fx + "/lint/good.stats.json")
+cases.append(("good.stats.json carries the capture v2 fields (luminance, colors, gpu_platform, quality_tiers High, Medium, Low)",
+              all(k in v2 for k in ("luminance", "colors", "gpu_platform")) and sorted(v2["quality_tiers"]) == ["High", "Low", "Medium"]))
+broken = json.loads(json.dumps(v2)); broken["quality_tiers"]["Ultra"] = broken["quality_tiers"]["High"]
+cases.append(("vfx-capture mirror rejects a quality tier that is not High, Medium or Low", errors(broken, capture) != []))
+broken = json.loads(json.dumps(v2)); del broken["luminance"]["core"]
+cases.append(("vfx-capture mirror rejects a luminance without core", errors(broken, capture) != []))
+broken = json.loads(json.dumps(v2)); broken["colors"][0]["srgb"] = "orange"
+cases.append(("vfx-capture mirror rejects a sampled colour that is not #RRGGBB", errors(broken, capture) != []))
+broken = json.loads(json.dumps(v2)); del broken["quality_tiers"]["Low"]["overdraw"]
+cases.append(("vfx-capture mirror rejects a quality pass without overdraw", errors(broken, capture) != []))
+anchors = sorted(glob.glob(fx + "/golden/*/histogram.json"))
+cases.append(("golden anchor fixtures: rpg-factory.vfx-luma-histogram/1 (the authoring vfx/golden format) with method.bins.count = len(aggregate.bins)",
+              len(anchors) == 2 and all(load(p)["schema"] == "rpg-factory.vfx-luma-histogram/1"
+                                        and load(p)["method"]["bins"]["count"] == len(load(p)["aggregate"]["bins"]) for p in anchors)))
 broken = load(stats[0]); broken["schema"] = "cuvara.vfx-capture/2"
 cases.append(("vfx-capture mirror rejects another schema id", errors(broken, capture) != []))
 chars = load(fx + "/lint/good-characters.stats.json")
@@ -206,35 +233,35 @@ lint --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json" --stats 
   && ok "lint good, all inputs: exit 0, rpg-factory.vfx-lint/1, status PASS" || no "lint good: rc=$rc status=$(q .status) $(head -c 200 "$TMP/err")"
 [ "$(q 'keys_unsorted | join(",")')" = "schema,effect,style,inputs,element,tier,status,counts,rows" ] \
   && ok "lint JSON has the rpg-factory.vfx-lint/1 keys in order" || no "lint keys: $(q 'keys_unsorted')"
-[ "$(q '[.rows[].id] | join(",")')" = "$RULES" ] && ok "lint: one row per rule, the 19 rule ids in order" \
+[ "$(q '[.rows[].id] | join(",")')" = "$RULES" ] && ok "lint: one row per rule, the $NRULES rule ids in order" \
   || no "lint rule ids: $(q '[.rows[].id] | join(",")')"
-[ "$(ids_in PASS)" = "$RULES" ] && [ "$(q '.counts | tojson')" = '{"PASS":19,"FAIL":0,"WARN":0,"NOT_AVAILABLE":0}' ] \
-  && ok "lint good: PASS case of all 19 rules (counts 19 PASS)" || no "lint good: not PASS: $(q '[.rows[] | select(.state != "PASS") | .id]') counts $(q .counts)"
-[ "$(q '[.rows[] | select((.evidence | type) == "array" and (.evidence | length) > 0 and all(.evidence[]; type == "string"))] | length')" = 19 ] \
+[ "$(ids_in PASS)" = "$RULES" ] && [ "$(q '.counts | tojson')" = "{\"PASS\":$NRULES,\"FAIL\":0,\"WARN\":0,\"NOT_AVAILABLE\":0}" ] \
+  && ok "lint good: PASS case of all $NRULES rules (counts $NRULES PASS), capture v2 rows included" || no "lint good: not PASS: $(q '[.rows[] | select(.state != "PASS") | .id]') counts $(q .counts)"
+[ "$(q '[.rows[] | select((.evidence | type) == "array" and (.evidence | length) > 0 and all(.evidence[]; type == "string"))] | length')" = "$NRULES" ] \
   && ok "lint: every row carries a list of evidence strings" || no "lint evidence shape"
 [ "$(q '.effect + " " + .element + " " + .tier')" = "fire-burst fire primary" ] && ok "lint: effect, element and tier from recipe meta.tags" \
   || no "lint effect/element/tier: $(q '[.effect,.element,.tier]')"
 
 # NOT_AVAILABLE when an optional input is absent; the recipe fallback rules say so
 lint --recipe "$L/good.vfxrecipe.json"; rc=$?
-NA="texture-size,texture-color-space,shader,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match"
+NA="texture-size,texture-color-space,shader,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match,$V2_RULES"
 [ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "$NA" ] && [ "$(q '.counts.PASS')" = 11 ] && [ "$(q '.status')" = PASS ] \
-  && ok "lint recipe only: 11 PASS, NOT_AVAILABLE for the 8 rules whose input is absent" \
+  && ok "lint recipe only: 11 PASS, NOT_AVAILABLE for the 17 rules whose input is absent" \
   || no "lint recipe only: rc=$rc NA=$(ids_in NOT_AVAILABLE) counts=$(q .counts)"
 [ "$(q '[.rows[] | select(.id == ("hdr-intensity","output-type","blend-mode","budget-capacity","budget-systems")) | select(.state == "PASS" and any(.evidence[]; test("recipe")))] | length')" = 5 ] \
   && ok "lint recipe only: hdr-intensity, output-type, blend-mode, budget-capacity, budget-systems fall back to the recipe" \
   || no "lint fallback evidence: $(q '[.rows[] | select(.id == ("hdr-intensity","output-type","blend-mode","budget-capacity","budget-systems")) | [.id,.state,.evidence[0]]]')"
 lint --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json"; rc=$?
-[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "budget-alive,capture-conditions,spec-match" ] \
-  && ok "lint without --stats and --spec: budget-alive, capture-conditions, spec-match NOT_AVAILABLE" \
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "budget-alive,capture-conditions,spec-match,$V2_RULES" ] \
+  && ok "lint without --stats and --spec: budget-alive, capture-conditions, spec-match and the capture v2 rows NOT_AVAILABLE" \
   || no "lint recipe+inspect: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
 lint --recipe "$L/good.vfxrecipe.json" --stats "$L/good.stats.json"; rc=$?
 [ $rc -eq 0 ] && [ "$(q '[.rows[] | select(.id == ("budget-alive","capture-conditions","recipe-hash")) | .state] | join(",")')" = "PASS,PASS,PASS" ] \
   && ok "lint with --stats alone: budget-alive, capture-conditions, recipe-hash graded from the capture" \
   || no "lint recipe+stats: rc=$rc $(q '[.rows[] | select(.state != "PASS") | [.id,.state]]')"
 run "$STYLE" lint --style "$PROFILE_MD" --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json" --stats "$L/good.stats.json"; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.counts.PASS')" = 18 ] && [ "$(ids_in NOT_AVAILABLE)" = spec-match ] && [ "$(q '.style.artifact.id')" = VFX-style-001 ] \
-  && ok "lint with the artifact profile (profile.md): 18 PASS, spec-match NOT_AVAILABLE, style artifact named" \
+[ $rc -eq 0 ] && [ "$(q '.counts.PASS')" = 27 ] && [ "$(ids_in NOT_AVAILABLE)" = spec-match ] && [ "$(q '.style.artifact.id')" = VFX-style-001 ] \
+  && ok "lint with the artifact profile (profile.md): 27 PASS, spec-match NOT_AVAILABLE, style artifact named" \
   || no "lint profile.md: rc=$rc counts=$(q .counts) artifact=$(q .style.artifact.id)"
 
 # WARN: a recipe without vfx_graph warns, status WARN, exit 0
@@ -271,6 +298,15 @@ BAD=(
   "bad-capture-conditions.stats.json stats capture-conditions"
   "bad-recipe-hash.stats.json stats recipe-hash"
   "bad-spec-match.vfx-spec.md spec spec-match"
+  "bad-layer-count.stats.json stats layer-count"
+  "bad-value-structure.stats.json stats value-structure"
+  "bad-white-reserved.stats.json stats white-reserved"
+  "bad-palette-values.stats.json stats palette-values"
+  "bad-brightness-area.stats.json stats brightness-area"
+  "bad-budget-gpu-ms.stats.json stats budget-gpu-ms"
+  "bad-budget-overdraw.stats.json stats budget-overdraw"
+  "bad-tier-parity.stats.json stats tier-parity"
+  "bad-golden-histogram.stats.json stats golden-histogram"
 )
 failed_rules=","
 for c in "${BAD[@]}"; do
@@ -287,7 +323,7 @@ for c in "${BAD[@]}"; do
 done
 missing_fail=""
 for r in ${RULES//,/ }; do case "$failed_rules" in *",$r,"*) ;; *) missing_fail="$missing_fail $r" ;; esac; done
-[ -z "$missing_fail" ] && ok "every one of the 19 lint rules has a PASS case and a FAIL case" || no "rules without a FAIL case:$missing_fail"
+[ -z "$missing_fail" ] && ok "every one of the $NRULES lint rules has a PASS case and a FAIL case" || no "rules without a FAIL case:$missing_fail"
 lint --recipe "$L/bad-vfx-graph-version-unparsable.vfxrecipe.json"
 q '[.rows[] | select(.id == "vfx-graph-version") | .evidence[0]] | .[0]' | grep -q "'latest' is not a major.minor version" \
   && ok "lint: an unparsable recipe vfx_graph is a FAIL that says so (never PASS by None == None)" \
@@ -299,6 +335,111 @@ lint --recipe "$L/edge-output-event.vfxrecipe.json"; rc=$?
   && [ "$(q '[.rows[] | select(.id == ("output-type","blend-mode")) | .state + ":" + (.evidence[1:] | join(";"))] | join(",")')" = "PASS:output: VFXPlanarPrimitiveOutput,PASS:output: Additive" ] \
   && ok "lint: a VFXOutputEvent context is not an output (output-type and blend-mode grade only the render output)" \
   || no "lint output event: rc=$rc status=$(q .status) $(q '[.rows[] | select(.id == ("output-type","blend-mode"))]')"
+
+# -- capture v2 rows: NOT_AVAILABLE without their input, evidence, and the cases the bad fixtures do not cover
+row_of() { q "[.rows[] | select(.id == \"$1\")][0]"; }
+state_of() { q "[.rows[] | select(.id == \"$1\") | .state][0]"; }
+ev_of() { q "[.rows[] | select(.id == \"$1\") | .evidence[]] | join(\" ; \")"; }
+# a capture v1 stats.json (good.stats.json without the v2 fields): every capture v2 row NOT_AVAILABLE, the rest PASS
+jq 'del(.luminance, .colors, .gpu_platform, .quality_tiers)' "$L/good.stats.json" > "$TMP/v1.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/v1.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "$V2_RULES" ] && [ "$(q '.counts.PASS')" = 19 ] && [ "$(q .status)" = PASS ] \
+  && ok "lint capture v1 stats: the 9 capture v2 rows NOT_AVAILABLE (never PASS), the 19 others PASS" \
+  || no "lint v1 stats: rc=$rc NA=$(ids_in NOT_AVAILABLE) counts=$(q .counts)"
+# a profile without the capture v2 fields: every capture v2 row NOT_AVAILABLE and says the profile sets no field
+jq 'del(.layer_count, .value_structure, .white_reserved, .value_bands, .brightness_area, .perf_budgets, .golden)' "$PROFILE" > "$TMP/v1-profile.json"
+run "$STYLE" lint --style "$TMP/v1-profile.json" --recipe "$G_R" --inspect "$G_I" --stats "$L/good.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "${V2_RULES/,tier-parity/}" ] && [ "$(state_of tier-parity)" = PASS ] \
+  && [ "$(q '[.rows[] | select(.state == "NOT_AVAILABLE") | select(.evidence[0] | test("^the profile sets no"))] | length')" = 8 ] \
+  && ok "lint profile without capture v2 fields: the 8 rows graded against a profile field NOT_AVAILABLE, tier-parity (no profile field) graded" \
+  || no "lint v1 profile: rc=$rc NA=$(ids_in NOT_AVAILABLE) parity=$(state_of tier-parity)"
+# one capture v2 field missing makes only its rows NOT_AVAILABLE
+jq 'del(.luminance)' "$L/good.stats.json" > "$TMP/nolum.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/nolum.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "spec-match,value-structure,white-reserved,brightness-area,golden-histogram" ] \
+  && ok "lint stats without luminance: value-structure, white-reserved, brightness-area, golden-histogram NOT_AVAILABLE" \
+  || no "lint no luminance: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
+jq 'del(.colors, .quality_tiers)' "$L/good.stats.json" > "$TMP/notiers.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/notiers.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "spec-match,layer-count,palette-values,budget-gpu-ms,budget-overdraw,tier-parity" ] \
+  && ok "lint stats without colors and quality_tiers: layer-count, palette-values, budget rows, tier-parity NOT_AVAILABLE" \
+  || no "lint no tiers: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
+jq '.quality_tiers |= {High}' "$L/good.stats.json" > "$TMP/high.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/high.stats.json"; rc=$?
+[ "$(state_of tier-parity)" = NOT_AVAILABLE ] && [ "$(state_of layer-count)" = PASS ] \
+  && [ "$(state_of budget-gpu-ms)" = WARN ] && ev_of budget-gpu-ms | grep -q 'windows Medium: quality tier Medium not captured' \
+  && ok "lint one quality pass: tier-parity NOT_AVAILABLE, a budgeted tier not captured is a WARN that names it" \
+  || no "lint one pass: parity=$(state_of tier-parity) gpu=$(state_of budget-gpu-ms) $(ev_of budget-gpu-ms)"
+# GPU time is graded only on the platform it was measured on
+lint --recipe "$G_R" --inspect "$G_I" --stats "$L/good.stats.json"
+ev_of budget-gpu-ms | grep -q 'not graded (GPU time measured on windows): android' \
+  && ok "lint budget-gpu-ms: graded on the capture's gpu_platform only, the other platforms named as not graded" \
+  || no "lint gpu platform evidence: $(ev_of budget-gpu-ms)"
+jq 'del(.gpu_platform)' "$L/good.stats.json" > "$TMP/nogpu.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/nogpu.stats.json"
+[ "$(state_of budget-gpu-ms)" = NOT_AVAILABLE ] && [ "$(state_of budget-overdraw)" = PASS ] \
+  && ok "lint stats without gpu_platform: budget-gpu-ms NOT_AVAILABLE, budget-overdraw still graded" \
+  || no "lint no gpu_platform: gpu=$(state_of budget-gpu-ms) overdraw=$(state_of budget-overdraw)"
+jq '.gpu_platform = "linux"' "$L/good.stats.json" > "$TMP/linux.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/linux.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of budget-gpu-ms)" = WARN ] && ev_of budget-gpu-ms | grep -q 'no GPU time for platform linux' \
+  && ok "lint budget-gpu-ms: GPU time measured on a platform the profile does not budget is a WARN" \
+  || no "lint gpu linux: rc=$rc $(state_of budget-gpu-ms) $(ev_of budget-gpu-ms)"
+# white-reserved: the cap on the near-white share, not only white outside the core
+jq '.luminance.near_white_fraction = 0.05' "$L/good.stats.json" > "$TMP/white.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/white.stats.json"; rc=$?
+[ $rc -eq 1 ] && [ "$(ids_in FAIL)" = white-reserved ] && ev_of white-reserved | grep -q 'profile cap 0.02: above the cap' \
+  && ok "lint white-reserved: a near-white share above the profile cap FAILs" || no "lint white cap: rc=$rc FAIL=$(ids_in FAIL) $(ev_of white-reserved)"
+# palette-values grades greys: the bad fixture's extra colour is an achromatic near-white
+lint --recipe "$G_R" --inspect "$G_I" --stats "$L/bad-palette-values.stats.json"
+ev_of palette-values | grep -q '#F4F4F4 grey share 0.02: luma 0.9569 outside every value band' \
+  && ok "lint palette-values: an achromatic (grey) colour is graded against the value bands" || no "lint grey: $(ev_of palette-values)"
+# tier-parity: a lower tier that adds a layer FAILs (the bad fixture swaps a role)
+jq '.quality_tiers.Low.layers += [{"name": "flash", "role": "flash"}]' "$L/good.stats.json" > "$TMP/adds.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/adds.stats.json"; rc=$?
+[ $rc -eq 1 ] && [ "$(ids_in FAIL)" = tier-parity ] && ev_of tier-parity | grep -q 'Low adds layer flash (flash) that Medium does not have' \
+  && ok "lint tier-parity: a lower tier that adds a layer FAILs" || no "lint parity adds: rc=$rc FAIL=$(ids_in FAIL) $(ev_of tier-parity)"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$L/bad-tier-parity.stats.json"
+ev_of tier-parity | grep -q 'Low swaps layer glow from role glow to flash' \
+  && ok "lint tier-parity: a lower tier that swaps a layer role FAILs and names it" || no "lint parity swap: $(ev_of tier-parity)"
+# golden-histogram: anchors from the profile golden.dir or --golden, nearest anchor, documented metric
+lint --recipe "$G_R" --inspect "$G_I" --stats "$L/good.stats.json"
+ev_of golden-histogram | grep -q 'from ../golden (profile golden.dir), 8 bins, metric total variation ; ember-burst: distance 0.02 ; frost-nova: distance 0.36 ; nearest ember-burst at 0.02' \
+  && [ "$(q .inputs.golden)" = null ] \
+  && ok "lint golden-histogram: profile golden.dir anchors, total variation distance, nearest anchor graded" \
+  || no "lint golden evidence: $(ev_of golden-histogram)"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$L/good.stats.json" --golden "$FX/golden/frost-nova"; rc=$?
+[ $rc -eq 1 ] && [ "$(ids_in FAIL)" = golden-histogram ] && [ "$(q .inputs.golden)" = "$FX/golden/frost-nova" ] \
+  && ev_of golden-histogram | grep -q 'nearest frost-nova at 0.36, profile max 0.25' \
+  && ok "lint --golden <one anchor dir>: overrides the profile dir, recorded in inputs.golden, FAILs when that anchor is far" \
+  || no "lint --golden one anchor: rc=$rc FAIL=$(ids_in FAIL) $(ev_of golden-histogram)"
+cp "$PROFILE" "$TMP/moved-profile.json"
+run "$STYLE" lint --style "$TMP/moved-profile.json" --recipe "$G_R" --stats "$L/good.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of golden-histogram)" = NOT_AVAILABLE ] && ev_of golden-histogram | grep -q 'profile golden.dir ../golden is not a directory' \
+  && ok "lint: a profile golden.dir that does not exist leaves golden-histogram NOT_AVAILABLE" \
+  || no "lint golden dir missing: rc=$rc $(state_of golden-histogram) $(ev_of golden-histogram)"
+run "$STYLE" lint --style "$TMP/moved-profile.json" --recipe "$G_R" --stats "$L/good.stats.json" --golden "$FX/golden"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of golden-histogram)" = PASS ] \
+  && ok "lint --golden <anchors dir>: every <anchor>/histogram.json read, nearest within the profile max" \
+  || no "lint --golden dir: rc=$rc $(row_of golden-histogram)"
+mkdir -p "$TMP/golden16/wide"
+jq '.method.bins.count = 16 | .aggregate.bins = [range(16) | 1]' "$FX/golden/ember-burst/histogram.json" > "$TMP/golden16/wide/histogram.json"
+run "$STYLE" lint --style "$PROFILE" --recipe "$G_R" --stats "$L/good.stats.json" --golden "$TMP/golden16"; rc=$?
+[ $rc -eq 1 ] && [ "$(ids_in FAIL)" = golden-histogram ] && ev_of golden-histogram | grep -q "wide: 16 bins, not comparable ; no anchor has the capture's 8 bins" \
+  && ok "lint golden-histogram: anchors with other bins are not compared; none comparable FAILs" \
+  || no "lint golden bins: rc=$rc $(ev_of golden-histogram)"
+mkdir -p "$TMP/golden-bad/broken"
+printf '{"schema": "rpg-factory.vfx-luma-histogram/1", "method": {"bins": {"count": 4}}, "aggregate": {"bins": [1, 1, 1, 1, 1, 1, 1, 1]}}\n' > "$TMP/golden-bad/broken/histogram.json"
+run "$STYLE" lint --style "$PROFILE" --recipe "$G_R" --stats "$L/good.stats.json" --golden "$TMP/golden-bad"; rc=$?
+[ $rc -eq 1 ] && [ "$(ids_in FAIL)" = golden-histogram ] && ev_of golden-histogram | grep -q 'broken: histogram.json method.bins.count 4 is not the 8 aggregate bins' \
+  && ok "lint golden-histogram: an anchor whose method.bins.count is not its bin count FAILs" || no "lint golden bad anchor: rc=$rc $(ev_of golden-histogram)"
+# layer-count and brightness-area grade against the effect's importance tier
+jq '(.meta.tags) |= map(if startswith("tier:") then "tier:ambient" else . end)' "$G_R" > "$TMP/ambient.vfxrecipe.json"
+lint --recipe "$TMP/ambient.vfxrecipe.json" --stats "$L/good.stats.json"
+[ "$(state_of layer-count)" = FAIL ] && [ "$(state_of brightness-area)" = FAIL ] \
+  && ev_of layer-count | grep -q 'tier ambient band 1..3' && ev_of brightness-area | grep -q 'tier ambient cap 0.02' \
+  && ok "lint layer-count and brightness-area: the same capture FAILs as an ambient effect (tier bands from the recipe tier tag)" \
+  || no "lint ambient tier: $(state_of layer-count) $(state_of brightness-area) $(ev_of layer-count)"
 
 # -- exit 3: a required input missing, unreadable or not of its format
 exit3() {  # exit3 <label> <grep pattern for stderr> -- <vfx_style args...>
@@ -317,6 +458,13 @@ exit3 "--style of another kind (a vfx-spec artifact)" 'style .*kind is' -- lint 
 printf 'not json {' > "$TMP/garbage.vfxrecipe.json"
 exit3 "recipe is not JSON" 'recipe .*not JSON' -- lint --style "$PROFILE" --recipe "$TMP/garbage.vfxrecipe.json"
 exit3 "show: style file missing" 'style .*cannot read' -- show --style "$TMP/missing.json"
+exit3 "--golden that is not a directory" 'golden .*not a directory' -- lint --style "$PROFILE" --recipe "$G_R" --golden "$TMP/no-golden"
+jq '.layer_count.primary.min = 9' "$PROFILE" > "$TMP/bad-layers.json"
+exit3 "style with a malformed capture v2 field (layer_count.primary min above max)" \
+  'missing or malformed: layer_count.primary \(min 9 > max 6\)' -- lint --style "$TMP/bad-layers.json" --recipe "$G_R"
+jq '.perf_budgets.windows.Ultra = {"max_gpu_ms_p95": 1}' "$PROFILE" > "$TMP/bad-perf.json"
+exit3 "show: style with a perf_budgets quality tier that is not High, Medium or Low" \
+  'perf_budgets.windows \(an object keyed by quality tier: High, Medium, Low\)' -- show --style "$TMP/bad-perf.json"
 exit3 "style with an unparsable vfx_graph" "missing or malformed: vfx_graph \('latest' is not a major.minor version\)" \
   -- lint --style "$L/bad-profile-vfx-graph.style.json" --recipe "$G_R"
 exit3 "style whose palette ramp names a colour not in its element's colors" \

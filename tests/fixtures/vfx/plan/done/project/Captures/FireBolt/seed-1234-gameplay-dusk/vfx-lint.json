@@ -18,7 +18,8 @@
   },
   "inspect": null,
   "stats": "project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json",
-  "spec": "authoring/vfx/specs/fire-bolt.md"
+  "spec": "authoring/vfx/specs/fire-bolt.md",
+  "golden": null
  },
  "element": "fire",
  "tier": "primary",
@@ -27,7 +28,7 @@
   "PASS": 13,
   "FAIL": 0,
   "WARN": 2,
-  "NOT_AVAILABLE": 4
+  "NOT_AVAILABLE": 13
  },
  "rows": [
   {
@@ -176,6 +177,69 @@
    "evidence": [
     "duration: recipe 1, spec 1",
     "phases: recipe anticipation 0.1, impact 0.3, dissipation 0.6, spec anticipation 0.1, impact 0.3, dissipation 0.6"
+   ]
+  },
+  {
+   "id": "layer-count",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no layer_count"
+   ]
+  },
+  {
+   "id": "value-structure",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no value_structure"
+   ]
+  },
+  {
+   "id": "white-reserved",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no white_reserved"
+   ]
+  },
+  {
+   "id": "palette-values",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no value_bands"
+   ]
+  },
+  {
+   "id": "brightness-area",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no brightness_area"
+   ]
+  },
+  {
+   "id": "budget-gpu-ms",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile perf_budgets set no max_gpu_ms_p95"
+   ]
+  },
+  {
+   "id": "budget-overdraw",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile perf_budgets set no max_overdraw_p99"
+   ]
+  },
+  {
+   "id": "tier-parity",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the capture has no quality_tiers (capture v2: one pass per quality tier)"
+   ]
+  },
+  {
+   "id": "golden-histogram",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no golden"
    ]
   }
  ]
