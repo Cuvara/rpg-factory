@@ -74,7 +74,7 @@
       },
       "dissipation": {
         "min": 0.35,
-        "max": 0.8
+        "max": 0.5
       },
       "sum_tolerance_seconds": 0.05
     },
@@ -112,7 +112,87 @@
       "lighting": "dusk",
       "seed": 1234
     },
-    "notes": []
+    "layer_count": {
+      "primary": {
+        "min": 4,
+        "max": 7
+      },
+      "secondary": {
+        "min": 2,
+        "max": 4
+      },
+      "ambient": {
+        "min": 1,
+        "max": 2
+      }
+    },
+    "value_structure": {
+      "min_core_to_fringe_ratio": 1.5
+    },
+    "white_reserved": {
+      "max_near_white_fraction": 0.02,
+      "max_outside_core_fraction": 0
+    },
+    "value_bands": [
+      {
+        "name": "dark",
+        "min": 0.05,
+        "max": 0.35
+      },
+      {
+        "name": "mid",
+        "min": 0.35,
+        "max": 0.7
+      },
+      {
+        "name": "light",
+        "min": 0.7,
+        "max": 0.95
+      }
+    ],
+    "brightness_area": {
+      "primary": {
+        "max": 0.25
+      },
+      "secondary": {
+        "max": 0.12
+      },
+      "ambient": {
+        "max": 0.05
+      }
+    },
+    "perf_budgets": {
+      "android": {
+        "High": {
+          "max_gpu_ms_p95": 2.0,
+          "max_overdraw_p99": 6
+        },
+        "Medium": {
+          "max_gpu_ms_p95": 1.5,
+          "max_overdraw_p99": 4
+        },
+        "Low": {
+          "max_gpu_ms_p95": 1.0,
+          "max_overdraw_p99": 3
+        }
+      }
+    },
+    "golden": {
+      "max_histogram_distance": 0.25,
+      "dir": "../golden"
+    },
+    "notes": [
+      "Style bible: see skills/vfx/references/style-profile.md section Style bible (scenario-labs/skills expert notes, MIT, commit 0a105d2; THIRD-PARTY.md). Replace each TBD line below with the project's value, or delete the line; a profile goes to review with no TBD left.",
+      "Measured fields: layer_count, value_structure, white_reserved, value_bands, brightness_area, perf_budgets and golden are starting values with no measured capture behind them. Tune each against the first approved effects, set one value per platform and quality tier you ship, and add golden anchors under vfx/golden/; delete a field you will not grade (its lint row is then NOT_AVAILABLE).",
+      "Pillars: TBD three concrete, observable pillars of the game's effect look, one sentence each that a reviewer answers yes or no on a frame (not 'stylized' or 'realistic').",
+      "Palette values: TBD no palette colour is #FFFFFF or #000000 or a 255 channel at full saturation; near white, never white; white is reserved for UI. Review: value_bands and white_reserved grade the capture, not the palette hex values.",
+      "Brightness tiers: TBD name the effects of each tier: ambient (idle), secondary (basic, defensive), primary (damaging, game changer, ultimate); the frequent effects are dimmer. Review: the copy count on screen.",
+      "Core and fringe: TBD per element assign colors roles core (lightest, least saturated, highest intensity of its tier), body (main colour) and edge (saturated fringe); name the dark saturated halo colour if the element has one. Review: spatial role placement and fringe saturation; value_structure grades the core against the fringe on the capture.",
+      "Over-life ramp: palette.elements.<name>.ramp lists colour names in temporal birth-to-death order. The example fire ramp starts hot at core, cools through body and dies at edge; these names also label spatial roles, whose placement is described separately above.",
+      "60/30/10: TBD per element name the dominant (60), secondary (30) and accent (10) palette colour; the accent sits near the focal point.",
+      "Timing: dissipation is capped at 0.5 of the duration so, with only the three profile phases, it is never longer than anticipation plus impact; an extra phase is read by the reviewer.",
+      "Blow-out: no stacked additive duplicates; saturation comes from an alpha-blended layer behind the additive core, which is why outputs.blend_modes allows Additive and AlphaPremultiplied. Review: duplicates inside the layer_count band, popcorning and spawn order."
+    ]
   }
 }
 ---

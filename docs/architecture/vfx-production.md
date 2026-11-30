@@ -4,8 +4,9 @@ How one visual effect goes from an approved style profile to a reviewed delivery
 part, and what stays with a person. This page is the overview; each fact has one canonical copy that it links to:
 
 - Rules and steps of the lead: `skills/vfx/SKILL.md` and `skills/vfx/references/production-loop.md`.
-- Technology of the engine leg: `skills/vfx-graph/SKILL.md` and its references (`recipe-format.md`, `capture.md`,
-  `vfxgraph-review.md`).
+- Technology of the engine leg: `skills/vfx-graph/SKILL.md` and its references (`recipe-format.md` with its sections
+  "VFX Graph rules" and "Runtime API", `capture.md`, `critique.md`). Craft knowledge of the lead: `skills/vfx/references/`
+  (`techniques.md` for layers, timing and the authoring method; `style-profile.md` with its section "Style bible").
 - Domain rules, checks and gates: [VFX domain](domains/vfx.md).
 - The plan engine: `scripts/vfx/vfx_plan.py` with its rules in `scripts/vfx/data/plan.json`
   (`/rpg-factory:vfx-plan`).
