@@ -6296,7 +6296,7 @@ def cmd_agents(a, reg):
         pr.mark(plan, agent, a.reason if a.down else None)
     out = pr.available(pipe, plan)
     # warning only: hook trust never changes availability (docs/codex.md "Hooks trust prompt")
-    trust = pr.codex_hooks_trust(plan_checkouts(plan, reg)) if "codex" in pipe["agents"] else None
+    trust = pr.codex_hooks_trust(hook_trust_checkouts(plan, reg)) if "codex" in pipe["agents"] else None
     if a.json:
         if trust is not None and isinstance(out.get("codex"), dict):
             # under the codex entry, so every top-level value stays an agent; copies, never the memoized table
@@ -6310,11 +6310,13 @@ def cmd_agents(a, reg):
     return 0
 
 
-def plan_checkouts(plan, reg):
-    """The existing directories of the plan's repos (plan.repos keys, then task repos), in plan order. A repo whose
-    path cannot be resolved is skipped: this only feeds read-only warnings."""
+def hook_trust_checkouts(plan, reg):
+    """The directories where the plan's Codex sessions start, for the hook-trust warning of `agents`: the main
+    checkout of each plan repo (plan.repos keys, then task repos, in plan order), then every plan checkout of
+    `plan_checkouts` (task worktrees, the integration checkout and their Orca children). A repo whose path cannot be
+    resolved is skipped: this only feeds read-only warnings."""
     keys = list(plan.get("repos") or {})
-    keys += [t["repo"] for t in plan.get("tasks", []) if isinstance(t.get("repo"), str)]
+    keys += [t["repo"] for t in plan.get("tasks", []) if isinstance(t, dict) and isinstance(t.get("repo"), str)]
     out = []
     for key in dict.fromkeys(keys):
         try:
@@ -6322,9 +6324,19 @@ def plan_checkouts(plan, reg):
                 path = repo_info(plan, reg, key)["path"]
         except SystemExit:
             continue
-        if path and os.path.isdir(path) and path not in out:
+        if path and os.path.isdir(path):
             out.append(path)
-    return out
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            out += list(plan_checkouts(plan, reg).values())
+    except SystemExit:
+        pass
+    seen, rows = set(), []
+    for path in out:
+        if _canon(path) not in seen:
+            seen.add(_canon(path))
+            rows.append(path)
+    return rows
 
 
 def main():

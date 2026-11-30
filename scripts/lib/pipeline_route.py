@@ -268,7 +268,7 @@ def _trust_source(source, hooks_file):
     with plugin id rpg-factory or rpg-factory@..., or the absolute path of this checkout's hooks file."""
     plugin, sep, rel = source.partition(':')
     if sep and (plugin == 'rpg-factory' or plugin.startswith('rpg-factory@')) \
-            and rel.replace('\\', '/').lstrip('./') == CODEX_HOOKS:
+            and rel.replace('\\', '/').removeprefix('./') == CODEX_HOOKS:
         return True
     return _norm_path(source) == _norm_path(hooks_file)
 
