@@ -270,6 +270,11 @@ ids_in() { q "[.rows[] | select(.state == \"$1\") | .id] | join(\",\")"; }
 lint --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json" --stats "$L/good.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?
 [ $rc -eq 0 ] && [ "$(q .schema)" = rpg-factory.vfx-lint/1 ] && [ "$(q .status)" = PASS ] \
   && ok "lint good, all inputs: exit 0, rpg-factory.vfx-lint/1, status PASS" || no "lint good: rc=$rc status=$(q .status) $(head -c 200 "$TMP/err")"
+STATS_SHA="$(python3 -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$L/good.stats.json")"
+[ "$(q '.inputs.stats | keys | join(",")')" = "path,sha256" ] && [ "$(q .inputs.stats.path)" = "$L/good.stats.json" ] \
+  && [ "$(q .inputs.stats.sha256)" = "$STATS_SHA" ] \
+  && ok "lint: inputs.stats records {path, sha256}, the digest of the stats.json bytes it read" \
+  || no "lint inputs.stats digest: $(q .inputs.stats) want $STATS_SHA"
 [ "$(q 'keys_unsorted | join(",")')" = "schema,effect,style,inputs,element,tier,status,counts,rows" ] \
   && ok "lint JSON has the rpg-factory.vfx-lint/1 keys in order" || no "lint keys: $(q 'keys_unsorted')"
 [ "$(q '[.rows[].id] | join(",")')" = "$RULES" ] && ok "lint: one row per rule, the $NRULES rule ids in order" \
@@ -294,6 +299,8 @@ lint --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json"; rc=$?
 [ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "budget-alive,capture-conditions,spec-match,$V2_RULES" ] \
   && ok "lint without --stats and --spec: budget-alive, capture-conditions, spec-match and the capture v2 rows NOT_AVAILABLE" \
   || no "lint recipe+inspect: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
+[ "$(q '.inputs.stats')" = null ] && ok "lint without --stats: inputs.stats is null (no capture digest)" \
+  || no "lint without --stats: inputs.stats=$(q .inputs.stats)"
 lint --recipe "$L/good.vfxrecipe.json" --stats "$L/good.stats.json"; rc=$?
 [ $rc -eq 0 ] && [ "$(q '[.rows[] | select(.id == ("budget-alive","capture-conditions","recipe-hash")) | .state] | join(",")')" = "PASS,PASS,PASS" ] \
   && ok "lint with --stats alone: budget-alive, capture-conditions, recipe-hash graded from the capture" \

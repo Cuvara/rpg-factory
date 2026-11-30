@@ -15,7 +15,9 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        found under a Captures/ folder of a registered repo root, equal to it; a .vfx asset without
                        capture evidence is HUMAN_REQUIRED); vfx-asset-style-lint (the lint is bound to the profile's
                        current git blob revision and to the capture's stats hash: the lint report found next to the
-                       capture is recomputed with vfx_style.py lint and must agree; a mismatch is FAIL, a report or
+                       capture is recomputed with vfx_style.py lint and must agree; the report's inputs.stats
+                       {path, sha256} digest recorded at lint time must be the capture's stats hash and the file at
+                       that path; a mismatch is FAIL, a legacy bare-path inputs.stats is a WARN, a report or
                        capture that cannot be found is NOT_AVAILABLE); vfx-asset-textures (every game texture names an
                        approved gen-run with a verified approval whose outputs hold its output hash, or is source
                        procedural: its file, the entry sha256 and its provenance JSON (generator, version, params,
@@ -434,15 +436,34 @@ def style_lint_check(artifact, spec, ctx, specs):
         fails.append("lint.state %s differs from the report status %s" % (lint["state"], report.get("status")))
     if isinstance(graded, dict) and graded.get("id") not in (None, profile_id):
         fails.append("the report graded style %s, not %s" % (graded.get("id"), profile_id))
-    if not inputs.get("stats"):
+    stats_in = inputs.get("stats")
+    stats_rel, stats_sha = None, None
+    if isinstance(stats_in, dict):
+        # vfx_style.py lint records {path, sha256}: the digest of the stats.json bytes it graded.
+        stats_rel, stats_sha = stats_in.get("path"), stats_in.get("sha256")
+        if not _is_sha256(stats_sha):
+            fails.append("the report's inputs.stats.sha256 %r is not a SHA-256: lint again with --stats <stats.json>" % (stats_sha,))
+            stats_sha = None
+        elif stats_sha != capture["stats_hash"]:
+            fails.append("the report's inputs.stats.sha256 %s is not the capture's stats_hash %s: the lint graded another capture"
+                         % (stats_sha[:12], capture["stats_hash"][:12]))
+    elif isinstance(stats_in, str) and stats_in:
+        stats_rel = stats_in
+        warns.append("the report's inputs.stats is a bare path (legacy, no digest recorded at lint time): lint again "
+                     "with the current vfx_style.py to bind the capture")
+    else:
         fails.append("the lint report graded no capture (inputs.stats is null): lint with --stats <stats.json>")
     if recipe_in.get("sha256") != stats.get("recipe_sha256"):
         fails.append("the report's recipe sha256 %s is not the capture's recipe_sha256 %s" % (recipe_in.get("sha256"), stats.get("recipe_sha256")))
     bases = _bases(ctx, stats_path, report_path)
-    if inputs.get("stats"):
-        resolved = _resolve(inputs["stats"], bases)
-        if resolved is not None and _sha256_file(resolved) != capture["stats_hash"]:
-            fails.append("the report's inputs.stats %s is not the capture with stats_hash" % inputs["stats"])
+    resolved = _resolve(stats_rel, bases)
+    if resolved is not None:
+        digest = _sha256_file(resolved)
+        if stats_sha is not None and digest != stats_sha:
+            fails.append("the report's inputs.stats %s changed after the lint ran (sha256 %s, recorded %s)"
+                         % (stats_rel, digest[:12], stats_sha[:12]))
+        elif digest != capture["stats_hash"]:
+            fails.append("the report's inputs.stats %s is not the capture with stats_hash" % stats_rel)
     if fails:
         return _grade("vfx-asset-style-lint", fails, warns)
     recomputed, why = _relint(ctx, inputs, recipe_in, profile_path, stats_path, specs, bases)

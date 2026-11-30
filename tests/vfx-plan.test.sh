@@ -331,6 +331,34 @@ patch_json '.inputs.stats = .inputs.stats.path' "$LINT"; printf '\n' >> "$CAP/st
   && ok "lint: a path-only report with stats.json overwritten after lint is not DONE" \
   || no "lint path-only overwritten: rc=$rc $(steps) lint=$(q .context.lint)"
 
+# A real vfx_style.py lint result completes the lint step: a profile with perf budgets and a golden threshold, a
+# capture with gpu_platform and a luminance histogram, and --golden on a fixture anchor give every required row.
+reset_work
+py - "$W/done/authoring/vfx/style/vfx-style.md" "$TMP/perf-style.md" "$CAP/stats.json" <<'PY'
+import json, re, sys
+src, dst, stats = sys.argv[1:]
+text = open(src, encoding="utf-8").read(); m = re.match(r"---json\s*\n(.*?)\n---", text, re.S); obj = json.loads(m.group(1))
+obj["spec"]["perf_budgets"] = {"desktop": {q: {"max_gpu_ms_p95": 1.0, "max_overdraw_p99": 8.0} for q in ("High", "Medium", "Low")}}
+obj["spec"]["golden"] = {"max_histogram_distance": 0.5}
+open(dst, "w", encoding="utf-8", newline="\n").write("---json\n" + json.dumps(obj, indent=1) + "\n---\n" + text[m.end():])
+cap = json.load(open(stats, encoding="utf-8")); cap["gpu_platform"] = "desktop"; cap["luminance"] = {"histogram": [60, 15, 10, 6, 4, 3, 1, 1]}
+open(stats, "w", encoding="utf-8", newline="\n").write(json.dumps(cap, indent=1))
+PY
+run "$STYLE" lint --style "$TMP/perf-style.md" --recipe "$REC" --stats "$CAP/stats.json" --golden "$FX/golden/ember-burst"; rc=$?
+cp "$TMP/o.json" "$LINT"
+LINT_STATS_SHA="$(jq -r .inputs.stats.sha256 "$LINT")"
+wplan; rc2=$?
+[ $rc -eq 0 ] && [ $rc2 -eq 0 ] && [ "$(q '.steps[5].state')" = DONE ] && [ "$(q '.context.lint.stats_hash')" = "$LINT_STATS_SHA" ] \
+  && [ "$LINT_STATS_SHA" = "$(q '.context.capture.sha256')" ] && [ "$(q '.context.lint.recipe_sha256')" = "$(q '.context.recipe.sha256')" ] \
+  && q '.steps[5].evidence[-1]' | grep -q 'lint bound to recipe sha256 .* and current capture' \
+  && ok "lint: a real vfx_style.py lint result (inputs.stats {path, sha256}, every required row) completes the lint step" \
+  || no "lint real result DONE: rc=$rc/$rc2 $(steps) lint=$(q .context.lint) $(q '.steps[5].evidence')"
+# The same real lint result after stats.json is overwritten at its path: the recorded digest no longer matches.
+printf '\n' >> "$CAP/stats.json"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[5].state')" = STALE ] && [ "$(q '.context.lint.stats_hash')" = "$LINT_STATS_SHA" ] \
+  && ok "lint: the real lint result goes STALE when stats.json changes after it ran" \
+  || no "lint real result overwritten: rc=$rc $(steps) lint=$(q .context.lint)"
+
 reset_work
 rm -f "$REVIEW"; wplan; rc=$?
 [ $rc -eq 0 ] && [ "$(q '.steps[6].state')" = NEEDS_APPROVAL ] && [ "$(q .current_step)" = review ] \

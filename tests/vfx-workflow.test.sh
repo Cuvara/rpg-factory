@@ -142,6 +142,17 @@ bad=clone(sspec); bad['spec']['style']='VFX-style-missing'; expect('spec unknown
 bad=clone(sspec); bad['spec']['platforms']['desktop']=clone(bad['spec']['platforms']['android']); expect('spec platform the profile does not budget',state(bad,'vfx-spec-style'),'WARN')
 # vfx-asset evidence: capture, style lint and textures, bound to the fixture's files.
 stats=json.loads((cap/'stats.json').read_text(encoding='utf-8'))
+# The check re-lints, so the report next to the capture is what vfx_style.py lint prints on this work copy (the
+# canned plan fixture report carries perf/golden rows its profile cannot reproduce). It records inputs.stats
+# {path, sha256}: the digest of the stats.json it read.
+import subprocess
+out=subprocess.run([sys.executable,'-B',str(root/'scripts/vfx/vfx_style.py'),'lint','--style',str(auth/style_rel),
+    '--recipe',str(project/'Effects/FireBolt/FireBolt.vfxrecipe.json'),'--stats',str(cap/'stats.json'),'--spec',str(auth/spec_rel)],
+    capture_output=True,text=True)
+assert out.returncode==0,(out.returncode,out.stderr)
+report=json.loads(out.stdout)
+assert report['status']=='WARN' and report['inputs']['stats']=={'path':str(cap/'stats.json'),'sha256':sha(cap/'stats.json')},report['inputs']
+(cap/'vfx-lint.json').write_text(out.stdout,encoding='utf-8',newline='\n')
 good=clone(fasset); good['spec'].update(
     capture={'stats_hash':sha(cap/'stats.json'),'seed':stats['seed'],'alive_peak':stats['alive']['peak'],'contact_sheet_hash':stats['contact_sheet']['sha256']},
     style={'profile_id':'VFX-style-001','blob_revision':blob(auth/style_rel)},
@@ -180,9 +191,38 @@ original=(cap/'stats.json').read_bytes(); edited=json.loads(original); edited['a
 (cap/'stats.json').write_text(json.dumps(edited,indent=2),encoding='utf-8',newline='\n')
 bad=clone(good); bad['spec']['capture'].update(stats_hash=sha(cap/'stats.json'),alive_peak=5000)
 expect('lint stale against the capture',state(bad,'vfx-asset-style-lint'),'FAIL')
-assert any('budget-alive' in x for x in reasons(bad,'vfx-asset-style-lint')),reasons(bad,'vfx-asset-style-lint')
+# The {path, sha256} digest recorded at lint time no longer matches: the lint graded another capture and the
+# file at its path changed after the lint ran.
+why=reasons(bad,'vfx-asset-style-lint')
+assert any('graded another capture' in x for x in why),why
+assert any('changed after the lint ran' in x for x in why),why
 expect('old stats hash no longer found',state(good,'vfx-asset-style-lint'),'NOT_AVAILABLE')
+# A legacy report (inputs.stats a bare path, no digest) is re-linted on the edited capture: the rows differ.
+report_bytes=(cap/'vfx-lint.json').read_bytes(); legacy=json.loads(report_bytes)
+legacy['inputs']['stats']=legacy['inputs']['stats']['path']
+(cap/'vfx-lint.json').write_text(json.dumps(legacy,indent=1),encoding='utf-8',newline='\n')
+bad['spec']['lint']['report_hash']=sha(cap/'vfx-lint.json')
+expect('legacy lint stale against the capture',state(bad,'vfx-asset-style-lint'),'FAIL')
+why=reasons(bad,'vfx-asset-style-lint')
+assert any('budget-alive' in x for x in why),why
+assert any('bare path (legacy' in x for x in why),why
 (cap/'stats.json').write_bytes(original)
+# The same legacy report on the unchanged capture: a WARN naming the legacy form, never a FAIL by itself.
+legacy_ok=clone(good); legacy_ok['spec']['lint']['report_hash']=sha(cap/'vfx-lint.json')
+expect('legacy bare-path lint report',state(legacy_ok,'vfx-asset-style-lint'),'WARN')
+assert any('bare path (legacy' in x for x in reasons(legacy_ok,'vfx-asset-style-lint')),reasons(legacy_ok,'vfx-asset-style-lint')
+(cap/'vfx-lint.json').write_bytes(report_bytes)
+# Digest form: the recorded sha256 matches the capture -> the good case above (WARN only from lint.state WARN);
+# a recorded digest that is not the capture's stats_hash, or not a SHA-256, FAILs.
+for label,value,needle in (('lint digest of another capture','7'*64,'graded another capture'),
+                           ('lint digest malformed','not-a-digest','is not a SHA-256')):
+    other=json.loads(report_bytes); other['inputs']['stats']['sha256']=value
+    (cap/'vfx-lint.json').write_text(json.dumps(other,indent=1),encoding='utf-8',newline='\n')
+    case=clone(good); case['spec']['lint']['report_hash']=sha(cap/'vfx-lint.json')
+    expect(label,state(case,'vfx-asset-style-lint'),'FAIL')
+    assert any(needle in x for x in reasons(case,'vfx-asset-style-lint')),(label,reasons(case,'vfx-asset-style-lint'))
+(cap/'vfx-lint.json').write_bytes(report_bytes)
+assert not any('legacy' in x or 'changed after' in x for x in reasons(good,'vfx-asset-style-lint')),reasons(good,'vfx-asset-style-lint')
 # textures
 expect('textures without verified approval past draft',state(good,'vfx-asset-textures',ctx_for(approval={'state':'missing','reasons':['no record']})),'FAIL')
 draft=clone(good); draft['status']='draft'
@@ -326,7 +366,8 @@ gres=plugin._vfx_style().lint({'--style':str(auth/'vfx/style/golden.md'),'--reci
 assert gres['status'] in ('PASS','WARN'),gres['status']
 assert any(r['id']=='golden-histogram' and r['state']=='PASS' for r in gres['rows']),[r for r in gres['rows'] if r['id']=='golden-histogram']
 gres['inputs'].update(recipe={'path':'project/Effects/Golden1/Golden1.vfxrecipe.json','sha256':gres['inputs']['recipe']['sha256']},
-    stats='project/Captures/Golden1/seed-1234-gameplay-dusk/stats.json',golden='project/Golden')
+    stats={'path':'project/Captures/Golden1/seed-1234-gameplay-dusk/stats.json','sha256':gres['inputs']['stats']['sha256']},golden='project/Golden')
+assert gres['inputs']['stats']['sha256']==sha(gcap/'stats.json'),gres['inputs']['stats']
 def golden_asset(report):
     (gcap/'vfx-lint.json').write_text(json.dumps(report,indent=2),encoding='utf-8',newline='\n')
     a=clone(good); gs=json.loads((gcap/'stats.json').read_text(encoding='utf-8'))
