@@ -238,7 +238,7 @@ python3 -B "$CMD" assetgen defringe --run "$TMP/x-001" >/dev/null 2>"$TMP/err"; 
 python3 -B "$CMD" assetgen finalize --run "$TMP/x-001" >/dev/null 2>"$TMP/err"; rc=$?
 [ $rc -eq 2 ] && grep -q "finalize writes into a run directory" "$TMP/err" && ok "assetgen finalize is not exposed through factory-cmd (exit 2)" || no "assetgen finalize rc=$rc: $(head -2 "$TMP/err")"
 python3 -B "$CMD" assetgen "approve-record --run $TMP/x-001 --by Dana" >/dev/null 2>"$TMP/err"; rc=$?
-[ $rc -eq 2 ] && grep -q "approve-record writes a person's approval record: the asset-gen skill runs it only on that person's explicit word" "$TMP/err"   && ok "assetgen approve-record is not exposed through factory-cmd (exit 2, only on the person's explicit word)" || no "assetgen approve-record rc=$rc: $(head -2 "$TMP/err")"
+[ $rc -eq 2 ] && grep -q "approve-record writes a person's approval record: the asset-gen skill runs it only on that person's explicit word" "$TMP/err"   && grep -q "vfx-visual-review of a vfx-asset: scripts/assetgen/approval.py approve-record --artifact" "$TMP/err"   && ok "assetgen approve-record is not exposed through factory-cmd (exit 2, only on the person's explicit word; names approval.py for a vfx-asset)" || no "assetgen approve-record rc=$rc: $(head -2 "$TMP/err")"
 # style lock: drift is read-only and forwarded (--authoring defaults to the workspace authoring repo);
 # review-cmd --run RUN-ID resolves under the workspace authoring repo (--authoring defaulted), from any directory
 rd="$WS/game-authoring/assetgen/runs/cmd-icon-001"; mkdir -p "$rd"

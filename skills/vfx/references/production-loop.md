@@ -31,11 +31,12 @@ approves on its own.
 | `vfx-flipbook` | animated sheet, a 4 x 4 grid of frames |
 | `vfx-sprite` | one centred glow, flare, puff or debris shape |
 | `vfx-trail` | landscape strip, tileable on the x axis only |
-| `vfx-noise-tileable` | grayscale noise, tileable on both axes (art-directed grunge or erosion shapes) |
 | `vfx-albedo-variation` | colour variation of an existing albedo or debris surface |
 
-  - Data maps (masks, gradients, distortion fields, exact-value ramps) never go through AI: the engine leg makes them
-    procedurally and records provenance (source, parameters and SHA-256). A texture is one or the other.
+  - Data maps (noise, masks, gradients, distortion fields, exact-value ramps) never go through AI: the engine leg
+    makes them procedurally and records provenance (source, parameters and SHA-256). A texture is one or the other.
+  - `vfx-noise-tileable` is legacy only: it stays so that existing gen-runs still resolve. It is not a new-run
+    choice; never start a run with it (noise is a data map).
 - All AI purposes render on an opaque pure-black background. Alpha extraction, channel packing and the power-of-two
   resize are not asset-gen's job: the engine leg applies them with com.cuvara.vfx `import-texture`, which records the
   source and output SHA-256.
@@ -82,7 +83,9 @@ approves on its own.
   `SAME_MODEL` when it is a fresh context of the same model); record both.
 - The critique grades three parts: Part 1 numbers (no eyes needed), Part 2 fixed-time frames (look at them: A gameplay
   read and B craft), Part 3 honesty. Every required A and B row needs a grade and the deciding frame or number. The
-  tier column of the schema holds A, B, C or D; budget rows (section E of the rubric) are recorded with tier D.
+  tier column of the schema holds A, B, C, D or E. Record new budget and performance rows (section E of the rubric)
+  with tier E. Tier D on a budget row is legacy: critiques written before tier E existed stay valid, but new rows do
+  not use it.
 - The step is not DONE when `grader_session` equals `builder_session` (FAIL: the builder cannot be the critic), when
   `stats_hash` is not the current capture's (STALE), or when any row is FAIL, ungraded or without evidence. A FAIL
   goes back to `compose` with the row ids; the owner is not shown the effect. The builder never records its own pass.
@@ -113,6 +116,8 @@ approves on its own.
   sheet, the critique and the lint rows stand in until it exists): Showcase station, side-by-side sheet against the
   stored references, the critique, the lint and perf rows per tier, and a replay. The owner judges look,
   readability, overdraw and frame time. These stay `HUMAN_REQUIRED` in every check.
+- The review binds one `vfx-asset` revision, so write that record first (section 8) with status `review` or
+  `reviewed` and `binding_values: true`; any edit after the yes is another revision.
 - After the owner's explicit yes for this asset revision, the run lead records it (see below). A change to the
   recipe, capture or textures after the yes makes the review STALE.
 
@@ -140,11 +145,24 @@ WARNs while the record is a draft and FAILs past it. Look, readability, overdraw
 ## Approval after the owner's yes
 
 Two steps end at the owner: `look-target` and `review`. In both the owner gives an explicit yes in chat and does
-nothing else. Then the run lead (not a worker, not the critic, not the builder):
+nothing else. Then the run lead (not a worker, not the critic, not the builder) records the yes and commits it:
 
-1. runs `approve-record` for each gen-run (`look-target`) or for the asset revision (`review`), and sets the
-   references to `approved`;
-2. makes the SSH-signed commit with the owner's key (the approver key registered for the domain).
+1. Record it in the authoring repo.
+   - `look-target`: for each gen-run, `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/assetgen.py approve-record
+     --run <run dir> --by <principal>` (sets `run.md` to approved, writes
+     `approvals/AGEN-<run id>/assetgen-approval-<rev>.json`); then set each reference's `ref.json` status to `approved`.
+   - `review`: for the vfx-asset revision the owner saw, `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/approval.py
+     approve-record --artifact <authoring>/vfx/assets/<effect>.md --by <principal> [--note <text>]`. It sets the
+     asset's status from `review` or `reviewed` to `approved` and writes
+     `approvals/<VFX id>/vfx-visual-review-<rev>.json` = `{artifact, gate, scope, rev, date, by, note}`, where `rev`
+     is the git blob id of the approved asset: the record `artifact-trace` verifies and the plan's `review` step
+     reads. It refuses a document that is not a `vfx-asset`, an agent name and a `--by` that is not a registered
+     approver principal of domain `vfx` (registry `domains.vfx.approvers`); a refusal writes nothing.
+2. Commit it: stage only the changed artifacts and their new records, and commit them together with `git commit -S`,
+   signed with the owner's key (the approver key registered for the domain; its principal is `--by`). The message
+   has no `Co-Authored-By` trailer naming an agent: `artifact-trace` rejects such an approval commit. Until that
+   commit the checks report "approval present but not committed/signed". Do not edit the artifact or the record
+   before it.
 
 Never tell the owner to commit, sign or run a command. Without the yes nothing is approved; a yes for one revision
 does not cover another.

@@ -14,3 +14,4 @@
 ### Fixed
 
 - `/rpg-factory:vfx-lint` (factory-cmd.py, commands/vfx-lint.md) passes `--golden` to vfx_style.py lint, so the golden-histogram row can be graded.
+- The owner's Play-mode review of a vfx-asset can be recorded: `scripts/assetgen/approval.py approve-record --artifact <vfx-asset> --by <principal>` sets the asset to approved and writes `approvals/<id>/vfx-visual-review-<rev>.json`, the record artifact-trace verifies and vfx_plan.py step 7 reads. It refuses another kind, an agent name and a principal that is not a registered approver of domain vfx. production-loop.md and plan.json give the exact procedure (record, then one SSH-signed commit without an agent co-author trailer); production-loop.md records new budget rows with critique tier E (D is legacy) and lists `vfx-noise-tileable` as legacy only.

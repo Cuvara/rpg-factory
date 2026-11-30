@@ -123,7 +123,7 @@
    "title": "Reference board and texture sources approved",
    "lead_domain": "vfx",
    "lead_skill": "vfx",
-   "action": "show the owner the reference board (stored frames for anticipation, contact, spread and decay) and the texture sources together; use rpg-factory:asset-gen for art gen-runs and provenance for procedural data maps. After the owner's explicit yes in chat, the run lead runs approve-record for each gen-run and sets the refs to approved, in one SSH-signed commit with the owner's key; no agent approves on its own"
+   "action": "show the owner the reference board (stored frames for anticipation, contact, spread and decay) and the texture sources together; use rpg-factory:asset-gen for art gen-runs and provenance for procedural data maps. After the owner's explicit yes in chat, the run lead runs scripts/assetgen/assetgen.py approve-record --run <run dir> --by <principal> for each gen-run, sets the refs to approved and commits them together with git commit -S signed with the owner's key (no agent Co-Authored-By trailer); no agent approves on its own"
   },
   {
    "id": "compose",
@@ -158,7 +158,7 @@
    "title": "Owner Play-mode review with the review kit",
    "lead_domain": "vfx",
    "lead_skill": "vfx",
-   "action": "show the owner Tools~/vfxcli.py review <effect>: Showcase station, side-by-side sheet, critique, lint and perf per tier, and replay; vfx-visual-review is human-only. After the person's explicit yes for this asset revision, the run lead runs approve-record and makes the SSH-signed commit with the owner's key; no agent approves on its own"
+   "action": "show the owner Tools~/vfxcli.py review <effect>: Showcase station, side-by-side sheet, critique, lint and perf per tier, and replay; vfx-visual-review is human-only. Write the vfx-asset record first (status review or reviewed, binding_values true): the review binds that revision. After the person's explicit yes in chat for this asset revision, the run lead runs scripts/assetgen/approval.py approve-record --artifact <vfx-asset file> --by <principal> (status approved, approvals/<id>/vfx-visual-review-<rev>.json) and commits the asset and the record together with git commit -S signed with the owner's key (no agent Co-Authored-By trailer); no agent approves on its own"
   },
   {
    "id": "record",

@@ -2,7 +2,9 @@
 # VFX production helpers: the vfx-style profile schema and the capture mirror, scripts/vfx/vfx_style.py show and
 # lint (every rule PASS, FAIL and NOT_AVAILABLE, exit codes 0, 1, 2, 3; fixtures and their table in
 # tests/fixtures/vfx/lint/CASES.md), the VFX Graph text adapter scripts/adapters/vfx/vfxgraph.py, and that the
-# scripts need no network and no Unity (no socket, no subprocess).
+# scripts need no network and no Unity (no socket, no subprocess). Also approve-record for a vfx-asset
+# (scripts/assetgen/approval.py): its record passes artifact-trace and completes vfx_plan.py step 7; those runs use git
+# on a copy under $TMP, outside the no-subprocess sandbox.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../scripts/lib/compat.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
@@ -681,6 +683,86 @@ grep -q 'critique.md' "$VG/SKILL.md" && grep -qi 'reference frame' "$VG/SKILL.md
 grep -q 'critique.md' "$PL" && grep -qi 'reference frame' "$PL" && grep -q 'never a' "$PL" && grep -q 'FAIL, ungraded' "$PL" \
   && grep -q 'critique.md' "$VS/SKILL.md" && grep -q 'techniques.md' "$VS/SKILL.md" \
   && ok "skills: vfx production-loop.md and SKILL.md require the graded critique against reference frames before the owner review" || no "skills: vfx loop lacks the graded critique requirement"
+
+# -- approve-record for a vfx-asset (scripts/assetgen/approval.py): after the owner's explicit yes the run lead records
+# vfx-visual-review for the asset's current revision. These runs need git (and ssh-keygen for the signed commit), so they
+# run outside the no-subprocess sandbox (PYTHONPATH unset), on a git copy of the done plan fixture under $TMP.
+APPROVAL="$ROOT/scripts/assetgen/approval.py"; VPLAN="$ROOT/scripts/vfx/vfx_plan.py"; TRACE="$ROOT/scripts/checks/artifact-trace.py"
+host() { env -u PYTHONPATH python3 -B "$@"; }
+AW="$TMP/approve"; AA="$AW/done/authoring"; ASSET="$AA/vfx/assets/fire-bolt.md"; AREG="$AW/registry.json"
+mkdir -p "$AW"; cp -R "$FX/plan/done" "$AW/done"
+rm -f "$AA/approvals/VFX-asset-001/visual-review.json"
+# the delivery record before the review: status reviewed, binding_values true (artifact-trace then requires the gate)
+host - "$ASSET" <<'PY'
+import json, re, sys
+p = sys.argv[1]; text = open(p, encoding="utf-8").read()
+obj = json.loads(re.match(r"---json\n(.*?)\n---\n", text, re.S).group(1))
+obj["status"] = "reviewed"; obj["binding_values"] = True
+open(p, "w", encoding="utf-8", newline="\n").write("---json\n" + json.dumps(obj, indent=2) + "\n---\n")
+PY
+agit() { git -C "$AA" -c commit.gpgsign=false -c core.autocrlf=false "$@"; }
+agit init -q && agit config user.name "Fixture Person" && agit config user.email fixture@example.invalid \
+  && agit add -A && agit commit -qm "fixture authoring repo" || no "approve-record: git fixture repo"
+KEYOK=0
+if command -v ssh-keygen >/dev/null && ssh-keygen -q -t ed25519 -N '' -f "$AW/approver" -C fixture-approver >/dev/null 2>&1; then KEYOK=1
+  jq --arg key "$(cat "$AW/approver.pub")" '.domains.vfx.approvers = [{"principal": "fixture-approver", "ssh_public_key": $key}]' \
+    "$ROOT/registry.json" > "$AREG"
+else jq --arg key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyOnlyForTheRefusalCasesxxxxxxxxxxxx fixture" \
+    '.domains.vfx.approvers = [{"principal": "fixture-approver", "ssh_public_key": $key}]' "$ROOT/registry.json" > "$AREG"; fi
+jq '.domains.vfx.approvers[0].revoked = true' "$AREG" > "$AW/revoked.json"
+jq '.domains.vfx.human_gates = []' "$AREG" > "$AW/nogate.json"
+arec() { rm -f "$TMP/o.json" "$TMP/err"; host "$APPROVAL" approve-record "$@" > "$TMP/o.json" 2>"$TMP/err"; }
+untouched() { [ -z "$(agit status --porcelain)" ]; }
+vplan_review() { host "$VPLAN" --json --effect fire-bolt --root "$AA" --project "$AW/done/project" 2>/dev/null \
+  | jq -r '[.steps[] | select(.id == "review") | .state][0]'; }
+[ "$(vplan_review)" = NEEDS_APPROVAL ] && ok "approve-record: without a record the plan's review step is NEEDS_APPROVAL" \
+  || no "approve-record: review step before the record is $(vplan_review)"
+# refusals write nothing: no --by (exit 2), an agent name, the asset's agent author, an unregistered or revoked
+# approver, an unregistered gate (exit 1)
+arec --artifact "$ASSET" --registry "$AREG"; rc1=$?
+arec --artifact "$ASSET" --by claude-opus --registry "$AREG"; rc2=$?
+arec --artifact "$ASSET" --by author --registry "$AREG"; rc3=$?; grep -q 'agent author' "$TMP/err"; e3=$?
+arec --artifact "$ASSET" --by Dana --registry "$AREG"; rc4=$?; grep -q "not a registered approver of domain vfx" "$TMP/err"; e4=$?
+arec --artifact "$ASSET" --by fixture-approver --registry "$AW/revoked.json"; rc5=$?; grep -q "not a registered approver" "$TMP/err"; e5=$?
+arec --artifact "$ASSET" --by fixture-approver --registry "$AW/nogate.json"; rc6=$?; grep -q "gate vfx-visual-review is not registered" "$TMP/err"; e6=$?
+[ "$rc1 $rc2 $rc3 $e3 $rc4 $e4 $rc5 $e5 $rc6 $e6" = "2 1 1 0 1 0 1 0 1 0" ] && untouched \
+  && ok "approve-record refuses no --by (exit 2), an agent name, the asset's agent author, an unregistered or revoked approver and an unregistered gate (exit 1); nothing written" \
+  || no "approve-record refusals: $rc1 $rc2 $rc3/$e3 $rc4/$e4 $rc5/$e5 $rc6/$e6 $(head -c 300 "$TMP/err"; agit status --porcelain)"
+# a wrong kind is refused: the vfx-spec and the gen-run's run.md
+arec --artifact "$AA/vfx/specs/fire-bolt.md" --by fixture-approver --registry "$AREG"; rc1=$?; grep -q "is a vfx-spec 'VFX-spec-001', not a vfx-asset" "$TMP/err"; e1=$?
+arec --artifact "$AA/assetgen/runs/fire-bolt-glow-001/run.md" --by fixture-approver --registry "$AREG"; rc2=$?; grep -q "is a gen-run .*, not a vfx-asset" "$TMP/err"; e2=$?
+[ "$rc1 $e1 $rc2 $e2" = "1 0 1 0" ] && untouched \
+  && ok "approve-record --artifact refuses a vfx-spec and a gen-run (exit 1, not a vfx-asset); nothing written" \
+  || no "approve-record wrong kind: $rc1/$e1 $rc2/$e2 $(head -c 300 "$TMP/err"; agit status --porcelain)"
+# the record: status approved, approvals/VFX-asset-001/vfx-visual-review-<rev>.json with rev = git blob of the asset
+arec --artifact "$ASSET" --by fixture-approver --note "approved in Play mode" --registry "$AREG" --json; rc=$?
+AREV=$(agit hash-object vfx/assets/fire-bolt.md); AREC="$AA/approvals/VFX-asset-001/vfx-visual-review-$AREV.json"
+[ $rc -eq 0 ] && [ -f "$AREC" ] && [ "$(q .rev)" = "$AREV" ] && [ "$(q .changed)" = true ] \
+  && [ "$(jq -c '[.artifact, .gate, .scope, .rev, .by, .note]' "$AREC")" = "[\"VFX-asset-001\",\"vfx-visual-review\",\"vfx\",\"$AREV\",\"fixture-approver\",\"approved in Play mode\"]" ] \
+  && jq -e '.date | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")' "$AREC" >/dev/null && grep -q '"status": "approved"' "$ASSET" \
+  && [ "$(ls "$AA/approvals/VFX-asset-001")" = "vfx-visual-review-$AREV.json" ] \
+  && ok "approve-record --artifact: vfx-asset status approved, record {artifact, gate vfx-visual-review, scope vfx, rev = git blob of the asset, date, by, note} at the artifact-trace path" \
+  || no "approve-record write rc=$rc $(head -c 300 "$TMP/err"; head -c 300 "$TMP/o.json"; ls "$AA/approvals/VFX-asset-001" 2>&1)"
+[ "$(vplan_review)" = DONE ] && ok "approve-record: the written record completes the plan's review step (step 7 DONE)" \
+  || no "approve-record: review step after the record is $(vplan_review)"
+arec --artifact "$ASSET" --by fixture-approver --note "approved in Play mode" --registry "$AREG"; rc1=$?
+grep -q "^kept vfx/assets/fire-bolt.md: status approved" "$TMP/o.json"; e1=$?
+arec --artifact "$ASSET" --by fixture-approver --note "another note" --registry "$AREG"; rc2=$?; grep -q "is never overwritten" "$TMP/err"; e2=$?
+[ "$rc1 $e1 $rc2 $e2" = "0 0 1 0" ] && [ "$(jq -r .note "$AREC")" = "approved in Play mode" ] \
+  && ok "approve-record: the same record again is a no-op (asset kept), another note for that revision is refused" \
+  || no "approve-record immutability: $rc1/$e1 $rc2/$e2 $(head -c 300 "$TMP/err")"
+trace_line() { host "$TRACE" "$AA" --registry "$AREG" 2>&1 | grep ' VFX-asset-001 ' | head -1; }
+got=$(trace_line)
+[ "$got" = "HUMAN_REQUIRED VFX-asset-001 approval present but not committed/signed" ] \
+  && ok "artifact-trace: the uncommitted record is HUMAN_REQUIRED (present but not committed/signed)" || no "artifact-trace before commit: $got"
+if [ $KEYOK -eq 1 ] && agit add vfx/assets/fire-bolt.md approvals/VFX-asset-001 \
+   && agit -c gpg.format=ssh -c user.signingkey="$AW/approver" commit -S -qm "Approve VFX-asset-001 vfx-visual-review" >/dev/null 2>&1; then
+  got=$(trace_line)
+  [ "$got" = "PASS VFX-asset-001 trace and approvals verified" ] \
+    && ok "artifact-trace: the record committed with the approver's SSH signature passes (trace and approvals verified)" \
+    || no "artifact-trace after the signed commit: $got"
+  [ "$(vplan_review)" = DONE ] && ok "approve-record: the committed record keeps step 7 DONE" || no "review step after commit: $(vplan_review)"
+else echo "SKIP  artifact-trace with a signed approval commit: ssh-keygen or git SSH signing unavailable"; fi
 
 # -- nothing was written: fixtures, scripts and the state dir are byte for byte as before
 snapshot > "$TMP/after.txt"

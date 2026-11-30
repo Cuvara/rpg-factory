@@ -1,4 +1,5 @@
-"""Approval record of a gen-run for a person (assetgen.py approve-record) and the status rule of a re-run manifest.
+"""Approval record of a gen-run for a person (assetgen.py approve-record), the owner's vfx-visual-review of a vfx-asset
+revision (this file's CLI: approval.py approve-record --artifact) and the status rule of a re-run manifest.
 
 approve_record(run_dir, by, note=None, today=None) -> {"run_md", "approval", "rev", "status", "record"}
   For a person only: refuses an empty `by`, an agent or model name (stylelock.is_agent_name) and a name the run
@@ -13,6 +14,20 @@ approve_record(run_dir, by, note=None, today=None) -> {"run_md", "approval", "re
   the record are committed together in one SSH-signed commit with the person's key (the run lead makes it after the
   person's explicit yes in chat; until then the checks say "approval present but not committed/signed"). A run
   whose status is not proposed, review, reviewed or approved is refused.
+approve_vfx_asset(artifact, by, note=None, today=None, authoring=None, registry=None) -> {"artifact", "approval", "rev",
+  "status", "record", "changed", "warnings", "authoring"}
+  The owner's vfx-visual-review of one vfx-asset revision (`approval.py approve-record --artifact FILE`). Refuses what
+  approve_record refuses for a person (an empty `by`, an agent or model name, an author the asset records as an
+  agent), a document that is not a vfx-asset (kind and VFX- id), a `by` that is not a registered, unrevoked approver
+  principal with a key in registry domains.<domain>.approvers (artifact-trace verifies the signed commit against those
+  keys only; `registry` defaults to the plugin's registry.json), a gate the domain does not register, and a status
+  from which the registry's vfx-asset lifecycle cannot reach approved. Sets the front-matter status to approved (an
+  approved asset keeps its bytes), then writes <authoring>/approvals/<id>/vfx-visual-review-<rev>.json with rev = the
+  git blob id of the asset (as approve_record) and the fields {artifact, gate, scope = the asset's domain, rev, date,
+  by, note}: the path and content scripts/checks/artifact-trace.py approval() and scripts/vfx/vfx_plan.py step 7
+  read. <authoring> is the asset's git work tree (or `authoring`). Same immutability and commit rule as approve_record;
+  the approval commit carries no Co-Authored-By trailer naming an agent (artifact-trace rejects it). A record that
+  artifact-trace will not verify because binding_values is not true is written with a warning.
 keep_status(old_front, new_front) -> the status a re-run manifest writes: approved stays approved while nothing the
   approval binds changed (bound_changes is empty); any other earlier status stays while the outputs are the same;
   else (and without an earlier run.md) proposed.
@@ -32,6 +47,11 @@ import stylelock
 
 GATE = "assetgen-approval"  # registry domains.assetgen.human_gates
 APPROVABLE = ("proposed", "review", "reviewed", "approved")
+VFX_GATE = "vfx-visual-review"  # registry domains.vfx.human_gates
+VFX_KIND = "vfx-asset"
+VFX_ID = re.compile(r"\AVFX-[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+VFX_APPROVABLE = ("review", "reviewed", "approved")  # without a registry lifecycle: the states that reach approved
+PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FRONT = re.compile(r"\A---json[ \t]*\r?\n(.*?)\r?\n---(?:[ \t]*\r?\n|\Z)", re.S)
 STATUS_LINE = re.compile(r"^- Status: \S+", re.M)
 RUN_ID = re.compile(r"\A[a-z0-9][a-z0-9-]*-[0-9]{3}\Z")
@@ -136,27 +156,159 @@ def approve_record(run_dir, by, note=None, today=None):
     rev = blob_rev(authoring, "assetgen/runs/%s/run.md" % run_id, data)
     record = {"artifact": aid, "gate": GATE, "scope": front.get("domain") or "assetgen", "rev": rev, "date": today,
               "by": by, "note": note.strip() if isinstance(note, str) and note.strip() else None}
-    content = json.dumps(record, indent=2, ensure_ascii=True) + "\n"
     target = os.path.join(authoring, "approvals", aid, "%s-%s.json" % (GATE, rev))
+    write_record(target, record, "run.md")
+    if data != text.encode("utf-8"):
+        with open(path, "wb") as f:
+            f.write(data)
+    return {"run_md": path, "approval": target, "rev": rev, "status": "approved", "record": record}
+
+
+def write_record(target, record, what):
+    """Writes the approval record once. A record is immutable: the same record again is a no-op, another one (by, date
+    or note) for this revision of `what` is refused before the artifact is touched."""
+    content = json.dumps(record, indent=2, ensure_ascii=True) + "\n"
     if os.path.lexists(target):
-        # an approval record is immutable: the same approval again is a no-op, another one for this revision is refused
         try:
             with open(target, encoding="utf-8", newline="") as f:
                 existing = f.read()
         except (OSError, UnicodeDecodeError) as exc:
             raise ApprovalError("cannot read the existing approval record %s: %s" % (target.replace(os.sep, "/"), exc))
         if existing != content:
-            raise ApprovalError("approval record %s already exists for this revision of run.md with other content "
-                                "(by, date or note): an approval record is never overwritten; a changed run.md gets "
-                                "a new revision and a new record" % target.replace(os.sep, "/"))
+            raise ApprovalError("approval record %s already exists for this revision of %s with other content "
+                                "(by, date or note): an approval record is never overwritten; a changed %s gets "
+                                "a new revision and a new record" % (target.replace(os.sep, "/"), what, what))
+        return
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "x", encoding="utf-8", newline="\n") as f:
+        f.write(content)
+
+
+def load_registry(registry=None):
+    path = registry or os.path.join(PLUGIN_ROOT, "registry.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            reg = json.load(f)
+    except (OSError, ValueError) as exc:
+        raise ApprovalError("cannot read the registry %s: %s" % (str(path).replace(os.sep, "/"), exc))
+    if not isinstance(reg, dict):
+        raise ApprovalError("registry %s is not a JSON object" % str(path).replace(os.sep, "/"))
+    return reg
+
+
+def approver_principals(reg, domain):
+    """The principals registry domains.<domain>.approvers trusts: a key, not revoked, not listed in revoked_keys
+    (the cheap part of artifact-trace's filter; it also drops revoked fingerprints when it verifies the commit)."""
+    dom = (reg.get("domains") or {}).get(domain) or {}
+    revoked = set(dom.get("revoked_keys") or [])
+    out = []
+    for person in dom.get("approvers") or []:
+        if not isinstance(person, dict) or person.get("revoked") is True:
+            continue
+        key, principal = person.get("ssh_public_key"), person.get("principal")
+        if not isinstance(key, str) or not key.strip() or not isinstance(principal, str) or not principal.strip():
+            continue
+        if any(part in revoked for part in key.split()[1:]):
+            continue
+        out.append(principal)
+    return out
+
+
+def git_toplevel(path):
+    try:
+        r = subprocess.run(["git", "-C", path, "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = r.stdout.decode("utf-8", "replace").strip()
+    return os.path.abspath(out) if r.returncode == 0 and out else None
+
+
+def approve_vfx_asset(artifact, by, note=None, today=None, authoring=None, registry=None):
+    by = by.strip() if isinstance(by, str) else ""
+    if not by:
+        raise ApprovalError("approve-record needs --by NAME: the person who approved the asset in Play mode")
+    if stylelock.is_agent_name(by):
+        raise ApprovalError("%r is an agent or model name; only a person records vfx-visual-review" % by)
+    path = os.path.abspath(os.path.normpath(artifact))
+    shown = artifact.replace(os.sep, "/")
+    if not os.path.isfile(path):
+        raise ApprovalError("%s is not a file: --artifact names the vfx-asset document (<authoring>/vfx/assets/*.md)"
+                            % shown)
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ApprovalError("cannot read %s: %s" % (shown, exc))
+    try:
+        front, body = split_front(text)
+    except ApprovalError as exc:
+        raise ApprovalError("%s: %s" % (shown, str(exc).replace("run.md ", "the document ")))
+    kind, aid = front.get("kind"), front.get("id")
+    if kind == VFX_KIND and not (isinstance(aid, str) and VFX_ID.match(aid)):
+        raise ApprovalError("%s: vfx-asset id %r is not a VFX-<name> id" % (shown, aid))
+    if kind != VFX_KIND:
+        raise ApprovalError("%s is %s %r, not a vfx-asset: approve-record --artifact records only the owner's %s of "
+                            "a vfx-asset revision (a gen-run: assetgen.py approve-record --run)"
+                            % (shown, "a " + kind if isinstance(kind, str) else "kind", aid, VFX_GATE))
+    domain = front.get("domain") or "vfx"
+    authors = {a.get("id").strip().lower() for a in front.get("authors") or []
+               if isinstance(a, dict) and a.get("kind") == "agent" and isinstance(a.get("id"), str)}
+    if by.lower() in authors:
+        raise ApprovalError("%r is recorded in %s as an agent author; only a person records %s" % (by, aid, VFX_GATE))
+    reg = load_registry(registry)
+    dom = (reg.get("domains") or {}).get(domain)
+    if not isinstance(dom, dict):
+        raise ApprovalError("domain %r of %s is not registered" % (domain, aid))
+    if VFX_GATE not in (dom.get("human_gates") or []):
+        raise ApprovalError("gate %s is not registered for domain %s (registry domains.%s.human_gates)"
+                            % (VFX_GATE, domain, domain))
+    principals = approver_principals(reg, domain)
+    if by not in principals:
+        raise ApprovalError("%r is not a registered approver of domain %s (registry domains.%s.approvers: %s): "
+                            "artifact-trace verifies the signed approval commit against those keys only"
+                            % (by, domain, domain, ", ".join(principals) or "none with a key"))
+    status = front.get("status")
+    life = (reg.get("artifact_lifecycles") or {}).get(VFX_KIND) or {}
+    reach = (life.get("transitions") or {}).get(status) if isinstance(life.get("transitions"), dict) else None
+    if not (status == "approved" or (isinstance(reach, list) and "approved" in reach)
+            or (reach is None and status in VFX_APPROVABLE)):
+        raise ApprovalError("%s is %s: only a vfx-asset whose lifecycle reaches approved (review, reviewed) or an "
+                            "approved one can record %s" % (aid, status, VFX_GATE))
+    if today is None:
+        today = datetime.date.today().isoformat()
+    try:
+        datetime.date.fromisoformat(today)
+    except (TypeError, ValueError):
+        raise ApprovalError("date %r is not YYYY-MM-DD" % (today,))
+    root = os.path.abspath(authoring) if authoring else git_toplevel(os.path.dirname(path))
+    if not root:
+        raise ApprovalError("%s is not in a git work tree: pass --authoring <authoring repo>" % shown)
+    # resolved on both sides: git prints the real path of the work tree (a /tmp symlink, a Windows short name)
+    relpath = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
+    if relpath == os.pardir or relpath.startswith(os.pardir + os.sep) or os.path.isabs(relpath):
+        raise ApprovalError("%s is outside the authoring repo %s" % (shown, root.replace(os.sep, "/")))
+    if status == "approved":
+        data = text.encode("utf-8")
     else:
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target, "x", encoding="utf-8", newline="\n") as f:
-            f.write(content)
-    if data != text.encode("utf-8"):
+        front["status"] = "approved"
+        newline = "\r\n" if text.split("\n", 1)[0].endswith("\r") else "\n"
+        data = front_text(front, body, newline).encode("utf-8")
+    rev = blob_rev(root, relpath.replace(os.sep, "/"), data)
+    record = {"artifact": aid, "gate": VFX_GATE, "scope": domain, "rev": rev, "date": today, "by": by,
+              "note": note.strip() if isinstance(note, str) and note.strip() else None}
+    target = os.path.join(root, "approvals", aid, "%s-%s.json" % (VFX_GATE, rev))
+    write_record(target, record, "the vfx-asset")
+    changed = data != text.encode("utf-8")
+    if changed:
         with open(path, "wb") as f:
             f.write(data)
-    return {"run_md": path, "approval": target, "rev": rev, "status": "approved", "record": record}
+    warnings = []
+    if front.get("binding_values") is not True:
+        warnings.append("binding_values is not true: artifact-trace does not require this approval for %s; set "
+                        "binding_values: true before the review so the signed record is verified" % aid)
+    return {"artifact": path, "approval": target, "rev": rev, "status": "approved", "record": record,
+            "changed": changed, "warnings": warnings, "authoring": root}
 
 
 def bound_changes(old_front, new_front):
@@ -177,3 +329,55 @@ def keep_status(old_front, new_front):
     old = old_front.get("spec") if isinstance(old_front.get("spec"), dict) else {}
     new = (new_front or {}).get("spec") if isinstance((new_front or {}).get("spec"), dict) else {}
     return status if old.get("outputs") == new.get("outputs") else "proposed"
+
+
+USAGE = """approval.py approve-record --artifact FILE --by NAME [--note TEXT] [--authoring DIR] [--registry FILE] [--json]
+
+Records the owner's vfx-visual-review of one vfx-asset revision (approve_vfx_asset). The run lead runs it only after
+that person's explicit yes in chat for this revision, then commits the asset and the record together in one SSH-signed
+commit with that person's key. A gen-run is approved with assetgen.py approve-record --run. Exit 0 written (or the same
+record again), 1 refused (nothing written), 2 usage."""
+
+
+def main(argv=None):
+    import argparse
+    import sys
+    p = argparse.ArgumentParser(prog="approval.py", usage=USAGE, allow_abbrev=False)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("approve-record", allow_abbrev=False, usage=USAGE)
+    c.add_argument("--artifact", required=True, metavar="FILE", help="the vfx-asset document")
+    c.add_argument("--by", metavar="NAME", help="the person who approved this revision (a registered approver)")
+    c.add_argument("--note")
+    c.add_argument("--authoring", metavar="DIR", help="the authoring repo (default: the asset's git work tree)")
+    c.add_argument("--registry", metavar="FILE", help="registry.json (default: the plugin's)")
+    c.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    if not a.by or not a.by.strip():
+        print("approval.py approve-record: needs --by NAME: the person who approved the asset (the run lead runs it "
+              "only after that person's explicit yes in chat)", file=sys.stderr)
+        return 2
+    try:
+        res = approve_vfx_asset(a.artifact, a.by, a.note, authoring=a.authoring, registry=a.registry)
+    except ApprovalError as exc:
+        print("approval.py approve-record: %s" % exc, file=sys.stderr)
+        return 1
+    root = os.path.realpath(res.pop("authoring"))
+    art = os.path.relpath(os.path.realpath(res["artifact"]), root).replace(os.sep, "/")
+    rec = os.path.relpath(os.path.realpath(res["approval"]), root).replace(os.sep, "/")
+    res = dict(res, artifact=res["artifact"].replace(os.sep, "/"), approval=res["approval"].replace(os.sep, "/"))
+    if a.json:
+        print(json.dumps(res, indent=1, sort_keys=True))
+        return 0
+    by, rev = res["record"]["by"], res["rev"]
+    print("\n".join(["%s %s: status approved" % ("wrote" if res["changed"] else "kept", art),
+                     "wrote %s: %s by %s, rev %s" % (rec, VFX_GATE, by, rev)]
+                    + ["warning: %s" % w for w in res["warnings"]]
+                    + ["next: the run lead commits %s and %s together in one SSH-signed commit (git commit -S) with "
+                       "%s's key, whose signer principal is %s, and no Co-Authored-By trailer naming an agent; until "
+                       "then the checks report the approval as present but not committed/signed" % (art, rec, by, by),
+                       "do not edit the vfx-asset or the record before that commit: the record binds the blob %s" % rev]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

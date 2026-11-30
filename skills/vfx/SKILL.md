@@ -76,12 +76,14 @@ recipes, textures in the package and captures stay in paths owned by Engineering
    7. **`review` (owner touchpoint 2).** Show the owner the review kit (`vfxcli.py review <effect>`: Showcase
       station, side-by-side sheet, critique, lint and perf per tier, replay). **Stop at gate `vfx-visual-review`:** a
       person judges the effect in Play mode, only after the critic and the lint have no FAIL. "Reads" alone is never
-      a pass. After the person's explicit yes for this asset revision, the run lead records it (Rules).
+      a pass. The review binds the `vfx-asset` revision written before it (status `review` or `reviewed`,
+      `binding_values: true`); after the person's explicit yes for it, the run lead records it (Rules).
    8. **`record`.** Write the `vfx-asset` from `templates/vfx/vfx-asset.md` with its `capture`, `style`, `textures`
       (or procedural provenance), critique and `lint` evidence, the source spec ID and revision; the engine,
       project-relative asset path, content hash, per-platform measured or declared stats and the checks performed.
 5. Use the matching skeleton under `templates/vfx/`, retain `schema_version`, `sources`, and `authors`, and author
-   valid draft JSON before advancing lifecycle state. Never create approval records.
+   valid draft JSON before advancing lifecycle state. Write an approval record only as the run lead, with
+   `approve-record`, after the owner's explicit yes (Rules); never by hand and never without that yes.
 6. Run artifact schema/lifecycle/trace checks and `artifact-quality.py --domain vfx`; resolve every `FAIL` and rerun
    until none remain. A Shuriken prefab in an available Unity project: `scripts/adapters/vfx/unity.py <project-root>
    <prefab-path>`; a `.vfx` asset: `scripts/adapters/vfx/vfxgraph.py` (both read text only).
@@ -105,8 +107,9 @@ recipes, textures in the package and captures stay in paths owned by Engineering
 - Every art texture traces to an approved gen-run that recorded its output hash; never use an unapproved image. A
   data map is procedural with provenance and never comes from AI.
 - A record, an approval commit or a signature is never left to the owner to type: after the owner's explicit yes in
-  chat the run lead runs `approve-record` and the SSH-signed commit with the owner's key. Without that yes nothing
-  is approved, and no agent approves on its own.
+  chat the run lead runs `approve-record` (gen-runs: `assetgen.py approve-record --run`; the asset review:
+  `approval.py approve-record --artifact`) and the SSH-signed commit with the owner's key (loop reference, "Approval
+  after the owner's yes"). Without that yes nothing is approved, and no agent approves on its own.
 - The builder never grades its own effect: the critic is a fresh session that never saw the recipe or the builder's
   report; Codex when available, else `SAME_MODEL` fresh context, recorded in the critique.
 - A lint result is bound to one recipe, one capture and one profile revision; any of them changes: lint again.
