@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "rpg-factory.vfx-critique/1",
   "title": "VFX critique record",
-  "description": "A graded critique of one effect capture, written by a session other than the one that built the effect. A vfx-asset names it in spec.critique {path, sha256}; check vfx-critique (scripts/checks/domains/vfx.py) finds it next to the capture's stats.json or under a registered repo root and FAILs when grader_session equals builder_session, an A or B row is ungraded (NOT_RUN, or N/A without a note) or lacks evidence, or any row is FAIL.",
+  "description": "A graded critique bound to one capture's stats_hash, written by a session other than its builder. The vfx-critique check requires every $defs.required_rows.const item at its fixed tier (skills/vfx-graph/references/critique.md, sections A and B), compares stats_hash with spec.capture.stats_hash and the resolved stats file, and rejects ungraded A/B rows, missing evidence and any FAIL grade.",
   "type": "object",
   "required": [
     "schema",
+    "stats_hash",
     "grader_session",
     "builder_session",
     "references",
@@ -57,6 +58,31 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "required_rows": {
+      "description": "Authoritative required checklist IDs and fixed tiers, read by vfx-critique. Corresponds to skills/vfx-graph/references/critique.md sections A and B; additional C/D rows remain advisory.",
+      "const": {
+        "A1": "A",
+        "A2": "A",
+        "A3": "A",
+        "A4": "A",
+        "A5": "A",
+        "A6": "A",
+        "B1": "B",
+        "B2": "B",
+        "B3": "B",
+        "B4": "B",
+        "B5": "B",
+        "B6": "B",
+        "B7": "B",
+        "B8": "B",
+        "B9": "B",
+        "B10": "B",
+        "B11": "B",
+        "B12": "B",
+        "B13": "B",
+        "B14": "B"
+      }
+    },
     "sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
@@ -72,7 +98,7 @@
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "critique row id, for example silhouette-read or value-structure"
+          "description": "checklist id (required A1-A6 and B1-B14), or an additional advisory row id"
         },
         "tier": {
           "enum": [

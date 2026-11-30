@@ -20,6 +20,13 @@
 
 ### Fixed
 
+- **Critique completeness and capture identity.** The critique schema holds the required A1-A6 and B1-B14
+  checklist at fixed tiers. The check rejects omitted or demoted rows, requires `stats_hash` and compares it with
+  both the asset's capture record and the resolved stats file, including recaptures that reuse frame filenames.
+- **Invalid capture measurements.** Lint validates present capture-v2 measurements before grading: GPU time and
+  overdraw are non-negative; fractions and normalized luminance stay in [0, 1]. Invalid types, non-finite values
+  and out-of-range measurements FAIL the affected row with its field and expected range; absent measurements
+  remain unavailable. The capture schema shares these range definitions.
 - **Kind schema validation on array item types.** `scripts/checks/artifact-lint.py` now validates `spec` against the
   kind schema for every artifact shape, including asset records without acceptance or trace, so array item types are no
   longer skipped.

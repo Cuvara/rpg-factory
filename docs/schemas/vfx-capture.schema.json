@@ -248,53 +248,38 @@
       "description": "capture v2, optional: luma Y' = 0.2126 R' + 0.7152 G' + 0.0722 B' of the 8-bit sRGB-encoded channel values / 255, not linearized, alpha ignored (the measure of the golden histograms, authoring vfx/golden/luma_histogram.py), over every captured frame of the default pass",
       "properties": {
         "core": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
+          "$ref": "#/$defs/fraction",
           "description": "mean luminance of the effect's core region"
         },
         "fringe": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
+          "$ref": "#/$defs/fraction",
           "description": "mean luminance of the fringe region around the core"
         },
         "lit_fraction": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
+          "$ref": "#/$defs/fraction",
           "description": "share of the frame's pixels the effect lights"
         },
         "mean_lit": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
+          "$ref": "#/$defs/fraction",
           "description": "mean luminance of the lit pixels"
         },
         "near_white_threshold": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
+          "$ref": "#/$defs/fraction",
           "description": "luminance at and above which a pixel counts as near-white"
         },
         "near_white_fraction": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
+          "$ref": "#/$defs/fraction",
           "description": "share of the lit pixels that are near-white"
         },
         "near_white_outside_core_fraction": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
+          "$ref": "#/$defs/fraction",
           "description": "share of the lit pixels that are near-white and outside the core"
         },
         "histogram": {
           "type": "array",
           "minItems": 2,
           "items": {
-            "type": "number",
-            "minimum": 0
+            "$ref": "#/$defs/nonnegative_measurement"
           },
           "description": "luma histogram, equal-width bins over 0..1 (32 like the golden histograms), all frames summed; counts or shares"
         }
@@ -313,9 +298,7 @@
             "$ref": "#/$defs/hex_color"
           },
           "share": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
+            "$ref": "#/$defs/fraction",
             "description": "share of the lit pixels near this colour"
           }
         }
@@ -345,6 +328,17 @@
     }
   },
   "$defs": {
+    "fraction": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Finite measured fraction or normalized luminance in [0, 1]; an invalid present value FAILs lint, while an absent optional measurement is unavailable."
+    },
+    "nonnegative_measurement": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Finite non-negative measurement; negative, boolean or non-finite values FAIL lint before budget comparisons."
+    },
     "sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
@@ -428,12 +422,10 @@
           "description": "GPU milliseconds per frame (FrameTimingManager)",
           "properties": {
             "p50": {
-              "type": "number",
-              "minimum": 0
+              "$ref": "#/$defs/nonnegative_measurement"
             },
             "p95": {
-              "type": "number",
-              "minimum": 0
+              "$ref": "#/$defs/nonnegative_measurement"
             }
           }
         },
@@ -446,12 +438,10 @@
           "description": "overdraw per pixel per frame (URP overdraw debug pass)",
           "properties": {
             "p50": {
-              "type": "number",
-              "minimum": 0
+              "$ref": "#/$defs/nonnegative_measurement"
             },
             "p99": {
-              "type": "number",
-              "minimum": 0
+              "$ref": "#/$defs/nonnegative_measurement"
             }
           }
         },

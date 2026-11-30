@@ -78,6 +78,80 @@ def is_num(v):
     return isinstance(v, numbers.Real) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def capture_v2_errors(stats):
+    """Invalid *present* capture-v2 fields, keyed by their lint row. Missing fields remain unavailable.
+
+    Validate before profile thresholds or arithmetic: a negative cost cannot pass a positive budget, and
+    fractions/luminances outside [0, 1] are invalid measurements, not merely unusual artistic choices.
+    The same ranges are declared in docs/schemas/vfx-capture.schema.json.
+    """
+    errors = {}
+    if stats is None:
+        return errors
+
+    def invalid(ids, path, value, requirement):
+        for rid in ids:
+            errors.setdefault(rid, []).append("invalid capture field %s: must be %s; got %r" % (path, requirement, value))
+
+    def number(ids, obj, key, path, upper=None, integer=False):
+        if key not in obj:
+            return
+        value = obj[key]
+        if not is_num(value) or value < 0 or (upper is not None and value > upper) or (integer and not isinstance(value, numbers.Integral)):
+            requirement = "a finite number in [0, 1]" if upper == 1 else "a finite number >= 0"
+            invalid(ids, path, value, "an integer >= 0" if integer else requirement)
+
+    lum_rows = ("value-structure", "white-reserved", "brightness-area", "golden-histogram")
+    if "luminance" in stats:
+        lum = stats["luminance"]
+        if not isinstance(lum, dict):
+            invalid(lum_rows, "luminance", lum, "an object")
+        else:
+            for rid, keys in (("value-structure", ("core", "fringe")),
+                              ("white-reserved", ("near_white_threshold", "near_white_fraction", "near_white_outside_core_fraction")),
+                              ("brightness-area", ("mean_lit", "lit_fraction"))):
+                for key in keys:
+                    number((rid,), lum, key, "luminance." + key, upper=1)
+            if "histogram" in lum and normalized(lum["histogram"]) is None:
+                invalid(("golden-histogram",), "luminance.histogram", lum["histogram"],
+                        "a list of at least two finite non-negative counts with a finite positive sum")
+    if "colors" in stats:
+        colors = stats["colors"]
+        if not isinstance(colors, list):
+            invalid(("palette-values",), "colors", colors, "an array")
+        else:
+            for i, color in enumerate(colors):
+                if not isinstance(color, dict):
+                    invalid(("palette-values",), "colors[%d]" % i, color, "an object")
+                else:
+                    number(("palette-values",), color, "share", "colors[%d].share" % i, upper=1)
+    tier_rows = ("layer-count", "budget-gpu-ms", "budget-overdraw", "tier-parity")
+    if "quality_tiers" in stats:
+        tiers = stats["quality_tiers"]
+        if not isinstance(tiers, dict):
+            invalid(tier_rows, "quality_tiers", tiers, "an object")
+        else:
+            for tier, pas in tiers.items():
+                path = "quality_tiers." + tier
+                if tier not in QUALITY_TIERS:
+                    invalid(("tier-parity",), path, pas, "a High, Medium or Low quality pass")
+                elif not isinstance(pas, dict):
+                    invalid(tier_rows, path, pas, "an object")
+                else:
+                    number(("tier-parity",), pas, "draw_calls", path + ".draw_calls", integer=True)
+                    for field, rid, percentiles in (("gpu_ms", "budget-gpu-ms", ("p50", "p95")),
+                                                    ("overdraw", "budget-overdraw", ("p50", "p99"))):
+                        if field not in pas:
+                            continue
+                        metric = pas[field]
+                        if not isinstance(metric, dict):
+                            invalid((rid,), path + "." + field, metric, "an object")
+                        else:
+                            for pct in percentiles:
+                                number((rid,), metric, pct, path + "." + field + "." + pct)
+    return errors
+
+
 def num_vec(v, sizes=(3, 4)):
     return isinstance(v, list) and len(v) in sizes and all(is_num(x) for x in v[:3])
 
@@ -833,19 +907,21 @@ def rule_budget_gpu(ctx):
     mine = [c for c in cells if c[0] == platform]
     if not mine:
         return row("budget-gpu-ms", "WARN", ev + ["the profile perf_budgets set no GPU time for platform %s" % platform])
+    measured = 0
     for _p, tier, limit in mine:
         v, why = pass_value(passes, tier, "gpu_ms", "p95")
         if v is None:
             state = "WARN" if state == "PASS" else state
             ev.append("%s %s: %s" % (platform, tier, why))
             continue
+        measured += 1
         ok = v <= limit + 1e-9
         state = state if ok else "FAIL"
         ev.append("%s %s: %s ms %s %s ms" % (platform, tier, fmt(v), "<=" if ok else ">", fmt(limit)))
     others = sorted({p for p, _q, _l in cells if p != platform})
     if others:
         ev.append("not graded (GPU time measured on %s): %s" % (platform, ", ".join(others)))
-    return row("budget-gpu-ms", state, ev)
+    return row("budget-gpu-ms", state if measured else "NOT_AVAILABLE", ev)
 
 
 def rule_budget_overdraw(ctx):
@@ -855,17 +931,18 @@ def rule_budget_overdraw(ctx):
     passes, why = quality_passes(ctx)
     if passes is None:
         return row("budget-overdraw", "NOT_AVAILABLE", why)
-    ev, state = [], "PASS"
+    ev, state, measured = [], "PASS", 0
     for platform, tier, limit in cells:
         v, why = pass_value(passes, tier, "overdraw", "p99")
         if v is None:
             state = "WARN" if state == "PASS" else state
             ev.append("%s %s: %s" % (platform, tier, why))
             continue
+        measured += 1
         ok = v <= limit + 1e-9
         state = state if ok else "FAIL"
         ev.append("%s %s: overdraw p99 %s %s %s" % (platform, tier, fmt(v), "<=" if ok else ">", fmt(limit)))
-    return row("budget-overdraw", state, ev)
+    return row("budget-overdraw", state if measured else "NOT_AVAILABLE", ev)
 
 
 def rule_tier_parity(ctx):
@@ -903,7 +980,7 @@ def normalized(hist):
     if not isinstance(hist, list) or len(hist) < 2 or not all(is_num(x) and x >= 0 for x in hist):
         return None
     total = float(sum(hist))
-    return [x / total for x in hist] if total > 0 else None
+    return [x / total for x in hist] if math.isfinite(total) and total > 0 else None
 
 
 def histogram_distance(p, q):
@@ -1009,7 +1086,13 @@ RULES = [
 def run(ctx):
     """One row per rule, in RULES order; a rule that trips on a malformed input is a FAIL that says so."""
     rows = []
+    invalid = ctx.get("capture_v2_errors")
+    if invalid is None:
+        invalid = capture_v2_errors(ctx.get("stats"))
     for rule_id, fn in RULES:
+        if rule_id in invalid:
+            rows.append(row(rule_id, "FAIL", invalid[rule_id]))
+            continue
         try:
             rows.append(fn(ctx))
         except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as e:

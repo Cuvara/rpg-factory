@@ -230,8 +230,36 @@ def critiqued(name,status=None,src=None):
     if status: a['status']=status
     return a
 expect('critique fixtures valid against the schema',{p.name:bool(plugin._schema_errors(json.loads(p.read_text(encoding='utf-8')),'vfx-critique.schema.json')) for p in sorted(crit.glob('*.json'))},
-       {p.name:p.name=='invalid.critique.json' for p in sorted(crit.glob('*.json'))})
+       {p.name:p.name in {'invalid.critique.json','missing-hash.critique.json'} for p in sorted(crit.glob('*.json'))})
 expect('critique good',state(critiqued('good.critique.json'),'vfx-critique'),'PASS')
+checklist=plugin._schema_doc('vfx-critique.schema.json')['$defs']['required_rows']['const']
+documented=re.findall(r'^- \*\*([AB]\d+)\b',(root/'skills/vfx-graph/references/critique.md').read_text(encoding='utf-8'),re.M)
+expect('critique checklist matches the fixed A/B ids and tiers',checklist,{rid:rid[0] for rid in documented})
+expect('critique checklist contains six A and fourteen B rows',len(checklist),20)
+expect('critique omitted row fixture',state(critiqued('omitted-row.critique.json'),'vfx-critique'),'FAIL')
+expect('critique tier demotion fixture',state(critiqued('tier-demotion.critique.json'),'vfx-critique'),'FAIL')
+baseline=json.loads((crit/'good.critique.json').read_text(encoding='utf-8'))
+for rid,tier in checklist.items():
+    src=clone(baseline); src['rows']=[r for r in src['rows'] if r['id']!=rid]
+    bad=critiqued('omitted.critique.json',src=src)
+    expect('critique missing '+rid,state(bad,'vfx-critique'),'FAIL')
+    assert any('missing required checklist row '+rid+' (tier '+tier+')' in x for x in reasons(bad,'vfx-critique'))
+    src=clone(baseline); next(r for r in src['rows'] if r['id']==rid)['tier']='D'
+    bad=critiqued('demoted.critique.json',src=src)
+    expect('critique demoted '+rid,state(bad,'vfx-critique'),'FAIL')
+    assert any('required checklist row '+rid+' must have tier '+tier in x for x in reasons(bad,'vfx-critique'))
+src=clone(baseline); src['rows']=[{'id':'polish','tier':'D','grade':'PASS'}]
+expect('critique only advisory rows',state(critiqued('advisory-only.critique.json',src=src),'vfx-critique'),'FAIL')
+bad=critiqued('missing-hash.critique.json')
+expect('critique missing stats_hash',state(bad,'vfx-critique'),'FAIL')
+assert any('missing stats_hash' in x for x in reasons(bad,'vfx-critique'))
+src=clone(baseline); src['stats_hash']='f'*64
+bad=critiqued('wrong-stats-hash.critique.json',src=src)
+expect('critique stats_hash differs from capture record',state(bad,'vfx-critique'),'FAIL')
+assert any('differs from spec.capture.stats_hash' in x for x in reasons(bad,'vfx-critique'))
+assert any('differs from resolved stats.json SHA-256' in x for x in reasons(bad,'vfx-critique'))
+bad=critiqued('good.critique.json'); del bad['spec']['capture']
+expect('critique without bound capture',state(bad,'vfx-critique'),'FAIL')
 expect('critique schema-valid asset spec',plugin._schema_errors(critiqued('good.critique.json')['spec'],'kinds/vfx-asset.schema.json'),[])
 expect('critique graded by its builder',state(critiqued('builder-graded.critique.json'),'vfx-critique'),'FAIL')
 assert any('graded by its builder' in x for x in reasons(critiqued('builder-graded.critique.json'),'vfx-critique'))
@@ -254,15 +282,32 @@ expect('no critique at draft',state(draft,'vfx-critique'),'WARN')
 bad=clone(good); bad['spec']['critique']={'path':'absent.critique.json','sha256':'8'*64}; expect('critique not found',state(bad,'vfx-critique'),'NOT_AVAILABLE')
 expect('critique without project roots',state(critiqued('good.critique.json'),'vfx-critique',ctx_for(roots=False)),'NOT_AVAILABLE')
 bad=clone(good); bad['spec']['critique']={'path':'','sha256':'XYZ'}; expect('critique record malformed',state(bad,'vfx-critique'),'FAIL')
+# Recapturing with the same frame filenames still invalidates the old critique's stats hash.
+stale=critiqued('good.critique.json')
+edited=json.loads(original); edited['seed']=stats['seed']+1
+(cap/'stats.json').write_text(json.dumps(edited,indent=2),encoding='utf-8',newline='\n')
+stale['spec']['capture']['stats_hash']=sha(cap/'stats.json')
+expect('critique reused after recapture with identical filenames',state(stale,'vfx-critique'),'FAIL')
+assert any('differs from spec.capture.stats_hash' in x for x in reasons(stale,'vfx-critique'))
+# Also detect an old capture record when the critique path still resolves beside the changed stats file.
+stale['spec']['capture']['stats_hash']=baseline['stats_hash']; stale['spec']['critique']['path']=str(cap/'good.critique.json')
+expect('critique and asset both stale against resolved stats',state(stale,'vfx-critique'),'FAIL')
+assert any('differs from resolved stats.json SHA-256' in x for x in reasons(stale,'vfx-critique'))
+fresh=clone(baseline); fresh['stats_hash']=sha(cap/'stats.json')
+updated=critiqued('fresh.critique.json',src=fresh); updated['spec']['capture']['stats_hash']=fresh['stats_hash']
+expect('critique regraded for the recapture',state(updated,'vfx-critique'),'PASS')
+(cap/'stats.json').write_bytes(original)
 # A critique's evidence frame must be a frame of the capture when the capture lists its frames.
 edited=json.loads(original); edited['frames']=[{'t':0.5,'file':'frame-00.50.png','sha256':'a'*64,'mean_luminance':0.2,'max_luminance':0.9}]
 (cap/'stats.json').write_text(json.dumps(edited,indent=2),encoding='utf-8',newline='\n')
-framed=critiqued('good.critique.json'); framed['spec']['capture']['stats_hash']=sha(cap/'stats.json')
+src=clone(baseline); src['stats_hash']=sha(cap/'stats.json')
+framed=critiqued('good.critique.json',src=src); framed['spec']['capture']['stats_hash']=src['stats_hash']
 expect('critique evidence frame not in the capture',state(framed,'vfx-critique'),'FAIL')
 assert any('frame-00.25.png is not a frame of the capture' in x for x in reasons(framed,'vfx-critique')),reasons(framed,'vfx-critique')
 edited['frames'].append({'t':0.25,'file':'frame-00.25.png','sha256':'b'*64,'mean_luminance':0.2,'max_luminance':0.9})
 (cap/'stats.json').write_text(json.dumps(edited,indent=2),encoding='utf-8',newline='\n')
-framed['spec']['capture']['stats_hash']=sha(cap/'stats.json')
+src['stats_hash']=sha(cap/'stats.json')
+framed=critiqued('good.critique.json',src=src); framed['spec']['capture']['stats_hash']=src['stats_hash']
 expect('critique evidence frames in the capture',state(framed,'vfx-critique'),'PASS')
 (cap/'stats.json').write_bytes(original)
 # A report recorded with inputs.golden (vfx_style.py lint --golden): the re-lint passes the golden folder through,

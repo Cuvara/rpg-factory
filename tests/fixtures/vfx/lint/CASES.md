@@ -28,6 +28,13 @@ format of the authoring `vfx/golden/` anchors cut to 8 bins and the fields the l
 `ember-burst` is 0.02 from the good capture, `frost-nova` 0.36). The other `*.stats.json`
 files of the v1 rows stay capture v1 (no v2 field): with them the capture v2 rows are NOT_AVAILABLE.
 
+`invalid/capture-ranges.json` contains mutations of `good.stats.json` for negative GPU time and overdraw
+percentiles in every quality tier, fractions and luminance outside [0, 1], negative histogram counts, invalid
+draw counts and invalid numeric types. Each entry names its JSON path, replacement value, expected failing row
+and expected range text. The production suite applies these mutations for both schema rejection and lint
+rejection, including when a profile has no corresponding threshold; it also checks zero/endpoints, non-finite
+values and absent measurements separately.
+
 ## Good cases (exit 0, no FAIL, no WARN)
 
 | Case | Arguments after `lint --style <profile>` | Rows |

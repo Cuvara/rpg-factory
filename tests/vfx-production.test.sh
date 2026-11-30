@@ -117,6 +117,12 @@ stats = sorted(glob.glob(fx + "/lint/*.stats.json")) + [fx + "/vfxgraph/Captures
 bad = [p for p in stats if errors(load(p), capture)]
 cases.append(("every fixture stats.json (%d, capture v1 and v2) validates against the vfx-capture mirror" % len(stats), not bad and len(stats) >= 18))
 v2 = load(fx + "/lint/good.stats.json")
+range_cases = load(fx + "/lint/invalid/capture-ranges.json")
+for patch in range_cases:
+    broken = json.loads(json.dumps(v2)); parent = broken
+    for key in patch["path"][:-1]: parent = parent[key]
+    parent[patch["path"][-1]] = patch["value"]
+    cases.append(("vfx-capture schema rejects " + patch["label"], errors(broken, capture) != []))
 cases.append(("good.stats.json carries the capture v2 fields (luminance, colors, gpu_platform, quality_tiers High, Medium, Low)",
               all(k in v2 for k in ("luminance", "colors", "gpu_platform")) and sorted(v2["quality_tiers"]) == ["High", "Low", "Medium"]))
 broken = json.loads(json.dumps(v2)); broken["quality_tiers"]["Ultra"] = broken["quality_tiers"]["High"]
@@ -340,6 +346,76 @@ lint --recipe "$L/edge-output-event.vfxrecipe.json"; rc=$?
 row_of() { q "[.rows[] | select(.id == \"$1\")][0]"; }
 state_of() { q "[.rows[] | select(.id == \"$1\") | .state][0]"; }
 ev_of() { q "[.rows[] | select(.id == \"$1\") | .evidence[]] | join(\" ; \")"; }
+# Invalid present measurements FAIL before arithmetic or profile thresholds; omitted measurements stay unavailable.
+py - "$ROOT" "$TMP" <<'PY' > "$TMP/capture-ranges.txt" 2>&1
+import copy, importlib.util, json, pathlib, sys
+root, temp = map(pathlib.Path, sys.argv[1:])
+module = importlib.util.spec_from_file_location("vfx_style_ranges", root / "scripts/vfx/vfx_style.py")
+style = importlib.util.module_from_spec(module); module.loader.exec_module(style)
+fixtures = root / "tests/fixtures/vfx"
+baseline = json.loads((fixtures / "lint/good.stats.json").read_text(encoding="utf-8"))
+patches = json.loads((fixtures / "lint/invalid/capture-ranges.json").read_text(encoding="utf-8"))
+opts = {"--style": str(fixtures / "style/profile.json"), "--recipe": str(fixtures / "lint/good.vfxrecipe.json"),
+        "--inspect": str(fixtures / "lint/good.inspect.json"), "--stats": str(temp / "ranges.stats.json")}
+def update(doc, path, value):
+    parent = doc
+    for key in path[:-1]: parent = parent[key]
+    parent[path[-1]] = value
+def lint(doc, options=None):
+    pathlib.Path(opts["--stats"]).write_text(json.dumps(doc), encoding="utf-8")
+    return style.lint(options or opts)
+def expect(label, condition, detail=None):
+    print(("PASS " if condition else "FAIL ") + label + (" " + repr(detail) if not condition else ""))
+for patch in patches:
+    doc = copy.deepcopy(baseline); update(doc, patch["path"], patch["value"])
+    result = lint(doc); failed = [r for r in result["rows"] if r["state"] == "FAIL"]
+    expect("lint rejects " + patch["label"], result["status"] == "FAIL"
+           and [r["id"] for r in failed] == [patch["row"]]
+           and "invalid capture field" in " ".join(failed[0]["evidence"])
+           and patch["requirement"] in " ".join(failed[0]["evidence"]), failed)
+    # Range validity must not depend on the artistic thresholds being configured.
+    lite = copy.deepcopy(json.loads((fixtures / "style/profile.json").read_text(encoding="utf-8")))
+    for key in ("layer_count", "value_structure", "white_reserved", "value_bands", "brightness_area", "perf_budgets", "golden"):
+        lite.pop(key, None)
+    lite_path = temp / "ranges-lite-profile.json"; lite_path.write_text(json.dumps(lite), encoding="utf-8")
+    result = lint(doc, dict(opts, **{"--style": str(lite_path)}))
+    expect("lint rejects invalid input without a profile threshold: " + patch["label"],
+           any(r["id"] == patch["row"] and r["state"] == "FAIL" for r in result["rows"]), result["rows"])
+for path, rid in ((["quality_tiers", "High", "gpu_ms", "p95"], "budget-gpu-ms"),
+                  (["quality_tiers", "High", "overdraw", "p99"], "budget-overdraw"),
+                  (["luminance", "core"], "value-structure"), (["luminance", "lit_fraction"], "brightness-area")):
+    for value in (float("nan"), float("inf"), -float("inf")):
+        doc = copy.deepcopy(baseline); update(doc, path, value)
+        result = lint(doc)
+        expect("lint rejects non-finite " + ".".join(path) + " = " + str(value),
+               any(r["id"] == rid and r["state"] == "FAIL" and "invalid capture field" in " ".join(r["evidence"])
+                   for r in result["rows"]), result["rows"])
+# All fraction endpoints and zero costs are valid inputs, irrespective of their artistic grade.
+for patch in patches:
+    if patch["row"] == "golden-histogram": continue
+    for value in ((0, 1) if "[0, 1]" in patch["requirement"] else (0,)):
+        doc = copy.deepcopy(baseline); update(doc, patch["path"], value)
+        expect("capture range accepts boundary " + patch["label"] + " -> " + str(value),
+               not style.rules.capture_v2_errors(doc))
+for key, rid in (("core", "value-structure"), ("near_white_fraction", "white-reserved"),
+                 ("lit_fraction", "brightness-area"), ("histogram", "golden-histogram")):
+    doc = copy.deepcopy(baseline); del doc["luminance"][key]
+    result = lint(doc)
+    expect("absent luminance." + key + " remains NOT_AVAILABLE",
+           next(r["state"] for r in result["rows"] if r["id"] == rid) == "NOT_AVAILABLE", result["rows"])
+for field, rid in (("gpu_ms", "budget-gpu-ms"), ("overdraw", "budget-overdraw")):
+    doc = copy.deepcopy(baseline)
+    for pas in doc["quality_tiers"].values(): del pas[field]
+    result = lint(doc)
+    expect("absent " + field + " measurements remain NOT_AVAILABLE",
+           next(r["state"] for r in result["rows"] if r["id"] == rid) == "NOT_AVAILABLE", result["rows"])
+PY
+range_rc=$?
+[ "$range_rc" -eq 0 ] || no "capture range checks exited $range_rc: $(tail -c 400 "$TMP/capture-ranges.txt")"
+while IFS= read -r line; do
+  case "$line" in "PASS "*) ok "${line#PASS }" ;; "FAIL "*) no "${line#FAIL }" ;; *) echo "      $line" ;; esac
+done < "$TMP/capture-ranges.txt"
+grep -qE '^(PASS|FAIL) ' "$TMP/capture-ranges.txt" || no "capture range checks did not run: $(head -c 300 "$TMP/capture-ranges.txt")"
 # a capture v1 stats.json (good.stats.json without the v2 fields): every capture v2 row NOT_AVAILABLE, the rest PASS
 jq 'del(.luminance, .colors, .gpu_platform, .quality_tiers)' "$L/good.stats.json" > "$TMP/v1.stats.json"
 lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/v1.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?

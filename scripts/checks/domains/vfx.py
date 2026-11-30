@@ -67,6 +67,15 @@ def _vfx_style():
     return _cache["vfx_style"]
 
 
+def _schema_doc(schema_name):
+    """The shared schema and any validation policy data it declares."""
+    key = "schema:" + schema_name
+    if key not in _cache:
+        with open(ROOT / "docs" / "schemas" / schema_name, encoding="utf-8") as f:
+            _cache[key] = json.load(f)
+    return _cache[key]
+
+
 def _schema_errors(value, schema_name):
     """Errors of value against docs/schemas/<schema_name>, with artifact-lint.py's Draft 2020-12 subset."""
     if "lint" not in _cache:
@@ -74,11 +83,7 @@ def _schema_errors(value, schema_name):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _cache["lint"] = module
-    key = "schema:" + schema_name
-    if key not in _cache:
-        with open(ROOT / "docs" / "schemas" / schema_name, encoding="utf-8") as f:
-            _cache[key] = json.load(f)
-    schema = _cache[key]
+    schema = _schema_doc(schema_name)
     return _cache["lint"].schema_errors(value, schema, schema)
 
 
@@ -516,12 +521,15 @@ def _critique_rows(record, frames):
         fails.append("the critique was graded by its builder (grader_session = builder_session = %s): an independent "
                      "session grades the effect" % grader.strip())
     seen = set()
+    required = _schema_doc(CRITIQUE_SCHEMA)["$defs"]["required_rows"]["const"]
     for i, row in enumerate(record.get("rows", [])):
         rid, tier, grade = row.get("id"), row.get("tier"), row.get("grade")
         label = "row %s (%s, tier %s)" % (i, rid, tier)
         if rid in seen:
             fails.append(label + ": duplicate row id")
         seen.add(rid)
+        if rid in required and tier != required[rid]:
+            fails.append("%s: required checklist row %s must have tier %s" % (label, rid, required[rid]))
         note = row.get("note")
         has_note = isinstance(note, str) and bool(note.strip())
         evidence = row.get("evidence")
@@ -545,6 +553,9 @@ def _critique_rows(record, frames):
         frame = evidence.get("frame") if isinstance(evidence, dict) else None
         if isinstance(frame, str) and frames and frame not in frames:
             fails.append("%s evidence frame %s is not a frame of the capture (%s)" % (label, frame, ", ".join(sorted(frames)[:6])))
+    for rid, tier in required.items():
+        if rid not in seen:
+            fails.append("missing required checklist row %s (tier %s)" % (rid, tier))
     return fails, warns
 
 
@@ -567,6 +578,10 @@ def critique_check(artifact, spec, ctx):
         fails.append("critique.path must name the critique JSON (next to the capture's stats.json or under a repo root)")
     if not _is_sha256(digest):
         fails.append("critique.sha256 must be the lowercase SHA-256 of the critique JSON")
+    capture = spec.get("capture")
+    expected_hash = capture.get("stats_hash") if isinstance(capture, dict) else None
+    if not _is_sha256(expected_hash):
+        fails.append("spec.capture.stats_hash must name the capture the critique graded")
     if fails:
         return _grade("vfx-critique", fails)
     stats_path = _capture_stats(spec, ctx)
@@ -587,8 +602,23 @@ def critique_check(artifact, spec, ctx):
     if errors:
         return _grade("vfx-critique", ["%s is not a valid rpg-factory.vfx-critique/1 record: %s" % (found.as_posix(), e)
                                        for e in errors[:10]])
+    if record["stats_hash"] != expected_hash:
+        fails.append("critique stats_hash %s differs from spec.capture.stats_hash %s: grade the current capture again"
+                     % (record["stats_hash"], expected_hash))
+    # A critique resolved by an absolute/repo-relative path can remain readable after recapture, even when
+    # the old stats hash no longer resolves. Check its adjacent stats file in that case too.
+    adjacent_stats = found.parent / _plan_rules()["capture_file"]
+    if stats_path is None and adjacent_stats.is_file():
+        stats_path = adjacent_stats
     frames = set()
     if stats_path is not None:
+        actual_hash = _sha256_file(stats_path)
+        if record["stats_hash"] != actual_hash:
+            fails.append("critique stats_hash %s differs from resolved stats.json SHA-256 %s: grade the current capture again"
+                         % (record["stats_hash"], actual_hash))
+        if _is_sha256(expected_hash) and expected_hash != actual_hash:
+            fails.append("spec.capture.stats_hash %s differs from resolved stats.json SHA-256 %s"
+                         % (expected_hash, actual_hash))
         try:
             stats = json.loads(stats_path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
@@ -598,8 +628,10 @@ def critique_check(artifact, spec, ctx):
         sheet = stats.get("contact_sheet")
         if frames and isinstance(sheet, dict) and isinstance(sheet.get("file"), str):
             frames.add(sheet["file"])
-    fails, warns = _critique_rows(record, frames)
-    return _grade("vfx-critique", fails, warns)
+    row_fails, warns = _critique_rows(record, frames)
+    fails.extend(row_fails)
+    unavailable = [] if stats_path is not None else ["the capture's stats.json is not available to verify critique.stats_hash"]
+    return _grade("vfx-critique", fails, warns, unavailable)
 
 
 PROVENANCE_FIELDS = ("generator", "version", "params", "sha256")

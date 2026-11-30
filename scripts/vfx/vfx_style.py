@@ -24,7 +24,9 @@ budget-texture-memory, budget-alive, capture-conditions, recipe-hash, spec-match
 layer-count, value-structure, white-reserved, palette-values, brightness-area, budget-gpu-ms, budget-overdraw,
 tier-parity, golden-histogram. A rule is NOT_AVAILABLE when its optional input (an input file, a capture v2
 field or the profile field it grades against) is absent. The effect names its element and tier in recipe
-meta.tags (element:<name>, tier:primary|secondary|ambient).
+meta.tags (element:<name>, tier:primary|secondary|ambient). Present capture-v2 measurements are validated before
+grading: non-negative GPU/overdraw costs and draw counts, and fractions/luminances in [0, 1]. An invalid
+measurement FAILs its row with the field and range, even when the profile sets no threshold for it.
 Exit 0 = no FAIL, 1 = a FAIL, 3 = the style or recipe (or another named input) missing, unreadable or not of its
 format, 2 = usage. Reads only the files it is given; writes nothing; no network; needs no Unity.
 """
@@ -293,7 +295,7 @@ def lint(opts):
     if "--spec" in opts:
         spec, _ = artifact_body(load_input(opts["--spec"], "spec"), "vfx-spec", opts["--spec"], "spec")
     ctx = {"profile": profile, "recipe": recipe, "recipe_bytes": recipe_bytes, "inspect": inspect, "stats": stats,
-           "spec": spec, "golden": load_golden(opts, profile)}
+           "spec": spec, "golden": load_golden(opts, profile), "capture_v2_errors": rules.capture_v2_errors(stats)}
     rows = rules.run(ctx)
     counts = {s: sum(1 for r in rows if r["state"] == s) for s in ("PASS", "FAIL", "WARN", "NOT_AVAILABLE")}
     status = "FAIL" if counts["FAIL"] else "WARN" if counts["WARN"] else "PASS"
