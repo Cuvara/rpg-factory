@@ -8,9 +8,11 @@ with `rpg-factory:vfx-graph` when it builds the recipe.
 the owner rejected both showcase effects for craft. Every recipe is **unproven until a capture shows it**: the
 rework proves or corrects each line. When a capture disproves a line, fix the line and its source here.
 
-Adapted text: the craft notes of vuthelong/unity-csharp-skills, the expert notes of scenario-labs/skills and the
-lessons of LucaBiada/vfxagent are adapted under the MIT licence; notices are in [THIRD-PARTY.md](../../../THIRD-PARTY.md).
-Output and block names follow the VFX Graph version of registry fact `unityvfx-vfx-graph-version`; confirm each exact
+Adapted text: the craft notes and the authoring method of vuthelong/unity-csharp-skills (commit `4beee0f`), the expert
+notes of scenario-labs/skills (commit `0a105d2`), the layer table and timing rules of andthattoo/unreal-vfx-skill
+(commit `17071e4`) and the lessons of LucaBiada/vfxagent are adapted under the MIT licence; copyright lines, commits and
+file hashes are in [THIRD-PARTY.md](../../../THIRD-PARTY.md). Unity-Technologies/skills is under the Unity Companion
+License: cite it, never copy it. Output and block names follow the VFX Graph version of registry fact `unityvfx-vfx-graph-version`; confirm each exact
 menu name with com.cuvara.vfx `catalog` before you write a recipe op. Lines marked **[added]** are the run lead's
 engineering inference with no external source: treat them as the weakest lines.
 
@@ -18,10 +20,24 @@ engineering inference with no external source: treat them as the weakest lines.
 
 Rows cite these keys.
 
-- **RN**: run lead research note 2026-11-29 (`vfx-showcase-effects/research/vfx-craft-research.md` in the pipeline
-  state dir), sections "Technique recipes" and "Sources to cite".
-- **VT**: vuthelong/unity-csharp-skills `particle-vfx-authoring/references/craft.md` (MIT), sections "The bar",
-  "The body around the effect", "Look, judge, fix" and "Element palettes".
+- **RN**: run lead research note of 2026-11-29 for the plan `vfx-showcase-effects` (the recipes task objective in
+  `docs/plans/vfx-showcase-effects.json`), sections "Technique recipes" and "Sources to cite". The note itself was
+  machine-local; its findings stand in the lines that cite it and in their primary sources listed here.
+- **VT**: vuthelong/unity-csharp-skills `plugins/rendering-vfx/skills/particle-vfx-authoring/references/craft.md`
+  (MIT, commit `4beee0f`), sections "The bar", "The body around the effect", "Look, judge, fix" and "Element
+  palettes". Upstream of craft.md: patch-gg/pixelfx (MIT), named in THIRD-PARTY.md.
+- **VM**: vuthelong/unity-csharp-skills `particle-vfx-authoring/SKILL.md` (sections "Measure the game first", "1. Brief"
+  to "5. Check and hand over", "Pitfalls"), `references/spec.md` and `references/texgen.md` (all MIT, commit
+  `4beee0f`). The method only: the `vfxgen` and `texgen.py` scripts are Shuriken tools of that repository and are never
+  copied or run here.
+- **VQ**: vuthelong/unity-csharp-skills `plugins/rendering-vfx/skills/optimize-3d-rendering/references/quality-tiers-mobile.md`
+  (MIT, commit `4beee0f`), sections "Quality tiers" and "Mobile specifics".
+- **VI**: vuthelong/unity-csharp-skills `plugins/rendering-vfx/skills/unity-texture-import/SKILL.md` (MIT, commit
+  `4beee0f`), sections "Type and color space" and "Size, mips, and memory".
+- **AT**: andthattoo/unreal-vfx-skill `references/effect-recipes.md` (MIT, commit `17071e4`), sections "The idea",
+  "Layers", "Per-particle tricks", "Material tricks", "Effect anatomy with starting values", "Timing", "Budgets" and
+  "When quads are not enough", translated from Niagara to VFX Graph. Its `scripts/vfx_tex.py` is described as a
+  technique only (see "Texture technique"), never copied as code to run.
 - **SC**: scenario-labs/skills `scenario-unity-vfx` `references/expert-notes.md` (MIT), cited by expert section
   (Keyser, Damjanov, Favrel and Moreau, Aguiar, Sirhaian, Hovl, Truempler, Unity documentation, "Where experts
   disagree").
@@ -40,6 +56,43 @@ Rows cite these keys.
 - Slam: **S-slash** Gabriel Aguiar ground slash https://youtu.be/qh3TEYUN6cA , **S-z4gon** https://z4gon.github.io/project/ground-slash-vfx-unity ,
   **S-gdc** https://gdcvault.com/play/1017660/Technical-Artist-Bootcamp-The-VFX , **S-keyser** https://www.youtube.com/watch?v=BOE8osaPzOY ,
   **S-6way** Orson Favrel six-way GDC 2023 https://www.youtube.com/watch?v=uNzLQjpg6UE
+
+## Authoring method
+
+The method of VM (itself adapted from patch-gg/pixelfx and Hugo Duprez, see VT): a spec is clay, trust your eyes, feed
+your references. A one-shot recipe makes a mediocre effect; drafts that are captured, looked at and refined make a good
+one. The `vfx` lead and the engine leg follow these steps for every effect; the `critique.md` grade comes after the
+last round, never instead of the rounds.
+
+1. **Measure the gameplay camera first.** Before the direction: the camera the effect is seen through (perspective
+   distance and field of view, or orthographic size), the unit height in metres, the ground and the draw order (what
+   goes behind the body: ground marks; what goes in front: flash, sparks), and whether the effect needs the depth or
+   opaque texture (VQ). These are the profile's capture viewing conditions (SP "Fields"); never guess them from a
+   preview zoom. A direction without them is NEEDS_CONTEXT. (VM "Measure the game first")
+2. **One-line brief.** Trigger and spawn point (caster, target, ground, projectile), one-shot or loop and the contact
+   moment, element and palette, size relative to the unit, behind or in front of the body. It becomes the direction's
+   `purpose`; keep it, it is the brief of the next person. (VM "1. Brief"; VM `spec.md` root keys `notes`, `hitTime`,
+   `referenceHeight`)
+3. **References first.** Capture or view 2-3 existing effects of the same element for the game's scale and brightness,
+   and fix the reference frame of each phase (see "What a direction must name"). (VM "2. References first")
+4. **2-3 divergent drafts when the direction is open.** Genuinely different (layer set, silhouette, timing), not
+   parameter variants; capture all of them, show the strongest, and record why it won before refining. (VM "3. Draft")
+5. **Look, judge, fix: at least 3 rounds; a showpiece takes more.** Each round: read the image, judge the silhouette of
+   the busiest frame, the contact frame, the ending and the bright-background version; fix the single worst thing;
+   rebuild; capture again. Use dense consecutive frames around the contact time at least once (judge motion and the hit
+   from them, not from evenly spaced samples) and check nothing falls below the ground or leaves the frame by
+   accident. The engine leg's report lists each round: number, worst problem, fix. (VM "4. Look, judge, fix"; VT "Look,
+   judge, fix")
+6. **Reads small.** On a phone the playfield is tiny: one clear focal point and a strong silhouette at the busiest
+   frame. If the contact sheet cell must be enlarged to tell what the effect is, it fails in game. (VT "The bar" 8)
+7. **Numbers, then hand over.** Alive peak, cover, end time and contact time from `stats.json`; then name for whoever
+   wires the effect: the asset path, the contact time (damage and the hit reaction on that frame), the despawn time or
+   that it loops (the caller stops it) and the spawn point (feet, centre, muzzle). (VM "5. Check and hand over")
+8. **Pitfalls that cost a round.** A burst scheduled at time t first shows in the frame one sample step later: put the
+   flash slightly before the contact time so it peaks on the contact frame (VM measured about 0.02 s at its 50 Hz
+   step; use the capture's own sample interval). Captures fix the random seed, the game does not (VM: another seed shows
+   another roll); judging a second seed before sign-off is **[added]**. Edit the recipe or effect file, never the built `.vfx` by hand: a rebuild discards hand edits.
+   (VM "Pitfalls")
 
 ## Layer count and contrast
 
@@ -184,6 +237,165 @@ the `vfx-style` profile (SP).
 | Spread | fast attack, slow release: size jumps to about 0.8 in the first 20% of life, then creeps | VFX | VT "The bar" 7 |
 | Follow-through | 1.5-3 s for big hits and ultimates (hits 0.3-0.8 s total); something keeps moving: embers, rolling smoke, a fading ring | VFX | RN "Technique recipes"; VT "The bar" 7 and "The body around the effect" |
 
+## Layer table and timing rules (any family)
+
+From AT (`references/effect-recipes.md`, commit `17071e4`, MIT; THIRD-PARTY.md), translated from Niagara to VFX Graph.
+The values are **starting points for a character-scale effect (about 1-3 m)**, not measured values: scale sizes and
+speeds together for bigger or smaller effects, and confirm every block and output name with `catalog`. AT gives
+centimetres; the numbers here are in metres and seconds. Short bright layers sell the hit; slower dark layers give it
+weight and an aftermath. Not every effect needs every layer: a hit spark is flash + sparks, a dust landing is dust +
+ring, a big hit takes 4-7 layers (VT "The bar" 1). Unproven until a capture shows it.
+
+| Layer | Job | Typical life | Blend and VFX Graph output |
+|---|---|---|---|
+| Flash | one or two big glow quads, the first frame of impact | 0.05-0.15 s | additive, unlit quad |
+| Core | the hot body: fire puffs or an energy ball | 0.2-0.5 s | additive, or alpha with HDR emissive |
+| Ring / shockwave | one ring quad scaling up fast | 0.2-0.4 s | additive, unlit quad (the ring mesh of "Shockwave" when it must lie on the ground) |
+| Sparks | many small streaks, gravity and drag | 0.3-0.8 s | additive, unlit quad oriented along velocity |
+| Smoke / dust | puffs that expand, drift, erode | 0.8-3 s | alpha; six-way lit when the lighting changes |
+| Debris | chips with gravity, optional bounce | 0.6-1.5 s | alpha quad, or Lit Mesh (meshes read better) |
+| Light | one light, very short | 0.1-0.3 s | a URP Light pulsed from script; skip on the mobile tier (VFX Graph emits none) |
+| Scorch | lingers on the ground | seconds | URP Lit Decal, or a flat quad |
+
+### Per-particle tricks
+
+What turns a few textures into many looks. Each maps to a recipe block or an exposed property of the master shader.
+
+| Trick | How | Why (AT "Per-particle tricks") |
+|---|---|---|
+| Random flipbook frame | flipbook output with a random frame index per particle | stops a burst looking like copies |
+| Random rotation and spin | random start rotation; angular velocity with a signed range | puffs turn both ways |
+| Random size and lifetime | always a range, never one value | uniform lifetimes blink out all at once |
+| Size over life | fast early growth, then slow: `[[0,0.3],[0.15,1],[1,1.6]]` | smoke that does not grow looks like a sticker |
+| Colour and alpha over life | fade in over the first 5-10 %, fade out to zero; fire runs white, yellow, orange, dark red, then becomes smoke | particles do not pop |
+| Erosion instead of fade | drive the erode input 0 to 1 late in life, with a gentler alpha fade | thin edges eat away: dissipating, where a plain alpha fade reads as a ghost |
+| Velocity alignment and stretch | oriented along velocity, non-uniform size (about 0.3 x 0.04 m), length scaled by speed | a glow or streak becomes a spark |
+| Drag | high start speed plus drag 2-6 | the punch-then-hang of explosions; no drag is weightless |
+| Gravity with sign | down for sparks and debris, slightly up for hot smoke and embers | |
+| Curl noise | low strength | smoke and magic wander; too much looks like a swarm |
+| Camera offset | pull a flash toward the camera | it does not clip into the wall it hit |
+| HDR emissive over 1 | colours above 1 (for example `(4, 2, 0.5)`) bloom | the difference between orange and hot; keep alpha-blended smoke at or below 1; the profile's HDR band per tier binds |
+| One exposed tint | one property linked into several systems | gameplay retints the whole effect |
+| Spawn shape | sphere surface, ring, box or cone | decides a burst's silhouette before anything moves |
+| Staggered start | 0.03-0.1 s start delay on later layers | the flash lands first |
+
+### Material tricks
+
+- Additive only brightens: it never reads as smoke and washes out over bright backgrounds. Alpha darkens and occludes
+  but costs sorting. Fire usually needs both: an alpha body with an additive core. (AT "Material tricks")
+- Soft particles fade the quad where it meets geometry, so no hard intersection line shows. Off on mobile and for
+  tiny particles. (AT "Material tricks"; VQ "Depth and opaque textures")
+- Flipbook frame blending smooths a low frame count. (AT)
+- Two scrolling layers times a mask: a noise texture scrolled at two speeds and multiplied flickers like energy; the mask
+  gives the silhouette (a soft line for a beam, a ring for an aura). On a strip it is a trail or beam, on one stretched
+  quad a slash or a pillar, on a ring mesh a shockwave band. Erode on that scroll makes a trail or slash break up along
+  the noise instead of fading evenly. (AT "Material tricks")
+- Reach past sprites on purpose and say so in the direction, because it costs more to author and to render: mesh
+  particles for chunky debris and hero shapes (a puff with real volume lights correctly from every side), strips for
+  anything that must connect over distance, a custom master shader for distortion, a colour ramp lookup from greyscale,
+  polar coordinates or lit smoke. (AT "When quads are not enough", "Material tricks")
+
+### Starting values per effect
+
+Metres and seconds, from AT "Effect anatomy with starting values". Every life and count is a range in the recipe.
+
+| Effect | Layer | Starting values |
+|---|---|---|
+| Impact / hit spark | Flash | 1 glow, life 0.08-0.12, size 1.5-2.5, scale 0.3 to 1.4 |
+| | Sparks | 12-30, life 0.25-0.6, speed 3-9 from a point or a cone along the surface normal, gravity -9.8, drag 2, along velocity, size 0.3 x 0.04, HDR `(4, 2, 0.5)` |
+| | Dust, ring (optional) | dust 4-8 puffs, life 0.6-1.2, size 0.6-1.2, speed 0.4-1.4, drag 1.5; ring 1, life 0.25-0.35, scale 0.2 to 3 |
+| Explosion | Flash | 1-2 glows, life 0.1, size 6-10 |
+| | Fireball | 10-20 flame puffs from an atlas, life 0.4-0.8, speed 2-6, drag 4, size 1.5-3 growing to 1.8x, colour white-yellow to orange to dark red, erode late |
+| | Smoke | 12-20 puffs starting 0.05 s later, life 1.5-3, speed 1-3, drag 3, gravity +0.3 to +0.8, size 2-4 growing to 2.5x, dark grey, alpha in fast and out slow, erode over the last half |
+| | Sparks, shockwave | sparks 30-60, life 0.5-1.2, speed 6-15, gravity -9.8, drag 1; ring 1, life 0.3, scale to 6x (ground variant: a flat quad facing up); light 1, life 0.2, only where the tier allows |
+| Muzzle flash | Flash, glow | 1-2 muzzle shapes from an atlas (random frame), life 0.04-0.06, local space aligned to the barrel, random roll; 1 soft glow, life 0.05 |
+| | Wisp, sparks | 2-3 small puffs, life 0.4-0.8, forward drift; 3-8 short sparks. Keep the systems in local space so they stay on the gun |
+| Smoke column (loop) | Smoke | rate 6-15 per s, infinite loop, life 2-4, up 0.8-1.5, gravity +0.2, low curl noise, size 0.8 growing to 3x, slow random spin, alpha 0 to 0.5 to 0, erode over the last 40 % |
+| Fire (loop) | Flames | 15-30 per s from a flame atlas, life 0.5-0.9, up 1-2, size 0.6-1.2 shrinking toward the end, yellow-white to orange to red, additive or alpha with emissive 3-6 |
+| | Embers, smoke | 3-8 per s, tiny (0.04-0.08), life 1-2, up with curl noise; smoke as above, starting where the flames end |
+| Magic projectile and trail | Core, trail | looping glow, emissive 5+, slight size pulse; strip with noise scrolled along U and a soft line mask, width tapering over strip age |
+| | Sparkles, impact | 20-40 per s tiny glows shed behind, life 0.3-0.6, small random velocity; the impact recipe tinted with the same exposed tint |
+| Slash / melee arc | Arc | one quad or a curved mesh card, streak texture scrolled across U, arc mask, erode 0 to 1 over 0.15-0.25 s so it tears away along the swing; a few sparks along the arc; under 0.3 s overall |
+| Shockwave / ground ring | Ring, dust ring | 1 ring facing up, life 0.3-0.5, scale 0.2 to 5 with a cubic ease-out, alpha fading from mid-life; 12-20 dust puffs spawned on a ring shape moving outward with heavy drag |
+| Aura / pickup glow (loop) | Glow, column, motes | 1 persistent glow with a slow size pulse; a scrolled ring or column; a few rising motes at a low rate |
+
+### Timing rules
+
+- Readability comes from contrast in time: bright layers are over in a few frames, dark layers linger. If an effect
+  feels weak, shorten and brighten the flash and add drag before adding particles. If it feels noisy, cut counts and
+  lengthen the smoke. (AT "Timing")
+- A one-shot effect has a finite loop on every system so the effect completes and the pool gets it back; one looping
+  system keeps the whole effect alive. (AT "Timing"; VM "Setup" 5, pool return) How a finished one-shot returns to a
+  pool is in `recipe-format.md` "Runtime API".
+- Later layers start 0.03-0.1 s after the flash. (AT "Per-particle tricks")
+- Times also fit the profile's `timing` share bands (SP).
+
+### Budgets and mobile gates
+
+The profile's platform budgets bind (`max_alive_particles`, `max_systems`, `max_texture_memory_bytes`, SP "Fields");
+these are the craft rules behind them.
+
+- Overdraw (translucent layers covering one pixel) is the real cost, not particle count. Prefer one large quad with a
+  good texture to many overlapping ones. (AT "Budgets"; SC Damjanov)
+- Mobile starting point: under about 50 alive particles per effect, 3-4 systems, no lights, soft particles off, large
+  quads brief. Desktop and console: hundreds per effect; move a system to GPU simulation only when it sustains well
+  over a hundred particles. Fewer systems beats fewer particles: one system can feed several outputs. (AT "Budgets")
+- Effects spawned often use fixed (manual or recorded) bounds, not automatic ones recalculated every frame; confirm the
+  setting name with `catalog`. (AT "Budgets")
+- Texture sizes: 64-128 px for sparks and dots, 128-256 for glows, rings and smoke, 512 only for big ground marks.
+  (VM "Procedural textures")
+- Quality-tier gates (VQ "Quality tiers" and "Mobile specifics"), each checked on the lowest tier the style profile
+  budgets, not only on the desktop tier:
+  - HDR is off on the Low tier, so no value above 1 exists there: bloom and HDR emissive looks must still read
+    (contact frame of Low and High side by side: same silhouette, same focal point).
+  - Depth and opaque textures are off on Low: soft particles, distortion and depth-based decals are unavailable; the
+    recipe names its fallback per output (no distortion; a flat quad instead of a decal). Enable them per camera, only
+    where an output needs them.
+  - Any pass that reads camera colour or depth forces an MSAA resolve and store, which raises the cost sharply; check
+    the cost with the real renderer settings.
+  - Bloom runs at a downscaled resolution on mobile; avoid bokeh, motion blur and screen-space effects on Low.
+  - Set the target frame rate explicitly (30 or 60), and look at the overdraw view of the busiest frame.
+  - Never ship a failing tier: drop the least visible layer first, then halve the counts and raise the size. (VT "Look,
+    judge, fix", over budget)
+- The measured numbers (alive peak, overdraw p99, GPU p95 per tier) are graded in `critique.md`.
+
+### Texture technique
+
+Sources: AT "The idea" and `scripts/vfx_tex.py` (commit `17071e4`, MIT; described, never copied as code to run), VM
+`references/texgen.md` (commit `4beee0f`, MIT; described, never copied as code to run) and VI (MIT). Generate art
+through `rpg-factory:asset-gen`; the procedural shapes below are the technique to ask for, or to bake once as a
+deterministic starter.
+
+- A small texture set covers a great deal; what makes a quad read as fire, smoke or a spark is what it does over its life
+  (AT "The idea"). Asset-gen purpose in brackets:
+
+  | Texture | Makes |
+  |---|---|
+  | soft glow, radial falloff (`vfx-sprite`) | flashes, blooms, cores, soft sparks, embers |
+  | streak / spark (`vfx-sprite`, `vfx-trail`) | sparks and debris trails stretched along velocity, speed lines |
+  | ring (`vfx-sprite`) | shockwaves, charge rings, ground decals |
+  | smoke puffs, 4-8 variations in one atlas (`vfx-flipbook`) | smoke, dust, steam, clouds with a random frame per particle |
+  | flame or wisp shapes in an atlas (`vfx-flipbook`) | fire, magic, energy |
+  | tiling noise (`vfx-noise-tileable`) | beams, auras, trails, heat, erosion masks when scrolled |
+  | hard chips or shards (`vfx-sprite`) | debris, sparks with a silhouette |
+
+- Channel layout: a shape is white RGB with the shape in alpha, so the particle colour tints it and both additive and
+  alpha blends work; tiling noise is greyscale in RGB; a band (soft line across V) is the mask of a strip or beam; art
+  drawn on black becomes alpha by luminance. (AT `vfx_tex.py` `shape` and `pack --luma-alpha`; VM `texgen.md` "Output
+  channels")
+- Flipbook: pack equal cells row-major, left to right, top to bottom, and enter the grid in the output's flipbook size.
+  Generated flipbooks run over t = 0..1: a glow expands and fades, a ring expands, thickens and fades, smoke grows,
+  thins and dissipates, noise scrolls one full period so it loops seamlessly; a one-shot plays one cycle. Confirm the
+  frame order of the VFX Graph output in a capture. (AT `vfx_tex.py` `pack`; VM `texgen.md` "Flipbooks")
+- Judge before using: procedural textures look clean and generic, good for glows, rings, sparks, smoke and noise, weak
+  for stylised hand-painted shapes. Read the image; vary the seed and keep 2-3 smoke variants so repeats do not look
+  identical; a shape that touches the texture edge smears under clamp wrap, so shrink it or raise the falloff. (VM
+  `texgen.md` "Judge before using", "Import in Unity")
+- Import (VI): colour art sRGB on, with alpha is transparency on to avoid dark fringes; data (mask maps, noise, flow)
+  sRGB off; flipbooks keep mips on, Clamp wrap and a power-of-two grid; shapes Clamp, tileable noise Repeat; no mips
+  only on an orthographic camera. The `import-texture` steps `luminance_to_alpha`, `resize_pot`, `flipbook`, `wrap` and
+  `linear` / `srgb` set these (`recipe-format.md`, section "import-texture").
+
 ## Assets each family needs
 
 - Crack maps as albedo, height and normal, not glowing lines; rock meshes; six-way lightmaps. (RN "Technique
@@ -204,7 +416,8 @@ The direction (and the spec built from it) names, per effect, so the engine leg 
 - the output type per layer (unlit, lit quad, lit mesh, strip, decal, six-way); (RN diagnosis; SP production-loop step 3)
 - the timing beats with times (anticipation, contact frame, peak, spread, follow-through) and the hit-stop and shake
   owners; (VT "The body around the effect"; WGF "Polish (production)")
-- at least one reference frame per phase (anticipation, release flash, spread, decay): an artifact ID or path plus
-  what to match. The engine leg compares its captures with these frames and grades itself with the `vfx-graph`
-  skill's `critique.md` before the owner review; a direction with no reference frame is NEEDS_CONTEXT. (SP
-  production-loop steps 3 and 4)
+- one stored reference frame per phase (anticipation, contact, spread, decay): a file under `vfx/references/<ref-id>/`,
+  its `<ref-id>` listed in the direction's `reference_ids`, and one `constraints` line per phase saying what to match
+  (`templates/vfx/vfx-direction.md`). The engine leg compares its captures with these frames and grades itself with
+  the `vfx-graph` skill's `critique.md` before the owner review; a direction with no stored frame for a phase is
+  NEEDS_CONTEXT. (SP production-loop steps 3 and 4)
