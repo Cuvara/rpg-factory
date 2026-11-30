@@ -71,10 +71,40 @@ under Claude Code (`CLAUDECODE`): a Claude session that inherits `CODEX_HOME` ke
 ## Hooks trust prompt
 
 Codex asks for a one-time "Hooks need review" trust decision in a checkout (a task worktree included) whose hooks it
-has not seen. The session stops at that prompt, while `factory-pipeline.py agents` still reports Codex as available:
-the detection does not look at hook trust. After launching a Codex session, the run lead (or the task lead) reads the session terminal. If it waits at the prompt, it either
-accepts the trust for the plugin's own hooks (`hooks/codex-hooks.json`, this repo's advisory hooks) or marks Codex down
-for the run and dispatches the work again on Claude. Never accept hooks this repo does not own.
+has not trusted yet, and the session stops at that prompt. Hook trust does not make Codex unavailable:
+`factory-pipeline.py agents` still reports Codex by its auth source, and adds one `codex hooks:` warning line per plan
+checkout that has `hooks/codex-hooks.json` (`pipeline_route.codex_hooks_trust`, `codexconfig.hooks_state`).
+
+How Codex records trust (openai/codex at commit `86581fdabe44`, near `rust-v0.172.0`): the user config
+(`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) keeps one `[hooks.state.'<key>']` table per hook handler with
+`enabled` (the hook runs unless `enabled = false`) and `trusted_hash` (plugin hooks also `trusted_content_hash`). The
+key is `<key_source>:<event>:<group index>:<handler index>` (`hooks::hook_key`, `codex-rs/hooks/src/lib.rs`): the
+event in snake_case (`SessionStart` -> `session_start`, `PreToolUse` -> `pre_tool_use`), the group index is the
+matcher group within the event's array and the handler index the handler within that group's `hooks` array. For a
+user or project `hooks.json` the key_source is the absolute path of the file; for plugin hooks it is
+`<plugin_id>:<path relative to the plugin root>` (`declarations::plugin_hook_key_source`), e.g.
+`rpg-factory@<marketplace>:hooks/codex-hooks.json`.
+
+The detection reads the expected `(event, group, handler)` triples from the checkout's `hooks/codex-hooks.json` and
+looks them up in that table. A key_source matches when it is a plugin id equal to `rpg-factory` or starting with
+`rpg-factory@` (the exact plugin_id string is unconfirmed) followed by `:hooks/codex-hooks.json`, or the absolute path
+of `<checkout>/hooks/codex-hooks.json` in either slash form (older per-checkout keys). States:
+
+- `RECORDED`: every expected handler has an entry with a trusted hash and `enabled` not false. Whether the stored hash
+  still matches the current hooks is not checked: Codex asks again after the plugin changed (a different hash is
+  "Modified").
+- `UNTRUSTED`: some handler has no entry ("Untrusted"), or its entry has no trusted hash or is disabled. The note names
+  the events and the one-time trust step: start `codex` once in that checkout and accept "Hooks need review" for the
+  plugin's own `hooks/codex-hooks.json` only, never hooks this repo does not own; or mark Codex down with
+  `agents --down codex` and dispatch on Claude.
+- `UNKNOWN` (with the reason): the config cannot be read (no `tomllib`, no file, unreadable, not valid TOML) or the
+  hooks file cannot be parsed.
+
+The hash is sha256 over a normalized handler identity plus, for plugins, the content hash of the whole plugin root.
+The detection never computes, compares or prints a hash, never writes the Codex config and never marks Codex down.
+After launching a Codex session, the run lead (or the task lead) still reads the session terminal: if it waits at the
+prompt, accept the trust for the plugin's own hooks or mark Codex down for the run and dispatch the work again on
+Claude.
 
 ## Versions
 

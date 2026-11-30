@@ -55,13 +55,6 @@ unsubmitted start prompt of the same report is covered by `factory-pipeline.py n
 config, or write the model into the session prompt as a hard rule, and re-check doctor's reach (project
 `.codex/config.toml`, active Codex profile).
 
-### workflow-slim-followups
-
-Follow-ups and lows from plan workflow-slim (`docs/plans/workflow-slim/report.md`):
-
-- Tier XS is accepted only for a one-task plan. A small prose follow-up found mid-run (final-pointers) had to become
-  a full task with a task lead. Consider an XS task inside a multi-task plan, reviewed and gated like the one-task form.
-
 ### plugin-flow-5-followups
 
 Follow-ups and lows from plan plugin-flow-5 (`docs/plans/plugin-flow-5/report.md`):
@@ -69,31 +62,25 @@ Follow-ups and lows from plan plugin-flow-5 (`docs/plans/plugin-flow-5/report.md
 - The integration QA verdict is not a clean pass on this host: `wire-parity` (Netcode `406a1b6` against server
   `633a792`) fails because the sibling repos drift. Reconcile Netcode and server before the next workspace gate.
 
-### policy-followups-leftovers
-
-From plans policy-followups and owner-policy (`docs/plans/policy-followups/report.md`,
-`docs/plans/owner-policy/report.md`):
-
-- Codex "Hooks need review" trust prompt: documented in `docs/codex.md`; `agents` detection still cannot see it.
-
-### path-audit-followups
-
-Lows and findings from plan path-audit (`docs/plans/path-audit/report.md`):
-
-- In Git Bash, `git -C` with the Git Bash drive spelling of the workspace failed for one worker while the drive-letter
-  spelling worked (not reproduced).
-
 ### session-lows-followups
 
-Review nits from plan session-lows (`docs/plans/session-lows/report.md`):
+From plan session-lows (`docs/plans/session-lows/report.md`):
 
-- The `nudge` usage text overstates when `lastError` counts as no turn start; the released-worker leg of the
-  LEFT BY VERIFY slot check could flag a non-verify worker released in the same checkout.
-- The `tier_of` docstring still says changed lines are known only for `tier --plan`; a `--base` whose merge-base
-  fails falls back to HEAD silently.
 - The integration workspace check `registry paths exist in workspace` fails while the `game-authoring` checkout is
-  on a branch without `assetgen/runs/` and `ui/requirements/` (seen in plan session-lows, also on main): decide
-  whether empty handoff directories belong in the authoring repo or the check should skip absent ones.
+  on a branch without `assetgen/runs/` and `ui/requirements/` (seen in plans session-lows and small-lows, also on
+  main): decide whether empty handoff directories belong in the authoring repo or the check should skip absent ones.
+
+### small-lows-followups
+
+From plan small-lows (`docs/plans/small-lows/report.md`):
+
+- `find_workspace()` still reads the raw `RPG_FACTORY_WORKSPACE` value; the shell twin `rpgf_default_workspace`
+  (`scripts/lib/workspace.sh`) was not reviewed for the drive spelling.
+- Codex hook trust: the exact Codex plugin_id string is unconfirmed (both forms match); no test covers the
+  task-worktree rows; `agents` from a task worktree resolves no checkout because the plan names the plugin path
+  relative to the plan file.
+- A lead-side pre-check that compares every `tests/parallel-policy.test.sh` mutation anchor against the old and new
+  `delivery.md` would have saved two verify rounds in xs-in-plan.
 
 ### vfx-graph-production-followups
 
@@ -117,6 +104,10 @@ From plan vfx-graph-production (task reports):
 - A capture with `characters` null is untested because the artifact-lint mini validator cannot evaluate that anyOf.
 
 ## Covered
+
+- **small-lows** (session-lows review nits, Codex hook trust detection in `agents`, a tier XS task inside a
+  multi-task plan, the workspace env drive spelling): shipped in plan small-lows (`changelog.d/small-lows-trust.md`,
+  `changelog.d/small-lows-xs.md`, `changelog.d/small-lows-gitc.md`).
 
 - **session-lows** (a verify run left holding its test slot, stalled and silent workers, plain `tier` line count,
   the base health line in the lead spec, the Codex runner name, the style lock dollar word, five suites run-all never

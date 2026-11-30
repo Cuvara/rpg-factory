@@ -5,27 +5,27 @@
 # and suite timings (runall-preflight). Never touches the real workspace.
 # case-map: validate scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: plan-edit scripts/factory-pipeline.py::cmd_plan_edit scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: subplan docs/schemas/pipeline-subplan.schema.json scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: dispatch scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::known_failing_block scripts/factory-pipeline.py::python_alias_line scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: model-policy docs/schemas/pipeline-subplan.schema.json docs/schemas/pipeline-plan.schema.json scripts/lib/model_policy.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::grade_paths scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::task_grades scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: child-dispatch scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: subplan docs/schemas/pipeline-subplan.schema.json scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: dispatch scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::known_failing_block scripts/factory-pipeline.py::python_alias_line scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: model-policy docs/schemas/pipeline-subplan.schema.json docs/schemas/pipeline-plan.schema.json scripts/lib/model_policy.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::grade_paths scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::task_grades scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: child-dispatch scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: tier scripts/factory-pipeline.py::cmd_tier scripts/lib/pipeline_route.py::above_xs
-# case-map: verdict-gate scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: cleanup docs/schemas/pipeline-status.schema.json scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: settled-workers docs/schemas/pipeline-status.schema.json scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::place_show_line scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: orca-first scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: review-findings scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: verdict-gate scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: cleanup docs/schemas/pipeline-status.schema.json scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: settled-workers docs/schemas/pipeline-status.schema.json scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::place_show_line scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: orca-first scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_planner scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: review-findings scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: tier-plugin scripts/factory-pipeline.py::cmd_tier scripts/lib/pipeline_route.py::above_xs
-# case-map: status docs/schemas/pipeline-status.schema.json scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::lead_report_file scripts/factory-pipeline.py::lead_report_state scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: status docs/schemas/pipeline-status.schema.json scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::lead_report_file scripts/factory-pipeline.py::lead_report_state scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: owned-case scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: dogfood scripts/factory-cmd.py tests/dogfood.sh tests/dogfood/* scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
-# case-map: recorded-implementer docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: cleanup-merged scripts/factory-pipeline.py::cmd_cleanup scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: recorded-implementer docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: cleanup-merged scripts/factory-pipeline.py::cmd_cleanup scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: model-routing docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::subplan_models scripts/factory-pipeline.py::subtask_failures scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::validate_subplan scripts/factory-pipeline.py::verdict_dir scripts/lib/pipeline_route.py::*
-# case-map: multiwave scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: qa-tiers tests/run-all.sh scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::emit_lead_handoff scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::qa_body scripts/factory-pipeline.py::retry_checks scripts/factory-pipeline.py::runall_suites scripts/factory-pipeline.py::task_qa_warnings scripts/factory-pipeline.py::tier_command scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::verdict_file scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: tier-xs scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::implementer_of scripts/factory-pipeline.py::task_context scripts/factory-pipeline.py::validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: multiwave scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: qa-tiers tests/run-all.sh scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::emit_lead_handoff scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::qa_body scripts/factory-pipeline.py::retry_checks scripts/factory-pipeline.py::runall_suites scripts/factory-pipeline.py::task_qa_warnings scripts/factory-pipeline.py::tier_command scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::verdict_file scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: tier-xs scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::implementer_of scripts/factory-pipeline.py::task_context scripts/factory-pipeline.py::validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
@@ -432,7 +432,7 @@ HEAD='"schema":"rpg-factory.pipeline-plan/1","id":"demo","title":"Demo change","
 # Independent case groups (model routing, multi-wave currency, QA tiers): every case has its own directories and state
 # dir, so they run in the background, at most $PIPELINE_TEST_JOBS at once, while the linear scenario runs; each
 # section prints its results at its place, in the original order.
-ROUTING_CASES="model-composition kind-lead kind-plan kind-docs kind-policy kind-design kind-code kind-test kind-fix kind-refactor kind-generated overrides-and-qa availability-claude availability-codex marks-and-empty orca-no-auth orca-system-auth orca-account-auth orca-malformed orca-offline codex-provider codex-no-config codex-openai-provider codex-no-base-url codex-invalid-toml codex-non-utf8 codex-api-key codex-override validation followup-validation followup-legacy followup-preview dispatch-claude dispatch-codex status-claude status-codex registry-defaults planned-warning subtask-kind no-probe kinds-single-list enum-copy-original enum-copy-subplan enum-copy-registry codex-header codex-no-auth codex-login codex-env-key codex-openai-auth codex-profile codex-malformed codex-secrets codex-precedence"
+ROUTING_CASES="model-composition kind-lead kind-plan kind-docs kind-policy kind-design kind-code kind-test kind-fix kind-refactor kind-generated overrides-and-qa availability-claude availability-codex marks-and-empty orca-no-auth orca-system-auth orca-account-auth orca-malformed orca-offline codex-provider codex-no-config codex-openai-provider codex-no-base-url codex-invalid-toml codex-non-utf8 codex-api-key codex-override validation followup-validation followup-legacy followup-preview dispatch-claude dispatch-codex status-claude status-codex registry-defaults planned-warning subtask-kind no-probe kinds-single-list enum-copy-original enum-copy-subplan enum-copy-registry codex-header codex-no-auth codex-login codex-env-key codex-openai-auth codex-profile codex-malformed codex-secrets codex-precedence codex-hooks-recorded codex-hooks-untrusted codex-hooks-unknown codex-hooks-disabled codex-hooks-silent"
 MULTIWAVE_CASES="covered direct post-review outside-owner invalid-review missing-review evil-merge task-qa integration-qa report implementer override legacy-implementer serial-covered serial-missing-qa subtask-covered subtask-legacy subtask-direct subtask-post-review subtask-missing-review subtask-evil-merge subtask-same-task subtask-sibling-covered subtask-sibling-pre-start subtask-sibling-unknown-start subtask-sibling-post-review subtask-sibling-outside subtask-sibling-missing subtask-sibling-unpaired subtask-sibling-fingerprint repo-path stack-base stack-two-deps stack-one-integrated stack-xs stack-no-worktree stack-gate-dispatch stack-gate-order stack-gate-correct stack-gate-delta stack-gate-delta-both stack-gate-delta-late stack-gate-missing stack-sync-merge stack-sync-evil stack-sync-verb stack-sync-no-orca stack-dispatch-handoff stack-dispatch-order stack-deps-merged stack-stale-record topic-start-no-deps merged-topic-review-base"
 cat > "$TMP/routing-cases.py" <<'ROUTING'
 import importlib.util, json, os, pathlib, sys
@@ -722,6 +722,78 @@ if case in ('codex-header', 'codex-no-auth', 'codex-login', 'codex-env-key', 'co
                                  'agents', str(planfile), '--down', 'codex', '--json'],
                                 capture_output=True, text=True, env=env)
         assert result.returncode == 0 and 'MODEL_UNAVAILABLE' in result.stdout and secret not in result.stdout + result.stderr
+if case.startswith('codex-hooks-'):
+    # agents reports Codex hook trust for the plan checkouts as a warning only: a fake CODEX_HOME and a plugin-like
+    # checkout holding hooks/codex-hooks.json only; never the real home directory or host tools
+    fixture = pathlib.Path(tmp) / ('trust-' + case)
+    home, codexhome, checkout = fixture / 'home', fixture / 'codex', fixture / 'checkout'
+    for directory in (home, codexhome, checkout / 'hooks'):
+        directory.mkdir(parents=True, exist_ok=True)
+    if case != 'codex-hooks-silent':
+        (checkout / 'hooks/codex-hooks.json').write_text(json.dumps({'hooks': {
+            'SessionStart': [{'hooks': [{'type': 'command', 'command': 'true'}]}],
+            'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'true'}]}]}}))
+    trust_plan = json.loads(planfile.read_text())
+    trust_plan['repos']['plugin']['path'] = str(checkout)
+    trust_planfile = fixture / 'plan.json'
+    trust_planfile.write_text(json.dumps(trust_plan))
+    dummy = 'DUMMYTRUSTEDHASH0123456789abcdef'
+    source = 'rpg-factory@local:hooks/codex-hooks.json'
+    def entry(slot, enabled=True):
+        return ("[hooks.state.'" + source + ':' + slot + "']\nenabled = " + ('true' if enabled else 'false')
+                + '\ntrusted_hash = "' + dummy + '"\n')
+    config = codexhome / 'config.toml'
+    config.write_bytes({
+        'codex-hooks-recorded': entry('session_start:0:0') + entry('pre_tool_use:0:0'),
+        'codex-hooks-untrusted': "[hooks.state.'other-plugin@x:hooks/hooks.json:session_start:0:0']\nenabled = true\n"
+                                 'trusted_hash = "' + dummy + '"\n',
+        'codex-hooks-unknown': 'not = [valid toml\n',
+        'codex-hooks-disabled': entry('session_start:0:0', enabled=False) + entry('pre_tool_use:0:0'),
+    }.get(case, entry('session_start:0:0') + entry('pre_tool_use:0:0')).encode())
+    before = config.read_bytes()
+    env = {k: v for k, v in os.environ.items() if not k.startswith('ORCA_') and k != 'RPG_FACTORY_AGENTS'}
+    env.update(HOME=str(home), USERPROFILE=str(home), CODEX_HOME=str(codexhome),
+               RPG_FACTORY_STATE_DIR=str(fixture / 'state'))
+    def agents(chosen, flags=(), registry=None):
+        result = subprocess.run([sys.executable, '-B', root + '/scripts/factory-pipeline.py', 'agents',
+                                 str(trust_planfile)] + (['--registry', str(registry)] if registry else [])
+                                + list(flags), capture_output=True, text=True, env=dict(env, RPG_FACTORY_AGENTS=chosen))
+        assert result.returncode == 0, result.stderr
+        assert dummy not in result.stdout + result.stderr
+        assert config.read_bytes() == before
+        return result.stdout
+    state = {'codex-hooks-recorded': 'RECORDED', 'codex-hooks-untrusted': 'UNTRUSTED',
+             'codex-hooks-unknown': 'UNKNOWN', 'codex-hooks-disabled': 'UNTRUSTED'}.get(case)
+    for chosen, line in (('claude,codex', 'codex: available (RPG_FACTORY_AGENTS override)'),
+                         ('claude', 'codex: unavailable (RPG_FACTORY_AGENTS override)')):
+        out = agents(chosen)
+        assert line in out.splitlines(), out  # availability does not depend on the trust state
+        rows = [x for x in out.splitlines() if x.startswith('codex hooks: ')]
+        if state is None:
+            assert rows == [], out
+            continue
+        assert len(rows) == 1 and rows[0].startswith('codex hooks: ' + state + ' in '), out
+        assert os.path.normcase(str(checkout) + ': ') in os.path.normcase(rows[0]), out
+        data = json.loads(agents(chosen, ['--json']))
+        assert all(isinstance(v, dict) and 'available' in v for v in data.values()), data
+        assert data['codex']['available'] == (chosen == 'claude,codex')
+        assert [x['state'] for x in data['codex']['codex_hooks_trust']] == [state], data
+        assert 'codex_hooks_trust' not in data['claude']
+    if state == 'UNTRUSTED':
+        assert "Hooks need review" in rows[0] and 'one-time trust step' in rows[0] and 'agents --down codex' in rows[0]
+        assert ('not trusted or disabled: SessionStart' in rows[0]) == (case == 'codex-hooks-disabled'), rows[0]
+        assert ('no trust entry for SessionStart, PreToolUse' in rows[0]) == (case == 'codex-hooks-untrusted'), rows[0]
+    if state == 'UNKNOWN':
+        assert 'not valid TOML' in rows[0], rows[0]
+    if case == 'codex-hooks-recorded':
+        # codex not a pipeline agent: no trust line, no key
+        reg = json.loads(pathlib.Path(root + '/registry.json').read_text())
+        reg['pipeline']['agents'].pop('codex')
+        reg_file = fixture / 'registry-no-codex.json'
+        reg_file.write_text(json.dumps(reg))
+        out = agents('claude', registry=reg_file)
+        assert 'codex' not in out, out
+        assert 'codex_hooks_trust' not in agents('claude', ['--json'], registry=reg_file)
 if case == 'followup-preview':
     state = tmp + '/preview-state'
     env = dict(os.environ, RPG_FACTORY_AGENTS='claude,codex', RPG_FACTORY_STATE_DIR=state)
@@ -1120,7 +1192,8 @@ if case.startswith('stack-'):
     if case == 'stack-xs':
         plan['tier'] = 'XS'; save()
         assert m.stackable(plan, reg, info, tb) is None
-        assert m.start_base(plan, info, tb, reg) == m.start_base(plan, info, tb) == plan['topic']
+        # a tier XS task has no task branch: it starts at the base, deps or not (its commits are read by owned path)
+        assert m.start_base(plan, info, tb, reg) == m.start_base(plan, info, tb) == (info['base_sha'] or info['base'])
         # a two-task plan is no tier XS plan: the lead dispatch of the dependent is refused (invalid plan, exit 1),
         # nothing printed or stacked
         with no_orca():
@@ -2626,6 +2699,23 @@ if section == 'tier':
         out = cli('tier', '--context-json', snap('ctx-given', str(repo), None), '--', *given)
         assert out.startswith('Tier: S ') and 'above XS: 50 changed lines > 40' in out, (given, out)
         assert '  changed lines: 50 (git diff --numstat $(git merge-base main HEAD) plus untracked, 1 file(s))' in out.splitlines(), out
+    # a base whose merge-base fails is measured against HEAD and the basis says so, never silently
+    out = cli('tier', '--context-json', snap('ctx-nobase', str(repo), 'no-such-base'))
+    assert ('  changed lines: 0 (git diff --numstat HEAD (merge-base no-such-base HEAD failed) plus untracked, 1 file(s))'
+            in out.splitlines()), out
+    # a base starting with '-' reaches git after --end-of-options, never as an option
+    calls, real_git = [], m.git
+    def spy(path, *args):
+        calls.append(args); return real_git(path, *args)
+    m.git = spy
+    try:
+        ctx = {'repos': [{'repo': 'fixture', 'path': str(repo), 'branch_diff_base': None, 'touched': ['docs'],
+                          'files': [{'path': 'docs/plain.md', 'source': 'branch'}], 'contracts': [], 'generated_hits': []}]}
+        lines, basis = m.snapshot_lines(ctx, '--all')
+    finally:
+        m.git = real_git
+    assert ('merge-base', '--end-of-options', '--all', 'HEAD') in calls, calls
+    assert lines == 0 and 'HEAD (merge-base --all HEAD failed)' in basis, (lines, basis)
     # tier --plan without a checkout measures nothing: no changed_lines fact, as in the plain form
     plan['repos']['fixture']['path'] = str(work / 'missing'); save()
     o = json.loads(cli('tier', '--json', '--plan', pf, '--repo', 'fixture', '--paths', 'docs/guide.md'))
@@ -2644,6 +2734,22 @@ if section == 'validate':
     assert any('4 files > 3' in e for e in errors(task={'paths': ['a.md', 'b.md', 'c.md', 'd.md']})), 'oversize'
     two = dict(task, id='more', paths=['other.md'])
     assert any('exactly one task, this one has 2' in e for e in errors(tasks=[task, two])), 'multi-task'
+    # a task-level tier XS task sits in a multi-task plan: prose, within max_files, its owned paths disjoint from every
+    # other task's of its checkout (deps or not); a non-prose, oversized or overlapping one is still refused
+    xs_task, code = dict(task, tier='XS'), {'id': 'code', 'repo': 'fixture', 'kind': 'code', 'objective': 'o',
+                                            'paths': ['code.py'], 'acceptance': ['a'], 'deps': ['doc']}
+    assert errors(tier='M', tasks=[xs_task, code]) == [], errors(tier='M', tasks=[xs_task, code])
+    assert errors(tier=None, tasks=[xs_task, code]) == [], errors(tier=None, tasks=[xs_task, code])
+    why = errors(tier='M', tasks=[dict(xs_task, paths=['docs/guide.md', 'tools/x.py']), code])
+    assert any('task doc: tier XS, but its owned paths are above XS: not prose: tools/x.py' in e for e in why), why
+    why = errors(tier='M', tasks=[dict(xs_task, paths=['a.md', 'b.md', 'c.md', 'd.md']), code])
+    assert any('task doc: tier XS, but its owned paths are above XS: 4 files > 3' in e for e in why), why
+    assert not any('exactly one task' in e for e in why), why
+    why = errors(tier='M', tasks=[xs_task, dict(code, paths=['docs/'])])
+    assert any('task doc: tier XS in a multi-task plan, but task code owns overlapping paths (docs/guide.md ~ docs/)' in e
+               for e in why), why
+    assert m.implementer_of(reg['pipeline'], dict(plan, tier='M', tasks=[xs_task, code], _path=str(pf)),
+                            xs_task)[0] == reg['pipeline']['lead_agent']
     assert any('tier must be XS, S, M or L' in e for e in errors(tier='XL'))
     # XS grades light, and the run lead's model (pipeline.lead_agent) is its implementer: the review is the pair
     assert m.TIER_GRADE['XS'] == 'light'
@@ -2755,6 +2861,85 @@ if section == 'status':
     assert r['phase'] == 'integrated' and f'--phase qa --sha {fix} ' in r['next'], r
     assert not any(' gate ' in c for c in o['next']), o['next']
     print('status: XS steps match the gate: review dispatch, lead QA record, gate ready at the topic HEAD')
+
+if section == 'multi':
+    # a task-level tier XS task in a multi-task plan: the run lead edits and commits it on plan.topic, which also
+    # carries another task's merge; its diff is its owned paths, a dependent never stacks on it, and its lead QA is
+    # its task QA (the repo still needs the integration QA)
+    lead = reg['pipeline']['lead_agent']; pair = reg['pipeline']['review_pairing'][lead]
+    del plan['tier']
+    task['tier'] = 'XS'
+    side = {'id': 'side', 'repo': 'fixture', 'kind': 'code', 'objective': 'o', 'paths': ['code.py'], 'acceptance': ['a']}
+    dep = {'id': 'dep', 'repo': 'fixture', 'kind': 'code', 'objective': 'o', 'paths': ['src/'], 'acceptance': ['a'],
+           'deps': ['doc']}
+    plan['tasks'] = [task, side, dep]; save()
+    p = dict(plan, _path=str(pf))
+    assert m.validate(p, reg)['errors'] == [], m.validate(p, reg)['errors']
+    assert m.xs_shared(p, reg, task) and not m.xs_shared(p, reg, side)
+    info = m.repo_info(p, reg, 'fixture')
+    base = info['base_sha'] or info['base']
+    # dispatch: the run lead's steps, as in the one-task form, but status (not the gate) names what follows its QA
+    out = cli('dispatch', pf, '--task', 'doc', '--phase', 'lead', '--runner', 'print')
+    assert 'Tier XS: task doc starts no task lead, task worktree or implement session' in out, out
+    assert 'tier XS: lead ran task suites' in out and "It is this task's task QA in a multi-task plan" in out, out
+    assert len(git('worktree', 'list').splitlines()) == 1, out
+    assert 'tier XS' in cli('dispatch', pf, '--task', 'doc', '--phase', 'implement', '--runner', 'print', rc=2)
+    def st():
+        o = json.loads(cli('status', '--json', pf))
+        return o, {r['id']: r for r in o['tasks']}
+    # the other task merges into the topic first: its non-prose file is on the topic, not in the XS task's diff
+    git('switch', '-q', '--no-track', '-c', topic + '-side')
+    write('code.py', 2); git('commit', '-qam', 'fix: code')
+    git('switch', '-q', topic); git('merge', '-q', '--no-ff', '-m', 'merge side', topic + '-side')
+    o, r = st()
+    assert r['doc']['phase'] == 'pending' and '--task doc --phase lead' in r['doc']['next'], r['doc']
+    assert r['dep']['phase'] == 'pending' and any('waits for doc' in n for n in r['dep']['notes']), r['dep']
+    write('docs/guide.md', 13)
+    o, r = st()
+    assert r['doc']['phase'] == 'implementing' and any('tier XS: the run lead edits' in n for n in r['doc']['notes']), r
+    git('add', '--', 'docs/guide.md'); git('commit', '-qm', 'docs: guide'); sha = git('rev-parse', 'HEAD')
+    o, r = st()
+    assert r['doc']['phase'] == 'candidate' and f'--task doc --phase review --sha {sha}' in r['doc']['next'], r['doc']
+    # a dependent of a tier XS task never stacks on it (no task branch): it waits, then starts from the topic
+    assert m.stackable(p, reg, info, dep) is None
+    assert m.stackable(p, reg, info, dep, {'doc': 'candidate', 'side': 'candidate'}) is None
+    assert r['dep']['phase'] == 'pending' and any('waits for doc' in n for n in r['dep']['notes']), r['dep']
+    assert not any('stackable' in n for n in r['dep']['notes']), r['dep']
+    # its own diff: the owned paths from the base, never the other task's merged code.py
+    assert m.xs_diff_base(p, reg, info, task, sha)[:2] == (base, m.specs(task['paths'])), m.xs_diff_base(p, reg, info, task, sha)
+    assert m.xs_diff_above(p, reg, m.settings(reg), task, info, sha) == []
+    out = cli('dispatch', pf, '--task', 'doc', '--phase', 'review', '--sha', sha, '--runner', 'print')
+    assert f'git diff {base}...{sha} -- docs/guide.md changelog.d/' in out and 'tier XS in a multi-task plan' in out, out
+    assert f'git log --no-merges --full-diff --name-only {base}..{sha} -- docs/guide.md changelog.d/' in out, out
+    assert f"(tier XS: the run lead's checkout of {topic})" in out, out
+    cli('verdict', pf, '--task', 'doc', '--phase', 'review', '--sha', sha, '--by', pair, '--state', 'PASS')
+    o, r = st()
+    assert r['doc']['phase'] == 'integrated' and 'tier XS: lead ran task suites' in r['doc']['next'], r['doc']
+    assert r['dep']['phase'] == 'pending' and '--task dep --phase lead' in r['dep']['next'], r['dep']
+    assert m.stackable(p, reg, info, dep) is None and m.start_base(p, info, dep, reg) == topic
+    cli('verdict', pf, '--task', 'doc', '--phase', 'qa', '--sha', sha, '--by', lead, '--state', 'PASS',
+        '--note', 'tier XS: lead ran task suites')
+    o, r = st()
+    assert r['doc']['phase'] == 'qa' and r['doc']['next'] is None, r['doc']
+    # the gate: the XS lead QA is its task QA; the repo still needs its integration QA
+    out = cli('gate', pf, '--no-run-checks', rc=1)
+    assert 'doc: tier XS lead ran task suites' in out and 'BLOCKER integration:fixture: no qa verdict' in out, out
+    assert 'above XS' not in out, out
+    # the gate's XS-above check still flags the XS task's own commits: a non-prose file beside its owned paths, or
+    # an oversized change of them
+    write('docs/guide.md', 14); write('tools/x.py', 1); git('add', '--', 'docs/guide.md', 'tools/x.py')
+    git('commit', '-qm', 'docs: more'); bad = git('rev-parse', 'HEAD')
+    above = m.xs_diff_above(p, reg, m.settings(reg), task, info, bad)
+    assert any('not prose: tools/x.py' in w for w in above) and any('outside its owned paths: tools/x.py' in w
+                                                                     for w in above), above
+    git('reset', '-q', '--hard', sha)
+    write('docs/guide.md', 60); git('commit', '-qam', 'docs: big'); big = git('rev-parse', 'HEAD')
+    assert m.xs_diff_above(p, reg, m.settings(reg), task, info, big) == ['50 changed lines > 40'], \
+        m.xs_diff_above(p, reg, m.settings(reg), task, info, big)
+    cli('verdict', pf, '--task', 'doc', '--phase', 'review', '--sha', big, '--by', pair, '--state', 'PASS')
+    out = cli('gate', pf, '--no-run-checks', rc=1)
+    assert 'BLOCKER doc: tier XS, but the committed diff is above XS: 50 changed lines > 40' in out, out
+    print('multi: a task-level XS task in a multi-task plan: owned-path diff, no stacking, task QA, integration QA')
 TIER_XS
 if has_case multiwave; then
 python3 -B - "$TMP" <<'TEMPLATES'
@@ -2802,7 +2987,7 @@ bg_case() {
   fi
   if has_case qa-tiers; then next qa-tiers python3 -B "$TMP/qa-tiers.py" "$ROOT" "$TMP"; fi
   if has_case tier-xs; then
-  for c in tier validate dispatch gate status; do next "tier-xs-$c" python3 -B "$TMP/tier-xs.py" "$ROOT" "$TMP" "$c"; done
+  for c in tier validate dispatch gate status multi; do next "tier-xs-$c" python3 -B "$TMP/tier-xs.py" "$ROOT" "$TMP" "$c"; done
   fi
   wait
 ) &
@@ -4383,7 +4568,8 @@ case_start
 echo "-- cleanup and status: settled Orca workers that are not released"
 # a fake `orca` first on PATH: worker-list prints $FAKE_ORCA_JSON (page 2 when --cursor is given), worktree list
 # prints $FAKE_ORCA_WT (when set; only from the $FAKE_ORCA_WT_FROM-th call and before the $FAKE_ORCA_WT_UNTIL-th, calls
-# counted in $FAKE_ORCA_WT.count, else an empty list), `error` exits 1,
+# counted in $FAKE_ORCA_WT.count, else an empty list), orchestration task-list prints $FAKE_ORCA_TASKS (exit 1 when
+# unset), `error` exits 1,
 # `garbage` prints no JSON; every call is logged so the tests can prove only worker-list ran
 FB="$TMP/fakebin"; mkdir -p "$FB"
 cat > "$FB/fake_orca.py" <<'PY'
@@ -4407,6 +4593,8 @@ if sys.argv[1:3] == ["terminal", "list"] and mode != "error" and os.environ.get(
     print(open(os.environ["FAKE_ORCA_TERMS"], encoding="utf-8").read()); sys.exit(0)
 if sys.argv[1:3] == ["orchestration", "check"] and mode != "error" and os.environ.get("FAKE_ORCA_CHECK"):
     print(open(os.environ["FAKE_ORCA_CHECK"], encoding="utf-8").read()); sys.exit(0)
+if sys.argv[1:3] == ["orchestration", "task-list"] and mode != "error" and os.environ.get("FAKE_ORCA_TASKS"):
+    print(open(os.environ["FAKE_ORCA_TASKS"], encoding="utf-8").read()); sys.exit(0)
 if sys.argv[1:3] != ["orchestration", "worker-list"] or mode == "error":
     print("error: run not found", file=sys.stderr); sys.exit(1)
 if mode in ("no_full", "no_full_json") and "--full" in sys.argv:
@@ -5053,26 +5241,41 @@ assert not m.schema_errors(out, schema, schema), m.schema_errors(out, schema, sc
 PY
 then pass=$((pass + 1)); echo "PASS  status --json: the LEFT BY VERIFY line on stderr, the stop command first in next, schema-valid"
 else fail=$((fail + 1)); echo "FAIL  status --json LEFT BY VERIFY (rc $rc)"; grep "LEFT BY" "$TMP/se-left.txt" | head -3; jq -c '.next' "$TMP/so-left.json" 2>/dev/null; fi
-# released: slot 23 started after the verdict; an Orca worker of gw's Run in that checkout released after the slot's
-# start flags it; a worker released in another checkout, or released before the start, does not
+# released: slot 23 started after the verdict; a verify worker of gw's Run (Orca task title `verify demo/gw`) in that
+# checkout released after the slot's start flags it; a worker released in another checkout, or released before the
+# start, does not; an implement worker released there, or a worker whose task title is unknown, flags nothing
 GOL=$(plan gate-orca-left "$(sed 's/"id":"gw","repo":"srv"/"id":"gw","repo":"srv","orca_run":"run:run_L"/' "$G")")
-# lw <dispatch> <checkout> <releaseCompletedAt>: a settled, released full worker-list row of Run run_L
-lw() { jq -nc --arg d "$1" --arg p "$2" --arg c "$3" '{dispatchId:$d,runId:"run_L",workerState:"succeeded",
+# lw <dispatch> <checkout> <releaseCompletedAt> <Orca task id>: a settled, released full worker-list row of Run run_L
+lw() { jq -nc --arg d "$1" --arg p "$2" --arg c "$3" --arg t "$4" '{dispatchId:$d,runId:"run_L",taskId:$t,workerState:"succeeded",
   dispatchStatus:"completed",terminalState:"released",resource:{ownershipState:"released",releaseState:"released",
   worktreeId:("repo-id::" + $p),releaseRequestedAt:$c,releaseCompletedAt:$c},
-  projection:{stage:{detail:"settled"},workspace:{id:("repo-id::" + $p)},resource:{state:"released"}}}'; }
-jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "$RELEASED")" --argjson b "$(lw ctx_other "$(wtp "$S")" "$RELEASED")" \
+  projection:{taskId:$t,stage:{detail:"settled"},workspace:{id:("repo-id::" + $p)},resource:{state:"released"}}}'; }
+jq -n '{ok:true,result:{tasks:[{id:"task_v",status:"completed",title:"verify demo/gw"},
+  {id:"task_vs",status:"completed",title:"verify demo/gw/nits"},{id:"task_i",status:"completed",title:"implement demo/gw/nits"},
+  {id:"task_f",status:"completed",title:"fix demo/gw"}]}}' > "$TMP/tasks-left.json"
+export FAKE_ORCA_TASKS="$TMP/tasks-left.json"
+jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "$RELEASED" task_v)" --argjson b "$(lw ctx_other "$(wtp "$S")" "$RELEASED" task_v)" \
   '{ok:true,result:{workers:[$a,$b],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left.json"
-FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" opath "a worker of the task's Run released in the slot's checkout after its start flags the slot" 0 "^Slots: LEFT BY VERIFY slot 23 held by PID 7104 in .*slot-gw since $LATER \(alive\): task gw: its Orca worker ctx_vfy was released \($RELEASED\) after the run started; stop that PID only: taskkill //PID 7104 //T //F \(status never runs it\)$" status "$GOL"
+FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" opath "a verify worker of the task's Run released in the slot's checkout after its start flags the slot" 0 "^Slots: LEFT BY VERIFY slot 23 held by PID 7104 in .*slot-gw since $LATER \(alive\): task gw: its Orca worker ctx_vfy was released \($RELEASED\) after the run started; stop that PID only: taskkill //PID 7104 //T //F \(status never runs it\)$" status "$GOL"
 FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "a worker released in another checkout flags no slot there" "LEFT BY VERIFY slot 24 |ctx_other" status "$GOL"
-jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "2026-11-11 04:00:00")" \
+# a subtask verify (title verify demo/gw/nits) counts; its task id only in projection.taskId is enough
+jq -n --argjson a "$(lw ctx_vsub "$(wtp "$TMP/slot-gw")" "$RELEASED" task_vs | jq -c 'del(.taskId)')" \
+  '{ok:true,result:{workers:[$a],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left-sub.json"
+FAKE_ORCA_JSON="$TMP/workers-left-sub.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" opath "a subtask verify worker (task id in projection.taskId) flags the slot" 0 "^Slots: LEFT BY VERIFY slot 23 held by PID 7104 .*: task gw: its Orca worker ctx_vsub was released" status "$GOL"
+jq -n --argjson a "$(lw ctx_impl "$(wtp "$TMP/slot-gw")" "$RELEASED" task_i)" --argjson b "$(lw ctx_fix "$(wtp "$TMP/slot-gw")" "$RELEASED" task_f)" \
+  '{ok:true,result:{workers:[$a,$b],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left-impl.json"
+FAKE_ORCA_JSON="$TMP/workers-left-impl.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "an implement or fix worker released in the slot's checkout flags nothing" "LEFT BY VERIFY slot 23 |ctx_impl|ctx_fix" status "$GOL"
+FAKE_ORCA_TASKS= FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "task-list failing: a released worker's title is unknown, no opinion" "LEFT BY VERIFY slot 23 |ctx_vfy|Traceback" status "$GOL"
+jq -n --argjson a "$(lw ctx_vfy "$(wtp "$TMP/slot-gw")" "2026-11-11 04:00:00" task_v)" \
   '{ok:true,result:{workers:[$a],page:{hasMore:false,nextCursor:null}}}' > "$TMP/workers-left-old.json"
 FAKE_ORCA_JSON="$TMP/workers-left-old.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" oref "a worker released before the slot's start flags nothing" "LEFT BY VERIFY slot 23 " status "$GOL"
 : > "$FAKE_ORCA_LOG"
 FAKE_ORCA_JSON="$TMP/workers-left.json" RPG_FACTORY_PROCESS_TABLE="$LEFTP" PATH="$fpath" python3 -B "$P" status "$GOL" >/dev/null 2>&1
-if [ "$(grep -c 'worker-list' "$FAKE_ORCA_LOG")" = 1 ]
-then pass=$((pass + 1)); echo "PASS  the released-worker check reuses the one worker-list call of status"
-else fail=$((fail + 1)); echo "FAIL  status called worker-list more than once"; cat "$FAKE_ORCA_LOG"; fi
+if [ "$(grep -c 'worker-list' "$FAKE_ORCA_LOG")" = 1 ] && [ "$(grep -c 'task-list' "$FAKE_ORCA_LOG")" = 1 ] \
+   && grep -qx "orchestration task-list --run run_L --json" <(tr -d '\r' < "$FAKE_ORCA_LOG")
+then pass=$((pass + 1)); echo "PASS  the released-worker check reuses the one worker-list call of status and reads the titles with one task-list call"
+else fail=$((fail + 1)); echo "FAIL  status called worker-list or task-list more than once"; cat "$FAKE_ORCA_LOG"; fi
+unset FAKE_ORCA_TASKS
 git -C "$S" worktree remove --force "$TMP/slot-gw"; git -C "$S" worktree remove --force "$TMP/slot-gw-verify"
 git -C "$S" branch -q -D feat/core/demo-gw feat/core/demo-gw--verify
 rm -rf "$SLOTS"
@@ -6747,10 +6950,11 @@ if has_case tier-xs; then
 case_start
 echo "-- tier XS"
 bg_report "tier XS: tier prints XS only for prose-only changes within the thresholds" tier-xs-tier
-bg_report "tier XS: validate accepts a one-task prose plan; non-prose, multi-task, oversize, contract and generated are errors" tier-xs-validate
+bg_report "tier XS: validate accepts a one-task prose plan and a prose task-level XS task in a multi-task plan; non-prose, multi-task XS plan, oversize, overlapping, contract and generated are errors" tier-xs-validate
 bg_report "tier XS: dispatch lead prints the run lead's steps, no implement session, review reads the topic checkout" tier-xs-dispatch
 bg_report "tier XS: gate READY_FOR_PR with review PASS and lead QA; an oversize, non-prose, contract or generated diff blocks" tier-xs-gate
 bg_report "tier XS: status shows the run lead's review dispatch and QA record, then the gate, as the gate sees it" tier-xs-status
+bg_report "tier XS: a task-level XS task in a multi-task plan: owned-path diff, no stacking on it, lead QA is task QA, integration QA still due, above-XS diff blocks" tier-xs-multi
 case_end tier-xs
 fi
 
