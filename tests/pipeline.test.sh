@@ -28,6 +28,7 @@
 # case-map: tier-xs scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::implementer_of scripts/factory-pipeline.py::task_context scripts/factory-pipeline.py::validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
 # function selects only the groups that name it or a symbol that reaches it (a group names the `cmd_*` verb functions its
@@ -45,7 +46,7 @@
 # plan_paths.py: measured with sys.monitoring and an audit hook over a full run; fstate.py in 17 of 20), so they have no
 # map: ALL is the safe fallback for them (and for any file not listed).
 set -uo pipefail
-CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge cli-selftest'
+CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 usage() {
   printf '%s\n' 'Usage: pipeline.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.' \
@@ -122,7 +123,7 @@ P="$ROOT/scripts/factory-pipeline.py"
 # Units: groups of cases that need no state of any other unit. With more than one unit selected the suite re-runs
 # itself once per unit (up to PIPELINE_TEST_UNITS at once, default 4), then prints the outputs in this order and
 # adds the counts; a child (PIPELINE_TEST_UNIT set) runs its own cases inline. The chain is the longest unit, first.
-UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge cli-selftest'
+UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 unit_cases() {
   case "$1" in
     chain) echo 'validate subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings' ;;
@@ -301,6 +302,11 @@ export RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" RPG_FACTORY_WORKSPACE="$
 # no personal model policy or routing file of the caller: both default to <state dir>/model-policy.json and
 # <state dir>/routing.json under $TMP (the cases that set one do so on purpose)
 unset RPG_FACTORY_MODEL_POLICY RPG_FACTORY_ROUTING
+# no session transcript of the caller: status and orca-wait print a Context line read from CLAUDE_CONFIG_DIR and
+# CODEX_HOME (else the home .claude and .codex), so both point at empty directories under $TMP for every case (the
+# context-cost case sets its own copies of tests/fixtures/context-usage)
+mkdir -p "$TMP/no-claude-config" "$TMP/no-codex-home"
+export CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home"
 # Process starts dominate this suite and python3 -B compiles the 7000-line factory-pipeline.py on every start (the
 # main script is never cached): run it through a launcher that loads its bytecode from a cache under $TMP (never the
 # repository; set in the process only, children see no such variable), with the same argv[0], __file__, sys.path[0] and
@@ -3428,6 +3434,7 @@ expect "task lead: rule 7 is the lead's subagent rule" 0 "^7\. Subagents: read-o
 expect "task lead: the push rule is now rule 8, after the subagent rule" 0 "^8\. Never push, tag, merge into the integration branch" dispatch "$OK" --task gw --phase lead
 expect_spec "task lead (orca handoff spec): rule 7 is the subagent rule" "^7\. Subagents: read-only scouts only, at most 2 in parallel" dispatch "$OK" --task gw --phase lead --runner orca
 expect_spec "task lead retains delivery reference" "Task lead for task .*references/delivery\.md" dispatch "$OK" --task gw --phase lead --runner orca
+expect_spec "task lead runs context at each boundary and hands off on HANDOFF" "At each boundary \(after each subtask commit and each verdict\) run .<pipeline> context.; once it prints HANDOFF, write the handoff state .* ask the run lead for a fresh lead session instead of continuing" dispatch "$OK" --task gw --phase lead --runner orca
 expect "task lead --runner agent runs claude: the claude subagent clause" 0 "7\. Subagents: read-only scouts only, at most 2 in parallel.*use Agent subagent_type rpg-factory:factory-explorer with model sonnet \(claude-sonnet-5-5\)" dispatch "$OK" --task gw --phase lead --runner agent
 expect "Unity task lead: rule 7 is the subagent rule" 0 "^7\. Subagents: read-only scouts only, at most 2 in parallel" dispatch "$OK" --task c1 --phase lead
 refute "Unity task lead prompt has no double period after the reason" "\.\. " dispatch "$OK" --task c1 --phase lead
@@ -7351,6 +7358,217 @@ if rp_waitfor "$RT/holder.up"; then
 else rp_no "timings lock held: the holder never started"; fi
 touch "$RT/holder.stop"; wait "$rp_h"
 case_end runall-preflight
+fi
+
+if has_case context-cost; then
+case_start
+echo "-- context and cost: session context against handoff_at, the Context line of status and orca-wait, cost per task"
+# Synthetic transcripts only (tests/fixtures/context-usage, its README holds the expected numbers): a temp copy is the
+# Claude config dir and the Codex home, never the home directory of this machine. Git keeps no mtimes, so the order the
+# newest-session rule sees is set with touch -d. The placeholder cwd is the drive form C:/rpgf-fixture/demo-project.
+# The suite runs inside agent sessions: their own session id (CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID,
+# CODEX_SESSION_ID) would pick a transcript in the current directory, so no case sees the runner's id; the cases that
+# test the id set it themselves.
+unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID
+CU="$TMP/cu"; mkdir -p "$CU"; cp -R "$ROOT/tests/fixtures/context-usage/." "$CU/"
+export CLAUDE_CONFIG_DIR="$CU/claude" CODEX_HOME="$CU/codex"
+FX="C:/rpgf-fixture/demo-project"; CPD="$CU/claude/projects/C--rpgf-fixture-demo-project"
+OLD=11111111-1111-4111-8111-111111111111.jsonl; NEW=22222222-2222-4222-8222-222222222222.jsonl
+CXD="$CU/codex/sessions/2026/11/30"
+ROLL="$CXD/rollout-2026-11-30T10-00-00-0000fixt-0000-4000-8000-000000000001.jsonl"
+ROLL2="$CXD/rollout-2026-11-30T09-00-00-0000fixt-0000-4000-8000-000000000002.jsonl"
+touch -d '2026-11-30 08:00:00' "$CPD/$OLD"; touch -d '2026-11-30 09:00:00' "$ROLL"; touch -d '2026-11-30 10:00:00' "$CPD/$NEW"
+expect "context: the newest Claude session's last turn (input + cache read + cache write) against handoff_at" 0 \
+  "^context: 26502 tokens / handoff_at 200000$" context --cwd "$FX"
+refute "context: under handoff_at there is no HANDOFF" "HANDOFF" context --cwd "$FX"
+refute "context: no message text of the Claude transcript" "SECRET-FIXTURE-TEXT" context --cwd "$FX"
+expect "context --transcript: that file's last turn (the older session)" 0 "^context: 1305 tokens / handoff_at 200000$" \
+  context --transcript "$CPD/$OLD"
+expect "context --transcript: a subagent transcript (sidechain records only) counts its own last turn" 0 \
+  "^context: 1104 tokens / handoff_at 200000$" context --transcript "$CPD/${NEW%.jsonl}/subagents/agent-fixture01.jsonl"
+printf '%s\n' '{"$comment": "context-cost case", "lead": {"handoffAt": 26502}}' > "$TMP/cc-routing-at.json"
+printf '%s\n' '{"lead": {"handoffAt": 26503}}' > "$TMP/cc-routing-above.json"
+printf '%s\n' '{"lead": {"handoff_at": 1000}}' > "$TMP/cc-policy-low.json"
+RPG_FACTORY_ROUTING="$TMP/cc-routing-at.json" expect "context: HANDOFF at handoff_at (personal routing file lead.handoffAt)" 0 \
+  "^context: 26502 tokens / handoff_at 26502  HANDOFF$" context --cwd "$FX"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-policy-low.json" expect "context: HANDOFF over handoff_at (personal override lead.handoff_at)" 0 \
+  "^context: 26502 tokens / handoff_at 1000  HANDOFF$" context --cwd "$FX"
+RPG_FACTORY_ROUTING="$TMP/cc-routing-above.json" expect "context: one token under handoff_at is no HANDOFF" 0 \
+  "^context: 26502 tokens / handoff_at 26503$" context --cwd "$FX"
+expect "context: UNKNOWN with the reason when the cwd has no transcript" 0 \
+  "^context: UNKNOWN / handoff_at 200000 \(no transcript for .*nothing-here\)$" context --cwd C:/rpgf-fixture/nothing-here
+expect "context: UNKNOWN for a --transcript in an unrecognised format" 0 \
+  "^context: UNKNOWN / handoff_at 200000 \(format not recognised: .*unrecognised\.jsonl\)$" context --transcript "$CU/unrecognised.jsonl"
+refute "context: no line of an unrecognised transcript is printed" "SECRET-FIXTURE-TEXT" context --transcript "$CU/unrecognised.jsonl"
+expect "context: UNKNOWN for a --transcript that does not exist" 0 \
+  "^context: UNKNOWN / handoff_at 200000 \(no transcript for .*missing\.jsonl\)$" context --transcript "$CU/missing.jsonl"
+# the Codex rollout of this cwd (recorded as c:\RPGF-Fixture\demo-project) becomes the newest session; the rollout of
+# another cwd is newer still and never counts (it would say 9000)
+touch -d '2026-11-30 11:00:00' "$ROLL"; touch -d '2026-11-30 12:00:00' "$ROLL2"
+expect "context: a newer Codex rollout whose recorded cwd matches (case and slashes differ) is the session" 0 \
+  "^context: 2100 tokens / handoff_at 200000$" context --cwd "$FX"
+refute "context: no message text of the Codex rollout" "SECRET-FIXTURE-TEXT" context --cwd "$FX"
+# the session's own id: context(session_id=...) picks that session's transcript over the newest one (a shared task
+# worktree holds the transcripts of the lead and its workers in one project directory)
+cc_sid() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import context_usage as c
+r = c.context(cwd=sys.argv[2], session_id=sys.argv[3]); print(r["tokens"], r["source"])' "$ROOT/scripts/lib" "$@"; }
+cc_check() {  # cc_check <name> <want> <session id>: the tokens and source of context(cwd=FX, session_id=id)
+  local got; got=$(cc_sid "$FX" "$3" 2>&1)
+  if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "PASS  $1"
+  else fail=$((fail + 1)); echo "FAIL  $1 (got '$got', want '$2')"; fi
+}
+cc_check "context(session_id): the older Claude session by its id, not the newer Codex rollout" "1305 claude"   11111111-1111-4111-8111-111111111111
+touch -d '2026-11-30 13:00:00' "$CPD/$NEW"
+cc_check "context(session_id): a Codex rollout by its session_meta id, not the newer Claude session" "2100 codex"   0000fixt-0000-4000-8000-000000000001
+cc_check "context(session_id): an id without a transcript falls back to the newest session" "26502 claude"   no-such-session
+cc_check "context(session_id): an id that is not a file name never names a path" "26502 claude"   ../11111111-1111-4111-8111-111111111111
+touch -d '2026-11-30 10:00:00' "$CPD/$NEW"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "context --cwd: the caller's own session id applies only to its own directory, not to another --cwd" 0   "^context: 2100 tokens / handoff_at 200000$" context --cwd "$FX"
+# a plan: the run lead's checkout (holds plan.json) and one task worktree; the lead's Claude project directory gets the
+# three Claude transcripts, the task worktree a Codex rollout whose recorded cwd is that worktree
+CCL="$TMP/cc-lead"; CCR="$TMP/cc-repo"; CCT="$TMP/cc-t1"
+for d in "$CCL" "$CCR"; do git init -q -b develop "$d"; echo base > "$d/README.md"; gi "$d" add -A; gi "$d" commit -qm base; done
+git -C "$CCR" worktree add -q -b feat/cc-t1 "$CCT" develop 2>/dev/null
+CCP="$CCL/plan.json"
+printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"cc\",\"title\":\"t\",\"topic\":\"feat/cc\",\"repos\":{\"srv\":{\"path\":\"$CCR\",\"base\":\"develop\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"a/\"],\"acceptance\":[\"a\"]}]}" > "$CCP"
+# cc_pdir [dir]: the Claude project directory context_usage derives for dir (none: the current directory, as a process
+# started there sees it). The lead's transcripts go to both spellings (git's toplevel for cost, the process cwd for the
+# Context line), which are one directory wherever the two spellings agree.
+cc_pdir() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import context_usage as c
+print(c.claude_project_dir(sys.argv[2] if len(sys.argv) > 2 else None))' "$ROOT/scripts/lib" "$@"; }
+for pd in "$(cc_pdir "$(git -C "$CCL" rev-parse --show-toplevel)")" "$(cd "$CCL" && cc_pdir)"; do
+  mkdir -p "$pd"; cp -R "$CPD/." "$pd/"; touch -d '2026-11-30 08:00:00' "$pd/$OLD"; touch -d '2026-11-30 10:00:00' "$pd/$NEW"
+done
+python3 -B -c 'import json, sys
+src, dst, cwd = sys.argv[1:4]
+lines = open(src, encoding="utf-8").read().splitlines(True)
+first = json.loads(lines[0]); first["payload"]["cwd"] = cwd
+open(dst, "w", encoding="utf-8", newline="\n").write(json.dumps(first) + "\n" + "".join(lines[1:]))' \
+  "$ROLL" "$CXD/rollout-2026-11-30T12-00-00-0000fixt-0000-4000-8000-000000000003.jsonl" "$(git -C "$CCT" rev-parse --show-toplevel)"
+ccwd="$PWD"; cd "$CCL" || exit 1
+expect "status: a Context line for the run lead's checkout (the current directory)" 0 \
+  "^Context: context: 26502 tokens / handoff_at 200000$" status "$CCP"
+refute "status: no message text in the Context line" "SECRET-FIXTURE-TEXT" status "$CCP"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "status: the Context line reads the caller's own session (CLAUDE_CODE_SESSION_ID), not the newest transcript" 0   "^Context: context: 1305 tokens / handoff_at 200000$" status "$CCP"
+CLAUDE_CODE_SESSION_ID=11111111-1111-4111-8111-111111111111 expect   "context: without --cwd the caller's own session (CLAUDE_CODE_SESSION_ID)" 0   "^context: 1305 tokens / handoff_at 200000$" context
+CLAUDE_CODE_SESSION_ID=no-such-session expect "context: an own session id without a transcript falls back to the newest" 0   "^context: 26502 tokens / handoff_at 200000$" context
+python3 -B "$P" status --json "$CCP" > "$TMP/cc-status.json" 2> "$TMP/cc-status.err"
+if jq -e '.plan == "cc"' "$TMP/cc-status.json" >/dev/null && ! grep -q 'Context' "$TMP/cc-status.json" \
+    && ! grep -q 'Context' "$TMP/cc-status.err" \
+    && python3 -B "$P" status --json "$CCP" 2>&1 | jq -e '.plan == "cc"' >/dev/null
+then pass=$((pass + 1)); echo "PASS  status --json: no Context line on stdout or stderr (2>&1 still parses as JSON)"
+else fail=$((fail + 1)); echo "FAIL  status --json Context line"; head -c 600 "$TMP/cc-status.err"; fi
+# a fake `orca` first on PATH: `worktree list` lists $CC_ORCA_PATH, anything else fails
+CB="$TMP/ccbin"; mkdir -p "$CB"
+cat > "$CB/fake_orca.py" <<'PY'
+import json, os, sys
+if sys.argv[1:3] == ["worktree", "list"]:
+    rows = [{"id": "r::cc", "path": os.environ["CC_ORCA_PATH"], "parentWorktreeId": None}]
+    print(json.dumps({"ok": True, "result": {"worktrees": rows}})); sys.exit(0)
+print("error: unexpected call", file=sys.stderr); sys.exit(1)
+PY
+CCPY=$(python3 -c 'import sys; print(sys.executable)')
+if [ -n "$RPGF_WINDOWS" ]; then printf '@"%s" "%%~dp0fake_orca.py" %%*\r\n' "$CCPY" > "$CB/orca.cmd"
+else printf '#!/bin/sh\nexec "%s" "$(dirname "$0")/fake_orca.py" "$@"\n' "$CCPY" > "$CB/orca"; chmod +x "$CB/orca"; fi
+ccpath="$(path_entry "$CB"):$PATH"
+CC_ORCA_PATH="$CCT" PATH="$ccpath" expect "orca-wait: listed, then the Context line of the current directory" 0 \
+  "^Context: context: 26502 tokens / handoff_at 200000$" orca-wait --worktree "$CCT" --interval 0
+CC_ORCA_PATH="$CCT" PATH="$ccpath" expect "orca-wait: the listed line is still printed" 0 "^orca-wait: [^ ]*cc-t1 is listed by Orca$" \
+  orca-wait --worktree "$CCT" --interval 0
+CC_ORCA_PATH="$CCT" PATH="$ccpath" refute "orca-wait: no message text in the Context line" "SECRET-FIXTURE-TEXT" \
+  orca-wait --worktree "$CCT" --interval 0
+CC_ORCA_PATH="$CCT" PATH="$ccpath" expect "orca-wait: the Context line after the timeout too (exit 1)" 1 \
+  "^Context: context: 26502 tokens / handoff_at 200000$" orca-wait --worktree "$CCT-none" --interval 0 --timeout 0
+cd "$ccwd" || exit 1
+# cost without prices: every model as weighted tokens by the registry token_weights (in 1, cached 0.1, write 1.25, out 5)
+expect "cost: the header names the token_weights and that no price applies" 0 \
+  '^cost: plan cc: since: all transcripts \(plan file not committed\); no price date; models without a price are shown as weighted tokens by token_weights \(in=1 cached=0\.1 write=1\.25 out=5\)$' cost "$CCP"
+expect "cost: the run lead's sonnet as weighted tokens without a price" 0 \
+  '^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 -> 17630 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: haiku summed over the session and its subagent transcript" 0 \
+  '^cost: run lead claude-haiku-5-5 in=11 cached=900 write=300 out=69 -> 821 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: the task worktree's Codex rollout counts for the task, first model" 0 \
+  '^cost: t1 gpt-fixture-a in=1600 cached=900 write=0 out=150 -> 2440 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: the task worktree's Codex rollout, the model after the switch" 0 \
+  '^cost: t1 gpt-fixture-b in=600 cached=1400 write=100 out=80 -> 1265 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: a per-model total line" 0 \
+  '^cost: total claude-opus-5-5 in=15 cached=2200 write=300 out=80 -> 1010 weighted tokens \(no price\)$' cost "$CCP"
+expect "cost: the total without prices is weighted tokens only" 0 '^cost: total \$0\.00 \+ 23166 weighted tokens$' cost "$CCP"
+refute "cost: no message text" "SECRET-FIXTURE-TEXT" cost "$CCP"
+# cost with a price for one model (personal override): USD for it, weighted tokens for the others
+printf '%s\n' '{"prices": {"as_of": "2026-11-30", "claude-sonnet-5-5": {"in": 3, "cached": 0.3, "write": 3.75, "out": 15}}}' > "$TMP/cc-prices.json"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: the header names the price date" 0 \
+  '^cost: plan cc: since: all transcripts \(plan file not committed\); prices as of 2026-11-30; models without a price are shown as weighted tokens' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: USD for the priced model" 0 \
+  '^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 -> \$0\.05$' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: an unpriced model stays weighted tokens, labelled so" 0 \
+  '^cost: run lead claude-opus-5-5 in=15 cached=2200 write=300 out=80 -> 1010 weighted tokens \(no price\)$' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" expect "cost with prices: the total is USD plus the remaining weighted tokens" 0 \
+  '^cost: total \$0\.05 \+ 5536 weighted tokens$' cost "$CCP"
+RPG_FACTORY_MODEL_POLICY="$TMP/cc-prices.json" python3 -B "$P" cost --json "$CCP" > "$TMP/cc-cost.json" 2> "$TMP/cc-cost.err"
+if jq -e '(.models["claude-sonnet-5-5"].usd * 1000000 | round) == 52890 and .models["claude-sonnet-5-5"].weighted == null
+          and .tasks.t1["gpt-fixture-a"].weighted == 2440 and .tasks["run lead"]["claude-haiku-5-5"].in == 11
+          and .as_of == "2026-11-30" and .since == null and (.total.weighted | round) == 5536' "$TMP/cc-cost.json" >/dev/null \
+    && ! grep -q 'SECRET-FIXTURE-TEXT' "$TMP/cc-cost.json" "$TMP/cc-cost.err"
+then pass=$((pass + 1)); echo "PASS  cost --json: usd for the priced model, weighted for the others, per task and in total, no message text"
+else fail=$((fail + 1)); echo "FAIL  cost --json"; head -c 1500 "$TMP/cc-cost.json"; head -c 300 "$TMP/cc-cost.err"; fi
+# usage(path, since): a record stamped before since is skipped, one at or after it and one without a timestamp count;
+# a Codex turn before since still moves the running total (its delta is not counted again later)
+cc_since() { python3 -B -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import context_usage as c
+since = c.parse_time(sys.argv[3]) if sys.argv[3] != "-" else None
+print(json.dumps(c.usage(sys.argv[2], since), sort_keys=True))' "$ROOT/scripts/lib" "$@"; }
+CCS="$TMP/cc-since"; mkdir -p "$CCS"
+cat > "$CCS/claude.jsonl" <<'JSONL'
+{"type":"user","timestamp":"2026-11-29T23:00:00.000Z","message":{"role":"user","content":"SECRET-FIXTURE-TEXT"}}
+{"type":"assistant","timestamp":"2026-11-29T23:00:01.000Z","requestId":"r1","message":{"id":"m1","role":"assistant","model":"claude-since","usage":{"input_tokens":1,"cache_read_input_tokens":10,"cache_creation_input_tokens":100,"output_tokens":1000}}}
+{"type":"assistant","timestamp":"2026-11-30T01:00:00.000+01:00","requestId":"r2","message":{"id":"m2","role":"assistant","model":"claude-since","usage":{"input_tokens":2,"cache_read_input_tokens":20,"cache_creation_input_tokens":200,"output_tokens":2000}}}
+{"type":"assistant","timestamp":"2026-11-30T09:00:00.123456789Z","requestId":"r3","message":{"id":"m3","role":"assistant","model":"claude-since","usage":{"input_tokens":4,"cache_read_input_tokens":40,"cache_creation_input_tokens":400,"output_tokens":4000}}}
+{"type":"assistant","requestId":"r4","message":{"id":"m4","role":"assistant","model":"claude-since","usage":{"input_tokens":8,"cache_read_input_tokens":80,"cache_creation_input_tokens":800,"output_tokens":8000}}}
+JSONL
+cat > "$CCS/codex.jsonl" <<'JSONL'
+{"timestamp":"2026-11-29T22:00:00.000Z","type":"session_meta","payload":{"id":"0000fixt-0000-4000-8000-0000000000ss","cwd":"C:/rpgf-fixture/since"}}
+{"timestamp":"2026-11-29T22:00:01.000Z","type":"turn_context","payload":{"model":"gpt-since"}}
+{"timestamp":"2026-11-29T23:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10},"last_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10}}}}
+{"timestamp":"2026-11-30T09:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":250,"cached_input_tokens":100,"output_tokens":30},"last_token_usage":{"input_tokens":150,"cached_input_tokens":60,"output_tokens":20}}}}
+JSONL
+cc_since_check() {  # cc_since_check <name> <want json> <file> <since or ->
+  local got; got=$(cc_since "$CCS/$3" "$4" 2>&1)
+  if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "PASS  $1"
+  else fail=$((fail + 1)); echo "FAIL  $1 (got '$got', want '$2')"; fi
+}
+cc_since_check "usage(since=None): every Claude record counts" \
+  '{"claude-since": {"cached": 150, "in": 15, "out": 15000, "write": 1500}}' claude.jsonl -
+cc_since_check "usage(since): Claude records before since are skipped (offsets compared in UTC; no timestamp counts)" \
+  '{"claude-since": {"cached": 140, "in": 14, "out": 14000, "write": 1400}}' claude.jsonl 2026-11-30T00:00:00Z
+cc_since_check "usage(since=None): every Codex turn counts" \
+  '{"gpt-since": {"cached": 100, "in": 150, "out": 30, "write": 0}}' codex.jsonl -
+cc_since_check "usage(since): a Codex turn before since is skipped, the later delta counts once" \
+  '{"gpt-since": {"cached": 60, "in": 90, "out": 20, "write": 0}}' codex.jsonl 2026-11-30T00:00:00+00:00
+# cost: since = the plan file's first commit (committed at 2026-11-30T00:00:00Z); the stamped Claude transcript in the
+# lead's project directory counts only from there (m2 at the commit time, m3, m4 without a timestamp), the fixture
+# transcripts carry no timestamp and count whole
+for pd in "$(cc_pdir "$(git -C "$CCL" rev-parse --show-toplevel)")" "$(cd "$CCL" && cc_pdir)"; do
+  cp "$CCS/claude.jsonl" "$pd/33333333-3333-4333-8333-333333333333.jsonl"
+done
+CCQ="$CCL/cc-q.json"; sed 's/"id":"cc"/"id":"cq"/' "$CCP" > "$CCQ"
+gi "$CCL" add cc-q.json
+GIT_COMMITTER_DATE="2026-11-30T00:00:00+00:00" GIT_AUTHOR_DATE="2026-11-30T00:00:00+00:00" gi "$CCL" commit -qm "plan cq"
+CCQT=$(git -C "$CCL" log --diff-filter=A --format=%cI -- cc-q.json | tail -n 1)
+expect "cost: the header names the plan file's first commit as the window" 0 \
+  '^cost: plan cq: since 2026-11-30T00:00:00(Z|\+00:00); no price date' cost "$CCQ"
+expect "cost: records before the plan file's first commit do not count" 0 \
+  "^cost: run lead claude-since in=14 cached=140 write=1400 out=14000 " cost "$CCQ"
+expect "cost: records without a timestamp still count" 0 \
+  "^cost: run lead claude-sonnet-5-5 in=5 cached=45000 write=6500 out=1000 " cost "$CCQ"
+python3 -B "$P" cost --json "$CCQ" > "$TMP/cc-cost-q.json" 2>/dev/null
+if jq -e --arg t "$CCQT" '.since == $t and .tasks["run lead"]["claude-since"].in == 14' "$TMP/cc-cost-q.json" >/dev/null \
+    && ! grep -q 'SECRET-FIXTURE-TEXT' "$TMP/cc-cost-q.json"
+then pass=$((pass + 1)); echo "PASS  cost --json: since is the plan file's first commit and older records drop out"
+else fail=$((fail + 1)); echo "FAIL  cost --json since"; head -c 800 "$TMP/cc-cost-q.json"; fi
+CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home" expect "cost: no transcript in any checkout of the plan" 0 \
+  "^cost: no transcripts for the plan's checkouts$" cost "$CCP"
+export CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home"
+case_end context-cost
 fi
 [ "$reused" = 0 ] || echo "capture once: $reused assertion(s) reused the output of the identical command before them"
 total=$((pass + fail)); echo "pipeline tests: $total run, $pass passed, $fail failed"
