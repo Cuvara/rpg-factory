@@ -164,7 +164,19 @@
         "docs/schemas/vfx-critique.schema.json",
         "docs/schemas/kinds/vfx-style.schema.json",
         "registry/domains/vfx.json",
-        "registry.json"
+        "registry.json",
+        "tests/vfx-production.test.sh",
+        "tests/fixtures/vfx/",
+        "tests/fixtures/assetgen/",
+        "tests/commands.test.sh",
+        "skills/vfx-graph/references/capture.md",
+        "scripts/assetgen/approval.py",
+        "scripts/assetgen/assetgen.py",
+        "scripts/checks/domains/assetgen.py",
+        "registry/domains/assetgen.json",
+        "skills/asset-style/SKILL.md",
+        "skills/asset-style/references/bootstrap.md",
+        "templates/vfx/vfx-style.md"
       ],
       "exclusions": [],
       "deps": [
