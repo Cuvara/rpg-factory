@@ -1,0 +1,122 @@
+{
+  "schema": "rpg-factory.pipeline-plan/1",
+  "id": "small-lows",
+  "title": "Pipeline review nits, Codex hook trust detection, tier XS task in a multi-task plan, git -C drive spelling",
+  "topic": "small-lows",
+  "deliver": "pr",
+  "repos": {
+    "plugin": {
+      "path": "../..",
+      "base": "main"
+    }
+  },
+  "known_failing": [
+    {
+      "check": "registry paths exist in workspace",
+      "reason": "workspace state: the game-authoring checkout is on feat/design/economy, which has no assetgen/runs/ or ui/requirements/; fails the same way on main (plan session-lows)"
+    },
+    {
+      "check": "registry facts re-probed in the repos",
+      "reason": "product repos moved Unity package and test-count facts; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
+    },
+    {
+      "check": "skill line citations point at their symbols (integration branches)",
+      "reason": "client develop refactors moved cited symbols; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
+    },
+    {
+      "check": "routing + history replay",
+      "reason": "UnityVFX history scenarios; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
+    },
+    {
+      "check": "factory-context: branch per repo",
+      "reason": "product repos checked out on feature branches; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "pipeline-trust",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "agent availability decides the model route of every dispatch",
+      "objective": "Backlog topics session-lows-followups and policy-followups-leftovers (docs/plans/backlog.md). (1) Review nits of plan session-lows in scripts/factory-pipeline.py: the `nudge` usage text overstates when `lastError` counts as no turn start (make it say what the code does); the released-worker leg of the status `Slots: LEFT BY VERIFY` check could flag a non-verify worker released in the same checkout (limit it to verify dispatches); the `tier_of` docstring still says changed lines are known only for `tier --plan`; a `--base` whose merge-base fails falls back to HEAD silently (say so in the output) and a `--base` starting with '-' reaches git without `--end-of-options`. (2) Codex 'Hooks need review': `factory-pipeline.py agents` reports Codex available while a Codex session in a checkout whose plugin hooks it has not trusted stops at the trust prompt (docs/codex.md 'Hooks trust prompt'). Codex records hook trust in its config (`[hooks.state.'<hooks file>:<event>:<i>:<j>']` with `enabled` and `trusted_hash`, read through scripts/lib/codexconfig.py); find from the Codex source or docs how the hash and key are formed. Make agents detection (scripts/lib/pipeline_route.py) report, for the plan checkouts, whether the plugin's Codex hooks (hooks/codex-hooks.json) are trusted, as a warning note that names the one-time trust step (never mark Codex down for it, never write Codex config, never print a hash); when the key form cannot be confirmed, report UNKNOWN instead of guessing, and update docs/codex.md. Cases in tests/pipeline.test.sh with a fake CODEX_HOME only. Changelog fragment changelog.d/small-lows-trust.md. Read the current code first: some of this may already be fixed; report what was. CI runs on Linux and Windows: no test may depend on host tools or the home directory of this machine. The machine is short on memory: run one test command at a time with -j 1; stop your own test run before you report.",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "scripts/lib/pipeline_route.py",
+        "scripts/lib/codexconfig.py",
+        "tests/pipeline.test.sh",
+        "docs/codex.md",
+        "docs/pipeline-cli.md",
+        "changelog.d/small-lows-trust.md"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "tests/pipeline.test.sh"
+      ],
+      "acceptance": [
+        "the four session-lows nits are fixed or the report says why not",
+        "agents reports whether the plugin's Codex hooks are trusted for the plan checkouts, or UNKNOWN, without writing Codex config or printing a hash",
+        "docs/codex.md describes the detection",
+        "the named suite passes"
+      ]
+    },
+    {
+      "id": "xs-in-plan",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "a tier rule of the delivery policy",
+      "objective": "Backlog topic workflow-slim-followups (docs/plans/backlog.md): tier XS is accepted only for a one-task plan, so a small prose follow-up found mid-run (final-pointers) had to become a full task with a task lead. Allow a task marked tier XS inside a multi-task plan: every owned path prose and within pipeline.tiers.XS, no deps on it from code tasks that would stack, the run lead does it (no task lead), cross-model review then the task tier command as lead QA, exactly as the one-task form; validate, dispatch, status and gate treat it like the one-task form, and a tier XS task that is not prose or over the limit is still refused. Update the policy in skills/delivery/references/delivery.md (section 10 step 1, the QA tiers table) and docs/pipeline-cli.md. delivery.md is at 32765 of its 32768-byte cap (tests/delivery-generic.test.sh): make room by tightening wording in the sections you touch, never by raising the cap or losing a rule. Keep tests/parallel-policy.test.sh and tests/skills-lint.sh green. Cases in tests/pipeline.test.sh. Changelog fragment changelog.d/small-lows-xs.md. Read the current code first: some of this may already be fixed; report what was. CI runs on Linux and Windows: no test may depend on host tools or the home directory of this machine. The machine is short on memory: run one test command at a time with -j 1; stop your own test run before you report.",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "tests/pipeline.test.sh",
+        "skills/delivery/references/delivery.md",
+        "docs/pipeline-cli.md",
+        "docs/schemas/pipeline-plan.schema.json",
+        "changelog.d/small-lows-xs.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "pipeline-trust"
+      ],
+      "checks": [
+        "tests/pipeline.test.sh",
+        "tests/delivery-generic.test.sh",
+        "tests/parallel-policy.test.sh"
+      ],
+      "acceptance": [
+        "validate accepts a prose tier XS task in a multi-task plan and still refuses a non-prose or oversized one",
+        "dispatch, status and gate treat it like the one-task form",
+        "delivery.md describes the rule and stays at most 32768 bytes",
+        "the named suites pass"
+      ]
+    },
+    {
+      "id": "gitc-drive",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "light",
+      "grade_reason": "an unreproduced path spelling report",
+      "objective": "Backlog topic path-audit-followups (docs/plans/backlog.md): in Git Bash, `git -C` with the Git Bash drive spelling of the workspace (slash-drive form: a slash, the drive letter, a slash) failed for one worker while the drive-letter spelling (drive-letter form: the letter, a colon, a slash) worked; not reproduced. Try to reproduce it on this Windows host (Git Bash git, Windows Python calling git through subprocess, a path with and without a trailing slash, MSYS_NO_PATHCONV, a worktree path), record what you ran and saw. If you find the cause, fix the plugin code that builds such a path (scripts/lib/workspace.py or scripts/lib/plan_paths.py) with a case in tests/portable-paths.test.sh; if not, record the finding and the safe spelling as a lesson with its reason in skills/factory-core/references/parallel-work.md (keep tests/parallel-policy.test.sh and tests/skills-lint.sh green). Changelog fragment changelog.d/small-lows-gitc.md only if behaviour changed. Read the current code first: some of this may already be fixed; report what was. CI runs on Linux and Windows: no test may depend on host tools or the home directory of this machine. The machine is short on memory: run one test command at a time with -j 1; stop your own test run before you report.",
+      "paths": [
+        "skills/factory-core/references/parallel-work.md",
+        "scripts/lib/workspace.py",
+        "scripts/lib/plan_paths.py",
+        "tests/portable-paths.test.sh",
+        "changelog.d/small-lows-gitc.md"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "tests/parallel-policy.test.sh",
+        "tests/portable-paths.test.sh"
+      ],
+      "acceptance": [
+        "the report says what was tried and whether it reproduced",
+        "a found cause is fixed with a case, else parallel-work.md records the safe spelling with its reason",
+        "the named suites pass"
+      ]
+    }
+  ]
+}

@@ -58,7 +58,7 @@ Repo `server`, used by `server-services` and `wire-contract`. Owns no module, co
 - **Nakama plugin:** a `-buildmode=plugin` `.so`; entry `InitModule` (`backend/nakama/main.go:25`)
   registers RPCs and hooks. Handlers are plain functions
   `(ctx, runtime.Logger, *sql.DB, runtime.NakamaModule, payload)` (e.g.
-  `RewardKillsRPC`, `economy/reward_batch.go:144`), so per-plugin state lives in package-level singletons.
+  `RewardKillsRPC`, `economy/reward_batch.go:136`), so per-plugin state lives in package-level singletons.
 - **Data ownership** (`backend/docs/ARCHITECTURE-DECISIONS.md`): ADR-1 - one writer per datum,
   `player_states` in Postgres is the only recoverable gameplay datum; sessions and registry are
   rebuilt, not restored. ADR-4 - one Redis, roles separated by key prefix
@@ -73,7 +73,7 @@ Repo `server`, used by `server-services` and `wire-contract`. Owns no module, co
   `storage.ErrNotFound` check `registry/watcher.go:164`).
 - **Logging:** gateway and shared use `log/slog` (`slog.Logger` `server.go:49`, `shared/logger/logger.go`);
   the Nakama plugin uses the printf-style `runtime.Logger` it is handed - no slog there.
-- **Nakama errors:** `runtime.NewError(msg, grpcCode)` (`economy/reward_batch.go:158`).
+- **Nakama errors:** `runtime.NewError(msg, grpcCode)` (`economy/reward_batch.go:148`).
 - **Idempotent economy write:** the caller-supplied `BatchID` is the key
   (`reward_batch.go:63-66`); a receipt with create-only `Version: "*"` and the wallet update go
   in ONE `nk.MultiUpdate` (`reward_batch.go:42-45,185-200`), so a replay loses on the version

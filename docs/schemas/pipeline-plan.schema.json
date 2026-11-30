@@ -31,7 +31,7 @@
         "M",
         "L"
       ],
-      "description": "From `factory-pipeline.py tier`; an override is named in the report. XS = prose-only one-task plan within registry pipeline.tiers.XS."
+      "description": "From `factory-pipeline.py tier`; an override is named in the report. XS = prose-only one-task plan within registry pipeline.tiers.XS (a prose task in a larger plan takes the task-level `tier` XS instead)."
     },
     "topic": {
       "type": "string",
@@ -206,7 +206,7 @@
               "standard",
               "heavy"
             ],
-            "description": "Model grade of the task (registry pipeline.models.rubric). Default: derived from its tier (XS and S light, M standard, L or contract/generated paths heavy). Its implement sessions run with the grade's profile; a heavy task's review runs with the heavy profile."
+            "description": "Model grade of the task (registry pipeline.models.rubric). Default: derived from its tier (XS and S light, M standard, L or contract/generated paths heavy). It picks the step routes: implement mechanical (light), impl (standard) or impl-risk (heavy), qa or qa-risk (heavy), fix rounds fix-N or fix-N-risk (heavy); review runs step review."
           },
           "tier": {
             "enum": [
@@ -215,11 +215,18 @@
               "M",
               "L"
             ],
-            "description": "The task's own tier, read like the plan's `tier`. XS (the run lead edits and commits on `topic`, no task lead) holds only in a one-task plan whose owned paths fit registry pipeline.tiers.XS; S marks it for lead QA."
+            "description": "The task's own tier, read like the plan's `tier`. XS (the run lead edits and commits on `topic`, no task lead) holds when its owned paths fit registry pipeline.tiers.XS, in a plan of any size; in a multi-task plan its owned paths overlap no other task's of its checkout (deps or not), a dependent starts from `topic` after its review PASS (never stacked), and its lead QA is its task QA (the integration QA still follows). S marks it for lead QA."
           },
           "grade_reason": {
             "type": "string",
             "description": "One line: why this grade (the rubric sentence it matches)."
+          },
+          "step": {
+            "enum": [
+              "ui-draft",
+              "ui-review"
+            ],
+            "description": "Optional UI step route (registry pipeline.models.routes). ui-draft: implement runs step ui-draft and review/verify ui-review; ui-review: only review/verify run ui-review. dispatch --step wins over it; a fix round's step wins over ui-draft."
           }
         },
         "additionalProperties": false

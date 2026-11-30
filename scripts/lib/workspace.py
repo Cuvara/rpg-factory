@@ -8,7 +8,7 @@
                                    (native_abs also undoes git-bash's MSYS rewrite, only under a Git install root)
   git_out(cwd, *args)              git's stripped stdout, "" on any failure
   git_result(cwd, *args)           (stdout, error): error is None, "timeout" or "failed"
-  default_workspace(env, nt, registry)  the configured workspace or the registry default in native form
+  default_workspace(env, nt, registry)  the configured workspace (env first) or the registry default, in native form
   registry_workspace_default(registry)  the registry's workspace default as written (raw, None when absent)
 
 Stdlib only and cheap to import: the file guard loads it on every Read.
@@ -56,11 +56,14 @@ def registry_workspace_default(registry):
 
 
 def default_workspace(env=None, nt=None, registry=None):
-    """Return the configured workspace, or the registry default in native form."""
+    """Return the configured workspace (the env value wins) or the registry default, both in native form.
+    The env value is converted too: Windows Python started without Git Bash's argument and environment conversion
+    (from PowerShell, Orca, or with MSYS_NO_PATHCONV=1) receives a Git Bash spelling such as `/c/ws` literally, and
+    native git.exe then fails on `git -C /c/ws/<repo>` while `C:/ws` works."""
     env = os.environ if env is None else env
     ws = registry["workspace"] if registry is not None else {}
-    return env.get(ws.get("root_env") or "RPG_FACTORY_WORKSPACE") or native_path(
-        ws.get("root_default") or WSL_WORKSPACE_DEFAULT, nt
+    return native_path(
+        env.get(ws.get("root_env") or "RPG_FACTORY_WORKSPACE") or ws.get("root_default") or WSL_WORKSPACE_DEFAULT, nt
     )
 
 

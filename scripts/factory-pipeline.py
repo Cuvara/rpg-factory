@@ -23,6 +23,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         checkout, the changed lines are `git diff --numstat HEAD` of the paths plus the lines of untracked ones.
   agents <plan.json> [--down AGENT [--reason TEXT] | --up AGENT] [--json]
         per-run MODEL_UNAVAILABLE marks in <state dir>/pipeline/<plan id>/agents.json, then the availability table.
+        When codex is a pipeline agent, one warning line per plan checkout that has hooks/codex-hooks.json:
+        `codex hooks: RECORDED|UNTRUSTED|UNKNOWN in <checkout>: <note>` (UNTRUSTED names the one-time trust step);
+        --json puts the same rows in codex.codex_hooks_trust. Hook trust never changes availability; the check only
+        reads the Codex config (never writes it, never prints a hash).
   validate <plan.json> [--json]
         disjoint path ownership, dependency cycles, waves, the no-worktree rule (Unity projects: tasks one
         after another in the main checkout, never two in one wave), cross-model review pairing, and shared
@@ -30,11 +34,15 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         checks hold a full tests/run-all.sh or its acceptance requires one: full runs belong to integration QA.
         Model policy (registry
         pipeline.models, lib/model_policy.py; references/delivery.md section 10 "Model choice"): a task `grade` other
-        than light|standard|heavy, a broken policy or override file and a role it cannot resolve are errors; prints the
-        model and effort of the task lead and, per task, its grade (the plan's, else derived from the tier of its owned
-        paths alone: XS and S light, M standard, L or a contract or generated path heavy) and its implement, review (heavy
-        work: the heavy profile) and QA sessions. Tier XS (plan or task tier): exactly one task, every owned path prose,
-        at most max_files paths, else an error naming the reason; its implementer is the run lead (pipeline.lead_agent).
+        than light|standard|heavy, a task `step` other than ui-draft|ui-review, a broken policy, override or routing
+        file and a step it cannot resolve are errors; prints the step route (agent, model, effort, step) of the task
+        lead and, per task, its grade (the plan's, else derived from the tier of its owned paths alone: XS and S light,
+        M standard, L or a contract or generated path heavy) and its implement, review and QA sessions, with the agents
+        available now (review and QA avoid the implementer's family). Tier XS (plan or task tier): every owned path
+        prose, at most max_files
+        paths, else an error naming the reason; a tier XS plan has exactly one task, a task-level tier XS task may sit in
+        a plan of any size when its owned paths overlap no other task's of its checkout (deps or not); its implementer
+        is the run lead (pipeline.lead_agent).
   plan-edit <plan.json> --from <edited copy> [--commit [--message TEXT]]
         the atomic plan edit: validates the copy exactly like `validate` (same registry; the copy is read as if it were at
         the plan's path, so relative `repos.*.path` resolve the same) and only with no error replaces the plan (temp file
@@ -51,9 +59,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         pipeline.review_pairing), a `placement` other than shared|child, child without a `reason` and child in a
         no-worktree repo are errors; so are absolute or `..` paths and malformed subtasks (not an object, a
         non-string id, paths or deps that are not lists of strings). Prints the waves: one subtask per wave in a
-        no-worktree repo (Unity project). A subtask `grade` other than light|standard|heavy and a grade the policy cannot
-        resolve for its model are errors; prints each subtask's grade (its own, else the task's) and the model and effort
-        of its implement and review sessions. Exit 0 OK, 1 errors, 2 usage.
+        no-worktree repo (Unity project). A subtask `grade` other than light|standard|heavy and a step the policy cannot
+        resolve are errors; prints each subtask's grade (its own, else the task's) and the step route (agent, model,
+        effort, step) of its implement and review sessions. Exit 0 OK, 1 errors, 2 usage.
   planner --request TEXT [--runner orca|agent|print] [--orca-unavailable REASON] [--agent ID]
           [--grade light|standard|heavy] [--model ID] [--effort LEVEL]
         the planner dispatch: read-only, in the lead's checkout (no worktree), writes plan.json.
@@ -68,15 +76,51 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         --note-file FILE (repeatable) adds the file's text verbatim as its own "Session note file <path>:" section
         (nothing collapsed, so parentheses, quotes, & | and newlines survive). A missing, unreadable or blank file
         exits 2 before anything is written or printed. A lead forwards both to every session it dispatches.
-  dispatch ... [--grade light|standard|heavy] [--model ID] [--effort LEVEL]   (every phase, and planner)
-        every session runs with the model and effort of its role in the model policy: planner, lead, implement (the
-        subtask's grade, else the task's), review (heavy work: heavy, else review) and qa. Orca commands (worker-start,
-        agent launch) end with `--model ID --effort LEVEL --json`; the print runner's header names them;
-        the Agent-tool runner passes the model alias (agent_tool_alias) and says on stderr and in one prompt line that
-        the Agent tool cannot set an effort. --grade runs the session with that grade's profile; --model / --effort
-        replace the profile's; outside the scope (registry plus the personal override file $RPG_FACTORY_MODEL_POLICY or
-        <persistent state dir>/model-policy.json) they are a usage error (exit 2) and nothing is dispatched. A broken
-        policy exits 1.
+  dispatch ... [--grade light|standard|heavy] [--model ID] [--effort LEVEL] [--agent ID]   (every phase, and planner)
+        every session resolves through the step routes (registry pipeline.models.routes plus the personal routing file
+        and override, lib/model_policy.py resolve_step) over the agents available now: the first chain entry whose
+        agent is available and in scope. Steps: planner; lead (prefers pipeline.lead_agent; --agent is ignored);
+        implement: the grade's step (light mechanical, standard impl, heavy impl-risk; the subtask's grade, else the
+        task's), a fix round's step (below) or the task's `step` ui-draft, preferring the task's or subtask's
+        implementer, else agent_routing of its kind; review and verify: review (a task `step`: ui-review), avoiding the
+        implementer's family (the recorded implementer, else the planned one) and preferring an explicit reviewer;
+        per-task qa: qa (heavy: qa-risk), avoiding the implementer's family; integration qa: qa-risk when a task of the
+        repo is heavy, else qa, avoiding the implementers' family when they share one. Only the implementer's family
+        left: SAME_MODEL, as before (the review prompt starts with it and the reviewer record keeps the unavailable
+        agent as `fallback`). Each dispatch prints on stderr one line per role it resolves: `model: <task> <role> ->
+        <agent> <model> <effort> (step <step>: <why>)` (a subtask `<task>/<subtask>`, integration QA
+        `integration:<repo>`; why names the skipped entries, else "first entry"). --grade changes the grade the step
+        derives from. --agent ID restricts the chain to that agent; when the step has no in-scope entry for it, --model
+        and --effort are both required (else exit 2). --model / --effort replace the resolved entry's; outside the
+        scope (registry plus the personal files, plus the plan's model_scope_widen) they are a usage error (exit 2) and
+        nothing is dispatched. A broken policy or a step it cannot resolve exits 1. Orca commands (worker-start, agent
+        launch) end with `--model ID --effort LEVEL --json`; the print runner's header names them; the Agent-tool
+        runner re-resolves the same step over Claude only, passes the model alias (agent_tool_alias), opens the prompt
+        with `Model: <model> (step <step>)` and says on stderr and in that line that the Agent tool cannot set an
+        effort.
+  dispatch ... --step mechanical|impl|impl-risk|ui-draft|review|ui-review|qa|qa-risk
+        the session's step instead of the derived one: implement takes mechanical|impl|impl-risk|ui-draft, review and
+        verify review|ui-review, qa qa|qa-risk; another phase or a step that does not fit is a usage error (exit 2).
+        The task field `step` (ui-draft: implement ui-draft and review/verify ui-review; ui-review: only review and
+        verify) is the default; --step wins over it and over a fix round's step.
+  dispatch ... --phase implement [--fix-round N]
+        fix rounds: the task's FAIL count (a subtask: its own verdicts plus the task's) is the number of distinct
+        candidate SHAs with a FAIL among its review and qa candidate verdict files (<task>__<phase>__<sha12>__<by>.json;
+        verify records land there). 0: the grade's implement step; 1: fix-1; 2: fix-2 (heavy: fix-1-risk,
+        fix-2-risk); 3 or more and no PASS recorded at or after the latest FAIL: refused, exit 1, `BLOCKED: task <id>
+        has <n> FAIL verdicts (two fix rounds spent): report to the run lead`, nothing dispatched or recorded (3 or more
+        with such a later PASS: fix-2). The implement prompt names its fix round. --fix-round N (0, 1 or 2; else exit 2)
+        replaces the count, also the refusal. `status` shows the same BLOCKED note (text and --json notes, no next
+        command) on a blocked task, and on a blocked subtask that has verdict records (status reads no subplan).
+  routing check [--file F]
+        without --file: the registry routes plus the personal routing file ($RPG_FACTORY_ROUTING or <persistent state
+        dir>/routing.json) and override ($RPG_FACTORY_MODEL_POLICY or <persistent state dir>/model-policy.json); with
+        --file: that one dev-flow routing file over the registry alone. `routing: OK (<source>)` exit 0, else one
+        `routing: ERROR <problem>` line per problem and exit 1.
+  routing show [--plan P] [--file F]
+        the source, one line per agent with its availability and reason (P: the plan's availability marks and
+        model_scope_widen), then per step `<step>: <agent> <model> <effort> (<why: the skipped entries>)` or
+        `<step>: UNRESOLVED (<error>)`. Exit 0; 1 only when the policy itself does not load.
   dispatch <plan.json> --task ID --phase lead [--report-to RUN_ID|run:RUN_ID] [--runner orca|agent|print]
           [--orca-unavailable REASON] [--agent ID]
         the run lead starts ONE task-lead session per task, always a registry pipeline.lead_agent (Claude) session
@@ -89,7 +133,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         fingerprint; a dependency whose branch tip is already on <topic> counts as settled, so a task whose
         dependencies are all merged starts from <topic> and gets no stack record); its review
         and QA base is then the newest dependency SHA in HEAD, and status names the merge when the dependency moves;
-        tier XS and a no-worktree repo never stack), or resumed when that branch is already checked out; in a no-worktree
+        tier XS and a no-worktree repo never stack, nor does a task on a tier XS dependency: it starts from <topic>
+        once that dependency's review PASS integrates it), or resumed when that branch is already checked out; in a no-worktree
         repo the main checkout, never a worktree. The prompt is the task spec plus the task-lead rules: its
         own Orca Run, split into subtasks with disjoint paths (`subplan validate`), one fresh session per subtask in the
         same worktree, sub-sessions do not commit, the task lead commits per subtask, cross-model review and QA sessions
@@ -113,20 +158,44 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         dependency` blocker).
         A tier XS task starts no task lead: it prints the run lead's own steps (edit on plan.topic, commit with explicit
         paths, `dispatch --phase review --sha <sha>`, the task tier command, the `tier XS: lead ran task suites` QA
-        verdict, gate); `--phase implement` on it is a usage error. Its review and QA read the topic checkout.
+        verdict, gate; in a multi-task plan status instead of the gate); `--phase implement` on it is a usage error.
+        Its review and QA read the topic checkout. Its review diff starts at the base; in a multi-task plan it is
+        limited to the owned paths (the topic carries other tasks' merges), with the `git log --full-diff` of its own
+        commits for scope.
   orca-wait --worktree PATH [--gone] [--timeout SECONDS] [--interval SECONDS]
         polls the read-only `orca worktree list --json` every --interval seconds (default 2) until PATH is listed
         (with --gone: no longer listed); exit 0 once it holds. Exit 1 after --timeout seconds (default 60) with what to
         do (the worktree stays hidden in Orca, or its branch is still in use: retry, or run the next command by hand once
         `orca worktree list` shows, or no longer shows, the path), and exit 1 when orca is not on PATH or the list
         fails. The lead handoff chains it before `orca worktree set`; cleanup prints it before `git branch -d`.
+        Each time it returns once the worktree holds or the timeout ends, it also prints `Context: <context line>` (stdout)
+        for the current directory.
+  context [--cwd D] [--transcript F]
+        the context tokens of a session's last turn (input + cache read + cache write, lib/context_usage.py) against
+        registry pipeline.models.lead.handoff_at: `context: N tokens / handoff_at M`, plus `  HANDOFF` when N >= M, else
+        `context: UNKNOWN / handoff_at M (<why>)` without a usable transcript. The transcript: --transcript F, else the
+        newest Claude Code JSONL of the project directory of D (default: the current directory) under CLAUDE_CONFIG_DIR
+        (else the home .claude), else the newest Codex rollout under CODEX_HOME whose recorded cwd is D. Exit 0;
+        read-only; no message text is ever printed. `status` (text form only) and `orca-wait` print the same line
+        as `Context: <line>` for the current directory (the run lead's checkout); a task lead runs it at each boundary
+        and hands off to a fresh lead session once it says HANDOFF.
+  cost <plan.json> [--json]
+        token usage (in, cached, write, out) per task and model, summed over the transcripts (Claude Code JSONL and Codex
+        rollouts, each file counted once) of the plan's checkouts: the run lead's checkout (the git toplevel of the plan
+        file's directory) and every task, child and integration worktree of the plan (as status finds them). A checkout
+        belongs to the task whose branch, or child prefix `<task branch>--`, it carries, else to `run lead` or
+        `integration`. Only records stamped at or after the plan file's first commit count (`since <iso>` in the
+        header; `since: all transcripts (plan file not committed)` without one). A header names prices.as_of;
+        `-> $X.XX` where pipeline.models.prices has the model, else `-> W weighted tokens (no price)` by
+        token_weights; then per-model totals and `cost: total $X.XX + W weighted tokens`. No transcript: `cost: no transcripts for the plan's checkouts`. Exit 0; 1 on a broken model policy.
   dispatch <plan.json> --task ID --phase lead --placement shared|child ...
         Both placements create a task worktree beside the integration checkout (or the repo checkout if absent).
   dispatch <plan.json> --task ID --phase implement [--paths P...] [--runner ...] [--agent ID]
   dispatch <plan.json> --task ID --phase review|qa --sha SHA [--runner ...] [--agent ID] [--suite-warn N]
-        implement records the model it started per task/subtask (<task>[@<subtask>]__implementer.model.json); review
-        and QA pair against it (else the planned routing), never current availability. review records its reviewer
-        and any SAME_MODEL fallback per candidate SHA: the only source `verdict` stamps a fallback from.
+        implement records the agent, model, effort, step and fix round it started per task/subtask
+        (<task>[@<subtask>]__implementer.model.json); review and QA avoid its family (else the planned implementer's),
+        never current availability. review records its reviewer and any SAME_MODEL fallback per candidate SHA: the
+        only source `verdict` stamps a fallback from.
         --runner print is a preview that writes no implementer or reviewer record. A print dispatch (the default
         outside Orca) leaves verdict nothing to pair against or stamp a SAME_MODEL fallback from: dispatch
         with --runner orca or --runner agent for a recorded session.
@@ -233,7 +302,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         A per-task
         QA PASS with a note starting 'tier S' (the lead's own run, no QA session) counts only for a tier-S task, one
         starting 'tier XS' only for a tier-XS task. A tier XS task: its lead QA on plan.topic stands in for the
-        integration QA, and a committed diff (start...reviewed SHA) above pipeline.tiers.XS is a blocker. A stacked
+        integration QA only when it is the only task of its checkout (else it is its task QA and the repo needs its
+        integration QA), and a committed diff (start...reviewed SHA; in a multi-task plan its owned paths from the base,
+        plus any file its own commits change outside them) above pipeline.tiers.XS is a blocker. A stacked
         task whose review PASS lacks its dependency's review PASS, or that was integrated before or together with its
         dependency (the order is: git merge --no-ff the dependency, then the task), is a blocker; both checks use the
         newest review PASS of the dependency (current or kept per candidate) that the dependent contains, so a later
@@ -280,8 +351,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         (agentTerminalHandle in `orca terminal list` of its worktree). A worker whose observation.agentWait is set is
         `ok  waiting on a human`; a terminal silent for less than --stall seconds (default 900) is `ok  active`; missing
         data is `ok ... (no opinion)`. Otherwise one row `<run>  <dispatch>  idle <n>s  STALLED  <reason>`: `no turn
-        start` (the last dispatch_input effect is `turn_unobserved`, or lastError says the turn start was not observed)
-        or `turn ended without worker_done`, then a `re-dispatch:` line (read the terminal, `worker-stop`, dispatch a
+        start` (the last dispatch_input effect is `turn_unobserved`, or the worker has no dispatch_input effect at all
+        and lastError says the turn start was not observed) or `turn ended without worker_done`, then a `re-dispatch:` line (read the terminal, `worker-stop`, dispatch a
         fresh session with the same phase, `worker-release`). --send never sends anything for a STALLED row and nothing
         is written for it; a STALLED row does not change the exit code.
   status <plan.json> [--orca-run RUN_ID]... [--json]
@@ -292,7 +363,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         `orca worktree rm --worktree path:<child>`.
         A tier XS task, as the gate sees it: its branch is plan.topic (the run lead's edits and commit), a candidate
         names `--phase review`, after the review PASS the run lead's task tier command and QA record at the topic
-        HEAD, and that QA PASS stands in for the integration QA.
+        HEAD, and that QA PASS stands in for the integration QA (only for the only task of its checkout; in a
+        multi-task plan it is the task's QA and the integration QA follows once every task of the repo has its QA).
         With a task lead's Orca Run (task `orca_run` in the plan, or --orca-run, repeatable) it also lists the Run's
         settled workers that are not released (`orca orchestration worker-list --run <id> --json`, read-only) and puts
         their `orca orchestration worker-release --dispatch <id>` first in `next`; a running worker is no finding;
@@ -320,8 +392,11 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         status never stops the process. It prints a stop command only for a slot left by a verify dispatch: a slot
         whose holder is alive (or cannot be checked) in a task worktree of the plan (the task branch's worktree or one
         of its children) where, at or after the slot's start, that task's verify reported (a `qa` verdict or a
-        `review` FAIL of the task or a subtask) or a worker of the task's Orca Run in that checkout was released
-        (releaseCompletedAt, else releaseRequestedAt of a released row). It prints `Slots: LEFT BY VERIFY slot <n>
+        `review` FAIL of the task or a subtask) or a verify worker of the task's Orca Run in that checkout was released
+        (releaseCompletedAt, else releaseRequestedAt of a released row). Only verify workers count: a worker whose
+        Orca task title (one read-only `orca orchestration task-list --run <run> --json` per Run with a released
+        worker, only while a slot is held) is `verify <plan>/<task>[/<subtask>]`; an implement or fix worker, or one
+        whose title is unknown, flags nothing. It prints `Slots: LEFT BY VERIFY slot <n>
         held by PID <pid> ... in <checkout> since <start>: task <id>: <what reported or was released, when> ...; stop
         that PID only: <command>` (`kill <pid>`, or `taskkill //PID <winpid> //T //F` when the slot has a Windows PID;
         stderr with --json, a text line only: the schema's slot entries take no extra field), a note on the task row
@@ -331,6 +406,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         worktree; merge order <D branch>, then <dependent branch> ... into <topic> (dependency first, git merge
         --no-ff); git branch -d a branch only after its merge` on D's and each dependent's row (a branch already merged
         or gone is marked so). A `sync:` note shows only for the task's current dependency.
+        Last, `Context: <context line>` (see `context`) for the current directory, the run lead's checkout (the text
+        form only: nothing with --json, on stdout or stderr).
 
   cleanup <plan.json> [--after-merge] [--orca-run RUN_ID]... [--json]
         CLEAN when the run left no worktree or task branch (<topic>-*) and no settled worker of a named Orca Run
@@ -363,8 +440,10 @@ usage error.
 """
 import argparse
 import bisect
+import contextlib
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -476,7 +555,8 @@ def git_blob(repo, head, path):
 # ---------------------------------------------------------------- tier
 
 def tier_of(ctx, pipe, lines=None):
-    """lines: the changed-line count of the change when known (tier --plan with a checkout), else None (counts as 0)."""
+    """lines: the changed-line count of the change when the caller measured it (tier --plan with a checkout, and a plain
+    tier whose judged repos have a checkout: snapshot_lines), else None (counts as 0)."""
     repos = tier_repos(ctx)
     modules = sorted({m for r in repos for m in r.get("touched", [])})
     files = sum(1 for r in repos for f in r.get("files", []) if f.get("source") in ("given", "branch"))
@@ -638,8 +718,9 @@ def snapshot_lines(ctx, given_base=None):
     """(lines, basis) of a routing snapshot (plain tier): for every judged repo with a checkout (`path` is a directory),
     the changed lines of its files against the merge-base of a base and HEAD, plus untracked ones. The base is the
     repo's `branch_diff_base` (the branch scan of factory-context.sh), else `given_base` (the `--base` of the args:
-    with --paths factory-context.sh leaves branch_diff_base null), else none: against HEAD. lines is None when no repo
-    has a checkout."""
+    with --paths factory-context.sh leaves branch_diff_base null), else none: against HEAD. When `git merge-base` fails
+    the repo is measured against HEAD and the basis says so (`HEAD (merge-base <base> HEAD failed)`); `--end-of-options`
+    keeps a base starting with '-' from reaching git as an option. lines is None when no repo has a checkout."""
     total, refs, nfiles = None, [], 0
     for r in tier_repos(ctx):
         path = r.get("path")
@@ -649,9 +730,11 @@ def snapshot_lines(ctx, given_base=None):
         ref, label = "HEAD", "HEAD"
         base = r.get("branch_diff_base") or given_base
         if base:
-            mb, rc = git(path, "merge-base", base, "HEAD")
+            mb, rc = git(path, "merge-base", "--end-of-options", base, "HEAD")
             if rc == 0 and mb:
                 ref, label = mb.split()[0], f"$(git merge-base {base} HEAD)"
+            else:
+                label = f"HEAD (merge-base {base} HEAD failed)"
         total = (total or 0) + diff_lines(path, files, ref)
         nfiles += len(files)
         if label not in refs:
@@ -866,9 +949,165 @@ def load_policy(reg):
         die(str(e), 1)
 
 
-def review_role(grade):
-    """A heavy task's (or subtask's) review runs with the heavy profile, so a hard diff gets a strong reviewer."""
-    return "heavy" if grade == "heavy" else "review"
+# --step per dispatch phase (verify is a review session that also runs the QA); a task's optional `step` field
+DISPATCH_STEPS = {"implement": ("mechanical", "impl", "impl-risk", "ui-draft"), "review": ("review", "ui-review"),
+                  "verify": ("review", "ui-review"), "qa": ("qa", "qa-risk")}
+TASK_STEPS = ("ui-draft", "ui-review")
+FIX_ROUNDS = 2  # fix-1, fix-2; the next FAIL blocks the task (report to the run lead)
+
+
+def available_agents(pipe, plan):
+    """The pipeline agents available now (pr.available: per-run marks, RPG_FACTORY_AGENTS, PATH)."""
+    return [k for k, v in pr.available(pipe, plan).items() if v["available"]]
+
+
+def route_session(policy, pipe, plan, step, avoid=None, prefer=None, agent=None, avail=None):
+    """model_policy.resolve_step over the available agents: {agent, model, effort, step, why, same_model} plus avoid
+    and prefer (so --runner agent can re-resolve the same step). agent: an explicit --agent, the only agent the chain
+    may pick (an unavailable one is still dispatched as an explicit override, with one stderr warning; pipe None:
+    no check). avail: the available agents (default: available_agents); none at all: every pipeline agent counts and
+    the why starts with a WARNING. PolicyError when no chain entry fits."""
+    note = None
+    if agent:
+        if pipe is not None:
+            state = pr.available(pipe, plan).get(agent) or {"available": False, "why": "not a pipeline agent"}
+            if not state["available"]:
+                print(f"factory-pipeline: --agent {agent} is unavailable ({state['why']}): dispatching it as an "
+                      "explicit override", file=sys.stderr)
+        avail = [agent]
+    else:
+        if avail is None:
+            avail = available_agents(pipe, plan)
+        if not avail:
+            avail, note = list(pipe["agents"]), "WARNING no agents available"
+    r = model_policy.resolve_step(policy, step, avail, avoid=avoid, prefer=prefer)
+    if note:
+        r["why"] = f"{note}; {r['why']}"
+    if agent:  # the chain was narrowed to the agent: the other entries were not "unavailable", nor is this a fallback
+        r["why"] = f"explicit --agent {agent}" + ("; the implementer's family (SAME_MODEL)" if agent == avoid else "")
+        r["same_model"] = None
+    return dict(r, avoid=avoid, prefer=prefer)
+
+
+def route_text(r):
+    """`<agent> <model> <effort> (step <step>: <why>)` of a route."""
+    return f"{r['agent']} {r['model']} {r['effort']} (step {r['step']}: {r['why']})"
+
+
+def same_model_fallback(policy, r):
+    """The unavailable agent a SAME_MODEL route stands in for: the first chain entry agent of its step other than
+    the avoided (implementer's) agent."""
+    chain = ((policy.get("routes") or {}).get(r["step"]) or {}).get("chain") or []
+    return next((e.get("agent") for e in chain if isinstance(e, dict) and e.get("agent") != r.get("avoid")), None)
+
+
+def planned_implementer(pipe, item):
+    """The agent an implement route prefers: the task's or subtask's `implementer`, else agent_routing of its kind
+    (pr.route with every agent counted available, as implementer_of plans it)."""
+    return pr.planned(pipe, item)[0]
+
+
+def explicit_reviewer(task, sub=None):
+    """The reviewer a review route prefers: the subtask's, else the task's explicit `reviewer`, else None."""
+    return (sub or {}).get("reviewer") or task.get("reviewer") or None
+
+
+def forecast_routes(policy, pipe, plan, task, grade, avail, sub=None, impl=None):
+    """The routes of a task's (or subtask's) sessions with the agents available now: implement (the task's `step`
+    ui-draft, else the grade's implement step; prefer the planned implementer), review (ui-review for a task `step`,
+    else review; avoid the implementer, prefer the explicit reviewer) and qa (the grade's qa step; avoid the
+    implementer). impl: the agent review and qa avoid when it is known (tier XS: the run lead), else the implement
+    route's agent. A value is a route dict, or {"error": text} when the policy cannot resolve the step."""
+    def one(step, **kw):
+        try:
+            return route_session(policy, pipe, plan, step, avail=avail, **kw)
+        except model_policy.PolicyError as e:
+            return {"error": str(e), "step": step}
+    tstep = task.get("step")
+    out = {"implement": one("ui-draft" if tstep == "ui-draft" else model_policy.step_for("implement", grade),
+                            prefer=impl or planned_implementer(pipe, sub or task))}
+    avoid = impl or out["implement"].get("agent")
+    out["review"] = one("ui-review" if tstep in TASK_STEPS else "review", avoid=avoid,
+                        prefer=explicit_reviewer(task, sub))
+    out["qa"] = one(model_policy.step_for("qa", grade), avoid=avoid)
+    return out
+
+
+def route_fields(r):
+    """The printed and JSON fields of a forecast route (agent, model, effort, step, why), or None for an error."""
+    return None if not r or "error" in r else {k: r[k] for k in ("agent", "model", "effort", "step", "why")}
+
+
+def dispatch_route(a, pipe, plan, step, label, role, avoid=None, prefer=None, explicit=True):
+    """The route of the session this dispatch starts (route_session), with `label` (the task, `<task>/<subtask>` or
+    integration:<repo>) and `role` for its `model:` line. An explicit --agent (explicit=False ignores it) is the only
+    agent the chain may pick; when the step has no in-scope entry for it, --model and --effort are both required (else
+    usage error, exit 2). A policy that cannot resolve the step exits 1."""
+    agent = a.agent if explicit else None
+    try:
+        r = route_session(a.policy, pipe, plan, step, avoid, prefer, agent=agent)
+    except model_policy.PolicyError as e:
+        if not agent:
+            die(f"model policy: {e}. Nothing was dispatched.", 1)
+        if not (getattr(a, "model", None) and getattr(a, "effort", None)):
+            die(f"--agent {agent}: {e}; pass both --model and --effort for it. Nothing was dispatched.")
+        r = {"agent": agent, "model": a.model, "effort": a.effort, "step": step, "same_model": None,
+             "why": f"explicit --agent {agent} --model --effort (step {step} has no in-scope {agent} entry)",
+             "avoid": avoid, "prefer": prefer}
+    r["label"], r["role"] = label, role
+    return r
+
+
+def blocked_text(label, count):
+    return (f"BLOCKED: task {label} has {count} FAIL verdicts (two fix rounds spent): report to the run lead")
+
+
+def fail_rounds(plan, task_id, subtask=None):
+    """{count, blocked}: count = the distinct candidate SHAs with a FAIL among the task's review and qa candidate
+    verdict files (<task>__<phase>__<sha12>__<by>.json, where verify records land too; a subtask: its own
+    <task>@<subtask>__... files plus the task's). blocked: count above FIX_ROUNDS and no PASS, recorded at or after
+    the latest FAIL, on a candidate without a FAIL."""
+    owners = [safe_name(task_id)] + ([f"{safe_name(task_id)}{SUB_SEP}{safe_name(subtask)}"] if subtask else [])
+    prefixes = tuple(f"{o}__{phase}__" for o in owners for phase in ("review", "qa"))
+    vdir = verdict_dir(plan)
+    try:
+        names = [n for n in os.listdir(vdir) if n.startswith(prefixes) and n.endswith(".json")]
+    except OSError:
+        names = []
+    fails, passes = {}, {}
+    for n in names:
+        rec = fstate.read_json(os.path.join(vdir, n))
+        if not isinstance(rec, dict) or rec.get("task") != task_id or not isinstance(rec.get("sha"), str):
+            continue
+        sha, ts = rec["sha"][:12], str(rec.get("timestamp") or "")
+        if rec.get("state") == "FAIL":
+            fails[sha] = max(fails.get(sha, ""), ts)
+        elif rec.get("state") == "PASS":
+            passes[sha] = max(passes.get(sha, ""), ts)
+    last_fail = max(fails.values(), default="")
+    later_pass = any(ts >= last_fail for sha, ts in passes.items() if sha not in fails)
+    return {"count": len(fails), "blocked": len(fails) > FIX_ROUNDS and not later_pass}
+
+
+def verdict_subtasks(plan, task_id):
+    """The subtask ids that have review or qa candidate verdict files of the task (<task>@<subtask>__<phase>__...):
+    status reads no subplan, so the verdict records name the subtasks whose fix rounds it checks."""
+    pre = f"{safe_name(task_id)}{SUB_SEP}"
+    vdir = verdict_dir(plan)
+    try:
+        names = sorted(n for n in os.listdir(vdir) if n.startswith(pre) and n.endswith(".json"))
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        if n.count("__") < 3:
+            continue  # the current <task>@<subtask>__<phase>.json: its candidate file has the same record
+        rec = fstate.read_json(os.path.join(vdir, n))
+        sid = rec.get("subtask") if isinstance(rec, dict) and rec.get("task") == task_id else None
+        if (isinstance(sid, str) and rec.get("phase") in ("review", "qa") and sid not in out
+                and n.startswith(f"{pre}{safe_name(sid)}__")):
+            out.append(sid)
+    return out
 
 
 def session_agent(a, agent):
@@ -885,16 +1124,24 @@ def subagent_rule(a, reg, role, agent):
         die(f"subagent policy: {e}. Nothing was dispatched.", 1)
 
 
-def session_model(a, agent, role):
-    """{model, effort, role} of one dispatched session: the policy's profile for the role (or --grade's), with --model /
-    --effort as explicit overrides that must stay inside the scope (else usage error, exit 2: nothing dispatched)."""
+def session_model(a, r):
+    """{agent, model, effort, step} of one dispatched session from its route r (dispatch_route): --runner agent
+    re-resolves the step over Claude only (AGENT_FALLBACK); --model / --effort are explicit overrides that must stay
+    inside the scope (else usage error, exit 2: nothing dispatched). Prints the session's `model: <label> <role> ->
+    <agent> <model> <effort> (step <step>: <why>)` line to stderr."""
     policy = a.policy
-    role = getattr(a, "grade", None) or role
-    try:
-        prof = model_policy.resolve(policy, agent, role)
-    except model_policy.PolicyError as e:
-        die(f"model policy: {e}", 1)
-    model, effort = getattr(a, "model", None) or prof["model"], getattr(a, "effort", None) or prof["effort"]
+    agent, model, effort, why = r["agent"], r["model"], r["effort"], r["why"]
+    if a.runner == "agent" and agent != AGENT_FALLBACK:
+        try:
+            rr = route_session(policy, None, None, r["step"], r.get("avoid"), agent=AGENT_FALLBACK)
+            model, effort = rr["model"], rr["effort"]
+        except model_policy.PolicyError as e:
+            if not (getattr(a, "model", None) and getattr(a, "effort", None)):
+                die(f"--runner agent runs {AGENT_FALLBACK} only: {e}; pass --model and --effort. Nothing was dispatched.")
+        agent, why = AGENT_FALLBACK, f"{why}; --runner agent runs {AGENT_FALLBACK} only"
+    if (getattr(a, "model", None) or model) != model or (getattr(a, "effort", None) or effort) != effort:
+        why += "; explicit --model/--effort"
+    model, effort = getattr(a, "model", None) or model, getattr(a, "effort", None) or effort
     if not model_policy.in_scope(policy, agent, model, effort):
         allowed = "; ".join(f"{m}: {', '.join(e)}" for m, e in (policy["scope"].get(agent) or {}).items()) or "none"
         die(f"--model/--effort: {agent} {model} / {effort} is outside the model scope (registry pipeline.models.scope "
@@ -903,7 +1150,10 @@ def session_model(a, agent, role):
                                       agent, model, effort)
     if entry:
         print(f"model scope widened by plan {a.plan_id}: {model_policy.widening_text(entry)}")
-    return {"model": model, "effort": effort, "role": role}
+    print(f"model: {r.get('label', '?')} {r.get('role', '?')} -> "
+          + route_text({"agent": agent, "model": model, "effort": effort, "step": r["step"], "why": why}),
+          file=sys.stderr)
+    return {"agent": agent, "model": model, "effort": effort, "step": r["step"], "why": why}
 
 
 # ---------------------------------------------------------------- plan
@@ -1100,10 +1350,20 @@ def xs_heavy(plan, reg, rule, repo, paths):
     return why
 
 
+def xs_shared(plan, reg, task):
+    """A tier XS task in a multi-task plan that shares its checkout with another plan task (same_repo): plan.topic there
+    also carries the other tasks' merges, so the XS task's own change is the diff of its owned paths from the repo base
+    (validate keeps them disjoint from every other task's) and its lead QA is its task QA, never the integration QA.
+    False for the one-task form (a tier XS plan, or the only task of its checkout)."""
+    return pr.xs_plan(plan, task) and bool(task.get("repo")) and any(
+        t is not task and t.get("repo") and same_repo(plan, reg, t["repo"], task["repo"]) for t in plan.get("tasks", []))
+
+
 def xs_plan_errors(plan, reg, pipe, tasks):
-    """Why a plan or task marked tier XS is not one: XS is a one-task plan whose owned paths are all prose, at most
-    pipeline.tiers.XS max_files and touch no contract or generated path when the rule forbids them (its changed lines
-    are judged on the committed diff by the gate)."""
+    """Why a plan or task marked tier XS is not one: a tier XS plan has exactly one task; a task-level tier XS task may
+    sit in a plan of any size. Either way its owned paths are all prose, at most pipeline.tiers.XS max_files and touch
+    no contract or generated path when the rule forbids them (its changed lines are judged on the committed diff by the
+    gate); in a multi-task plan they overlap no other task's of the same checkout, deps or not (xs_shared)."""
     xs = [t for t in tasks if pr.xs_plan(plan, t)]
     if not xs:
         return []
@@ -1111,14 +1371,26 @@ def xs_plan_errors(plan, reg, pipe, tasks):
     if not rule:
         return ["tier XS: the registry has no pipeline.tiers.XS rule"]
     errors = []
-    if len(tasks) != 1:
-        errors.append(f"tier XS: a tier XS plan has exactly one task, this one has {len(tasks)} (use tier S or M)")
+    if plan.get("tier") == "XS" and len(tasks) != 1:
+        errors.append(f"tier XS: a tier XS plan has exactly one task, this one has {len(tasks)} (use tier S or M, or "
+                      "mark the prose task tier XS)")
     for t in xs:
         why = pr.above_xs(rule, t.get("paths") or [])
         if t.get("repo"):
             why += xs_heavy(plan, reg, rule, t["repo"], t.get("paths") or [])
         if why:
             errors.append(f"task {t.get('id', '?')}: tier XS, but its owned paths are above XS: " + "; ".join(why))
+        if plan.get("tier") == "XS" or not t.get("repo"):
+            continue
+        for u in tasks:
+            if u is t or not u.get("repo") or not same_repo(plan, reg, t["repo"], u["repo"]):
+                continue
+            hit = [f"{p} ~ {q}" for p in t.get("paths") or [] for q in u.get("paths") or []
+                   if isinstance(p, str) and isinstance(q, str) and overlaps(p, q)]
+            if hit:
+                errors.append(f"task {t.get('id', '?')}: tier XS in a multi-task plan, but task {u.get('id', '?')} owns "
+                              f"overlapping paths ({'; '.join(hit)}): its diff is its owned paths, so they stay "
+                              "disjoint even with deps (plan it as tier S or M)")
     return errors
 
 
@@ -1209,6 +1481,9 @@ def validate(plan, reg):
             errors.append(f"task {tid}: grade {json.dumps(t['grade'])} is not one of {', '.join(model_policy.GRADES)}")
         if "grade_reason" in t and not isinstance(t["grade_reason"], str):
             errors.append(f"task {tid}: `grade_reason` must be a string")
+        if "step" in t and t["step"] not in TASK_STEPS:
+            errors.append(f"task {tid}: step {json.dumps(t['step'])} is not one of {', '.join(TASK_STEPS)} (ui-draft: "
+                          "implement runs ui-draft and review ui-review; ui-review: only review runs ui-review)")
         for d in t.get("deps", []):
             if d not in ids:
                 errors.append(f"task {tid}: unknown dependency {d}")
@@ -1254,8 +1529,9 @@ def gradable(task):
 
 
 def plan_models(plan, reg, errors):
-    """What every session of the plan runs with (lead, and per task its grade, implement, review and QA), so the run
-    lead sees the cost before any dispatch. A broken policy or a role it cannot resolve is an error."""
+    """What every session of the plan runs with (lead, and per task its grade, implement, review and QA: the step
+    route's agent, model, effort, step and why with the agents available now), so the run lead sees the cost before
+    any dispatch. A broken policy or a step it cannot resolve is an error."""
     pipe = settings(reg)
     try:
         policy = model_policy.load_for_plan(reg, plan)
@@ -1266,14 +1542,16 @@ def plan_models(plan, reg, errors):
         return None
     out = {"lead": None, "tasks": {}}
 
-    def pick(agent, role, who):
-        try:
-            return dict(model_policy.resolve(policy, agent, role), agent=agent, role=role)
-        except model_policy.PolicyError as e:
-            errors.append(f"{who}: model policy: {e}")
-            return None
-    avail = pr.available(pipe, plan)
-    out["lead"] = pick(pr.choose(pipe.get("lead_agent") or "claude", "lead_agent", avail)[0], "lead", "task lead")
+    def pick(r, who):
+        if "error" in r:
+            errors.append(f"{who}: model policy: {r['error']}")
+        return route_fields(r)
+    avail = available_agents(pipe, plan)
+    try:
+        lead = route_session(policy, pipe, plan, "lead", prefer=pipe.get("lead_agent"), avail=avail)
+    except model_policy.PolicyError as e:
+        lead = {"error": str(e)}
+    out["lead"] = pick(lead, "task lead")
     tasks = [t for t in plan.get("tasks") or [] if gradable(t) and id_ok(t.get("id"))
              and repo_info(plan, reg, t["repo"])["path"]]
     grades = task_grades(plan, reg, policy, tasks)
@@ -1281,20 +1559,16 @@ def plan_models(plan, reg, errors):
         if any(t.get(k) is not None and (not isinstance(t[k], str) or t[k] not in pipe["agents"])
                for k in ("implementer", "reviewer")):
             continue  # validation already reports malformed agent fields
-        xs_impl = pr.choose(xs_implementer(pipe), "tier XS: the run lead implements", avail) if pr.xs_plan(plan, t) else None
-        roles = pr.roles(pipe, t, avail, xs_impl)
-        impl, reviewer = roles["implement"][0], roles["review"][0]
-        if not isinstance(impl, str) or not isinstance(reviewer, str) or impl not in pipe["agents"]                 or reviewer not in pipe["agents"]:
-            continue
         g = grades[t["id"]]
         who = f"task {t['id']} ({g['grade']})"
-        out["tasks"][t["id"]] = dict(g, implement=pick(impl, g["grade"], who),
-                                     review=pick(reviewer, review_role(g["grade"]), who), qa=pick(roles["qa"][0], "qa", who))
+        routes = forecast_routes(policy, pipe, plan, t, g["grade"], avail,
+                                 impl=xs_implementer(pipe) if pr.xs_plan(plan, t) else None)
+        out["tasks"][t["id"]] = dict(g, **{phase: pick(routes[phase], who) for phase in ("implement", "review", "qa")})
     return out
 
 
 def model_text(m):
-    return f"{m['agent']} {m['model']} {m['effort']}" if m else "unresolved"
+    return f"{m['agent']} {m['model']} {m['effort']} (step {m['step']})" if m else "unresolved"
 
 
 def valid_widenings(plan, reg):
@@ -1612,8 +1886,9 @@ def cmd_subplan(a, reg):
 
 
 def subplan_models(sub, plan, reg, errors):
-    """Per subtask: its grade (its own, else the task's) and the model and effort of its implement and review sessions.
-    A broken policy or a grade it cannot resolve for the subtask's model is an error. None when the task is unknown."""
+    """Per subtask: its grade (its own, else the task's) and the route (agent, model, effort, step, why) of its
+    implement and review sessions (forecast_routes with the agents available now). A broken policy or a step it cannot
+    resolve is an error. None when the task is unknown."""
     pipe = settings(reg)
     task = next((t for t in plan.get("tasks") or [] if isinstance(t, dict) and t.get("id") == sub.get("task")), None)
     if task is None or not isinstance(task.get("repo"), str) or not isinstance(task.get("paths"), list)             or not task["paths"] or any(path_problem(p) for p in task["paths"]):
@@ -1628,6 +1903,7 @@ def subplan_models(sub, plan, reg, errors):
         return None
     tg = task_grades(plan, reg, policy, [task])[task["id"]]
     out = {"task": tg, "subtasks": {}}
+    avail = available_agents(pipe, plan)
     raw = sub.get("subtasks")  # validate_subplan already rejected anything but a list of objects
     for s in raw if isinstance(raw, list) else []:
         if not isinstance(s, dict) or not id_ok(s.get("id")):
@@ -1635,22 +1911,16 @@ def subplan_models(sub, plan, reg, errors):
         if any(s.get(k) is not None and (not isinstance(s[k], str) or s[k] not in pipe["agents"])
                for k in ("implementer", "reviewer")):
             continue  # validation already reports malformed agent fields
-        roles = pr.roles(pipe, s, pr.available(pipe, plan))
-        impl, reviewer = roles["implement"][0], roles["review"][0]
         own = s.get("grade") in model_policy.GRADES
         if "grade" in s and not own:
             continue  # validate_subplan already named the bad grade
         grade = s["grade"] if own else tg["grade"]
         row = {"grade": grade, "source": "subplan" if own else f"task grade: {tg['source']}"}
-        for phase, agent, role in (("implement", impl, grade), ("review", reviewer, review_role(grade))):
-            if not isinstance(agent, str) or agent not in pipe["agents"]:
-                row[phase] = None  # validate_subplan already named the unknown reviewer
-                continue
-            try:
-                row[phase] = dict(model_policy.resolve(policy, agent, role), agent=agent, role=role)
-            except model_policy.PolicyError as e:
-                errors.append(f"subtask {s['id']} ({grade}): model policy: {e}")
-                row[phase] = None
+        routes = forecast_routes(policy, pipe, plan, task, grade, avail, sub=s)
+        for phase in ("implement", "review"):
+            if "error" in routes[phase]:
+                errors.append(f"subtask {s['id']} ({grade}): model policy: {routes[phase]['error']}")
+            row[phase] = route_fields(routes[phase])
         out["subtasks"][s["id"]] = row
     return out
 
@@ -1680,13 +1950,19 @@ def start_base(plan, info, task, reg=None):
     Stacked (a worktree repo, not tier XS): once the task branch exists, a live stack record (<task>__stack.json; see
     stack_record_live: not one whose dependency was integrated before the branch was cut) means it was cut from that
     dependency SHA. Before it exists and with `reg`, a task that is stackable() starts from the tip of its one
-    in-flight dependency (`dispatch --phase lead` records it)."""
+    in-flight dependency (`dispatch --phase lead` records it).
+
+    A tier XS task has no task branch (the run lead commits on plan.topic): it starts at the base, deps or not; its
+    commits on the topic are read through its owned paths (own_start, xs_diff_base)."""
+    if pr.xs_plan(plan, task):
+        return info["base_sha"] or info["base"]
+
     def unstacked():
         topic_ok = (info["worktrees"] and info["path"]
                     and bool(git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")[0]))
         if topic_ok and task.get("deps"):
             return plan["topic"]
-        if topic_ok and not pr.xs_plan(plan, task) and cut_from_topic():
+        if topic_ok and cut_from_topic():
             return plan["topic"]
         return info["base_sha"] or info["base"]
 
@@ -1700,7 +1976,7 @@ def start_base(plan, info, task, reg=None):
             return False
         mb, rc = git(path, "merge-base", f"refs/heads/{plan['topic']}", tip)
         return rc == 0 and bool(mb) and not is_ancestor(path, mb, base)
-    if pr.xs_plan(plan, task) or not info["worktrees"] or not info["path"]:
+    if not info["worktrees"] or not info["path"]:
         return unstacked()
     if git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{task_branch(plan, info, task)}")[0]:
         rec = stack_record_live(plan, info, task)
@@ -2035,11 +2311,14 @@ def dispatch_run(a, plan):
     return run_id((task or {}).get("orca_run")) or None
 
 
-def emit(a, reg, agent, prompt, place, title, plan=None, note=None, role=None):
-    """Print the session's dispatch: Orca worker-start, Agent-tool call or the plain prompt. `role` (planner, lead,
-    review, qa or a grade) picks the model and effort (session_model) before anything is printed or written."""
+def emit(a, reg, r, prompt, place, title, plan=None, note=None):
+    """Print the session's dispatch: Orca worker-start, Agent-tool call or the plain prompt. `r` is the session's step
+    route (dispatch_route): session_model settles agent, model and effort before anything is printed or written.
+    Returns the agent that runs the session; a._model keeps its {agent, model, effort, step, why}."""
     pipe = settings(reg)
-    m = session_model(a, session_agent(a, agent), role)
+    agent = r["agent"]
+    m = session_model(a, r)
+    a._model = m
     if a.runner == "orca":
         argv = orca_cmd.worker_start(orca_prompt(a, prompt, plan, note), pipe["agents"][agent]["orca_agent"], place,
                                      title=title, model=m["model"], effort=m["effort"])
@@ -2057,7 +2336,7 @@ def emit(a, reg, agent, prompt, place, title, plan=None, note=None, role=None):
             die(f"--runner agent: {m['model']} has no Agent-tool model alias (registry pipeline.models.agent_tool_alias: "
                 "opus, sonnet or haiku); the Agent tool would run its default model, possibly outside the model scope. "
                 "Nothing was dispatched. Use --runner orca or print, or add the alias.")
-        prompt = (f"Model: {m['model']} ({m['role']} profile), planned effort {m['effort']}. The Claude Code Agent tool "
+        prompt = (f"Model: {m['model']} (step {m['step']}), planned effort {m['effort']}. The Claude Code Agent tool "
                   f"takes the model alias {alias} but cannot set an effort: this session runs at its default effort.\n" + prompt)
         print(f"factory-pipeline: --runner agent: model {alias or 'not settable'} ({m['model']}); effort {m['effort']} "
               "cannot be set through the Agent tool (the session runs at its default effort)", file=sys.stderr)
@@ -2118,8 +2397,10 @@ def cmd_planner(a, reg):
     resolve_runner(a)
     pipe = settings(reg)
     a.policy = load_policy(reg)
-    agent, why = pr.route(pipe, {"kind": "plan", "implementer": a.agent}, pr.available(pipe, None))
-    print(f"model: plan -> {agent} ({why})", file=sys.stderr)
+    if a.grade:
+        print(f"factory-pipeline: --grade {a.grade} does not change the planner step (step planner)", file=sys.stderr)
+    r = dispatch_route(a, pipe, None, "planner", "plan", "planner", prefer=planned_implementer(pipe, {"kind": "plan"}))
+    agent = r["agent"]
     prompt = ("You are the planner of a Factory delivery pipeline. Read-only: change no file except the plan file.\n"
               f"{subagent_rule(a, reg, 'planner', agent)}\n"
               f"Request: {a.request}\n"
@@ -2128,14 +2409,15 @@ def cmd_planner(a, reg):
               "   A repo with `worktrees: false` (Unity project) runs its tasks one after another: give each the full\n"
               "   implement -> review -> QA cycle before the next.\n"
               "   Grade each task light|standard|heavy with the rubric (registry pipeline.models.rubric) and write `grade`\n"
-              "   and `grade_reason` (one line) per task; the grade picks the model and effort of its sessions:"
+              "   and `grade_reason` (one line) per task; the grade picks the step routes (agent, model, effort) of its\n"
+              "   sessions (`routing show` prints each step's entry); a UI task may set `step` ui-draft or ui-review:"
               + rubric_lines(a.policy, "   ") + "\n"
               f"3. Write plan.json ({SCHEMA}, docs/schemas/pipeline-plan.schema.json) and run\n"
               f"   `python3 -B ${{CLAUDE_PLUGIN_ROOT}}/scripts/factory-pipeline.py{' --registry none' if reg.get('_defaults') else ''} validate plan.json` until it prints OK.\n"
               "4. Report the plan path, waves, the models validate prints and any open question. Do not implement.\n"
               + language_line(reg))
     place = {"worktree": "current", "new": False, "reason": "planning is read-only: no worktree"}
-    emit(a, reg, agent, prompt, place, "pipeline planner", role="planner")
+    emit(a, reg, r, prompt, place, "pipeline planner")
     return 0
 
 
@@ -2431,20 +2713,26 @@ def lead_prompt(plan, task, spec, info, impl, reviewer, where, report_to=None, p
         f"one); write subplan.json (docs/schemas/pipeline-subplan.schema.json; `plan` is {os.path.abspath(plan['_path'])}, "
         f"`task` is {task['id']}) and run `<pipeline> subplan validate <subplan.json>` until it prints OK. Grade each "
         "subtask light|standard|heavy with the rubric below (registry pipeline.models.rubric) and write `grade` + "
-        f"`grade_reason` per subtask (none: the task's grade, {spec.get('grade', 'standard')}); validate prints the model and "
-        "effort each session runs with. Dispatch picks --model/--effort from the policy; never pass one outside its "
-        "scope (exit 2).",
+        f"`grade_reason` per subtask (none: the task's grade, {spec.get('grade', 'standard')}); validate prints the agent, "
+        "model, effort and step each session runs with. Dispatch resolves every session through the step routes "
+        "(`<pipeline> routing show --plan <plan>` prints each step's entry and why); review and QA avoid the "
+        "implementer's family (only that family up: SAME_MODEL). Never pass --model/--effort outside the scope (exit 2).",
         f"3. Per subtask ONE fresh session in {where}: `{d} --phase implement --subplan <subplan.json> --subtask <id> "
         "--runner orca`. placement shared (default): it edits only its paths and does NOT commit (one shared index); "
         f"you commit it with explicit paths (`git add -- <paths>`, Conventional Commits). {child}{sync_in}",
         f"4. {stack_rule}Candidate = HEAD with every subtask committed. Start one verify session `{d} --phase verify --sha <HEAD> "
         f"--runner orca` ({reviewer} for {impl}). Keep HEAD at the candidate. Record both results with "
         "`verdict --phase verify` (a FAIL names `--failed-at review`: no test ran, the next verify keeps the original "
-        "tests; or `--failed-at qa [--failed-suites ...]`). On FAIL start a fresh fix session, then a fresh verify on the new HEAD. "
+        "tests; or `--failed-at qa [--failed-suites ...]`). On FAIL start a fresh fix session (`--phase implement`), then a "
+        "fresh verify on the new HEAD. Fix rounds: after the first FAIL implement runs step fix-1, after the second "
+        "fix-2 (heavy: the -risk steps); after the third FAIL dispatch refuses with BLOCKED: report to the run lead. "
         "For tier S and docs-only tasks, the lead runs the tier command after the review and records QA." + sync_out,
         "5. Release each session the moment it reports, its candidate is superseded or it stops - not at task end: "
         "`orca orchestration worker-release --dispatch <id>`; `<pipeline> status <plan> --orca-run <your run id>` lists the "
-        "unreleased ones.",
+        "unreleased ones. At each boundary (after each subtask commit and each verdict) run `<pipeline> context`; once it "
+        "prints HANDOFF, write the handoff state (subtasks, SHAs, open sessions, next step) to your report file, record it "
+        f"with `<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file>` and ask the run lead for a "
+        "fresh lead session instead of continuing.",
         f"6. Record verdicts with `<pipeline> verdict <plan> ...`. Write your report to a file and record it with "
         f"`<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file>` (the run lead's `status` shows it "
         "and READY_FOR_PR; a message alone can be lost), then report to the run lead (`orca orchestration send --to "
@@ -2703,7 +2991,8 @@ def xs_task_tier(pipe, plan, task, info, base):
 
 
 def xs_qa_record(cmd, pf, task, lead, sha):
-    """The run lead's QA record of a tier XS task (the gate takes it as the integration QA at plan.topic's HEAD)."""
+    """The run lead's QA record of a tier XS task (the gate takes it as the integration QA at plan.topic's HEAD in the
+    one-task form, else as the task's task QA)."""
     return (f"{cmd} verdict {pf} --task {task['id']} --phase qa --sha {sha} --state PASS --by {lead} "
             "--note \"tier XS: lead ran task suites\"")
 
@@ -2724,7 +3013,8 @@ def xs_lead_steps(a, reg, pipe, plan, task, info, base):
         f"3. One cross-model review (implementer: {lead}): {cmd} dispatch {pf} --task {tid} --phase review --sha <sha>",
         f"4. After the review PASS, run the task tier command in {where}: {tier}",
         f"5. Record the QA: {xs_qa_record(cmd, pf, task, lead, '<sha>')}",
-        f"6. {cmd} gate {pf}",
+        (f"6. It is this task's task QA in a multi-task plan: {cmd} status {pf} names the next step (the other tasks, "
+         "then the integration QA, then the gate)" if xs_shared(plan, reg, task) else f"6. {cmd} gate {pf}"),
     ])
 
 
@@ -2769,6 +3059,11 @@ def cmd_dispatch(a, reg):
         die("--paths (the subtask's paths) goes with --phase implement")
     if a.report_to and a.phase != "lead":
         die("--report-to (the run lead's Orca run id) goes with --phase lead")
+    if a.step is not None and a.step not in DISPATCH_STEPS.get(a.phase, ()):
+        die(f"--step {a.step} does not fit --phase {a.phase} (implement: {', '.join(DISPATCH_STEPS['implement'])}; "
+            f"review and verify: {', '.join(DISPATCH_STEPS['review'])}; qa: {', '.join(DISPATCH_STEPS['qa'])})")
+    if a.fix_round is not None and (a.phase != "implement" or a.fix_round not in range(FIX_ROUNDS + 1)):
+        die(f"--fix-round N goes with --phase implement, N 0 to {FIX_ROUNDS}")
     if a.phase == "qa" and a.task.startswith("integration:"):
         if a.subplan or a.subtask:
             die("--subplan/--subtask go with --phase implement|review|qa of a plan task")
@@ -2781,12 +3076,14 @@ def cmd_dispatch(a, reg):
             die(f"--placement child: repo {key} takes no worktree ({info['reason']}); nothing was printed")
         if not a.sha:
             die("qa needs --sha <candidate commit>")
-        impls = {implementer_of(pipe, plan, t) for t in tasks}
-        avail = pr.available(pipe, plan)
-        agent, why = (pr.choose(a.agent, "explicit --agent", avail) if a.agent else
-                      pr.roles(pipe, {}, avail, next(iter(impls)))["qa"] if len({i[0] for i in impls}) == 1 else
-                      pr.choose(pipe.get("qa_prefer", "codex"), "integration qa_prefer", avail))
-        print(f"model: qa -> {agent} ({why})", file=sys.stderr)
+        impls = {implementer_of(pipe, plan, t)[0] for t in tasks}
+        # qa-risk when a task of the repo is heavy (--grade replaces the tasks' grades); avoid the implementers'
+        # family when they all share one
+        grades = ([a.grade] if a.grade else
+                  [g["grade"] for g in task_grades(plan, reg, a.policy, tasks).values()])
+        step = a.step or ("qa-risk" if "heavy" in grades else "qa")
+        r = dispatch_route(a, pipe, plan, step, a.task, "qa", avoid=next(iter(impls)) if len(impls) == 1 else None)
+        agent = r["agent"]
         at_head, home = None, None
         if info["worktrees"]:
             # the integrated tree is the checkout of plan.topic (where the run lead merges): QA joins it or a child of it
@@ -2820,22 +3117,30 @@ def cmd_dispatch(a, reg):
                   + (f"\nNo worktree: {info['reason']}. Work in {info['path']} on {plan['topic']}." if not info["worktrees"] else "")
                   + known_failing_block(plan))
         prompt = with_session_lines(a, with_test_env(prompt), reg)
-        emit(a, reg, agent, prompt, place, f"qa {plan['id']} {key}", plan, role="qa")
+        emit(a, reg, r, prompt, place, f"qa {plan['id']} {key}", plan)
         child_note(place)
         return 0
     task = find_task(plan, a.task)
     info = repo_info(plan, reg, task["repo"])
-    impl = pr.route(pipe, task, pr.available(pipe, plan))[0]
     sub = load_subtask(a, plan, reg, task)
     sid = sub["id"] if sub else None
+    label = task["id"] + (f"/{sid}" if sid else "")  # the `model:` lines' task
     xs = pr.xs_plan(plan, task)  # tier XS: the run lead edits on plan.topic; no task lead, task worktree or implement
-    # review and QA pair against the recorded (else planned) implementer; implement and lead forecast from availability
+    # review, verify and QA avoid the recorded (else planned) implementer's family; implement prefers the planned one
     # (tier XS: the run lead is the implementer in every phase)
-    model_roles = pr.roles(pipe, sub or task, pr.available(pipe, plan),
-                           implementer_of(pipe, plan, task, sid, sub) if a.phase in ("review", "qa", "verify") or xs
-                           else None)
-    for role, (model, why) in model_roles.items():
-        print(f"model: {role} -> {model} ({why})", file=sys.stderr)
+    impl = (implementer_of(pipe, plan, task, sid, sub)[0] if a.phase in ("review", "qa", "verify") or xs
+            else planned_implementer(pipe, sub or task))
+    # fix rounds: the FAIL verdicts of the task (a subtask: its own plus the task's) pick fix-1, fix-2, then BLOCKED;
+    # --fix-round N overrides the count (also the refusal). The refusal is fail_rounds' `blocked`, the same test status
+    # uses: 3+ FAILs with a later PASS are not blocked and run at most fix-2. Nothing is printed or recorded before it.
+    fix_n = None
+    if a.phase == "implement" and not xs:
+        fix_n = a.fix_round
+        if fix_n is None:
+            fr = fail_rounds(plan, task["id"], sid)
+            if fr["blocked"]:
+                die(blocked_text(label, fr["count"]) + ". Nothing was dispatched.", 1)
+            fix_n = min(fr["count"], FIX_ROUNDS)
     placement = a.placement or (sub or {}).get("placement") or "shared"
     if placement == "child" and not info["worktrees"]:
         die(f"--placement child: repo {task['repo']} takes no worktree ({info['reason']}); nothing was printed")
@@ -2852,15 +3157,16 @@ def cmd_dispatch(a, reg):
     if stk:
         spec["stacked_on"] = {"dep": stk["dep"], "branch": stk["branch"], "sha": stk["sha"]}
     # the task's grade (plan, else derived from its tier) and the grade of this session's work (a subtask's own grade
-    # wins): implement runs with that grade's profile, review with heavy for heavy work, else review
-    grade = None
+    # wins): implement and qa derive their step from it (--grade replaces it for the step); review runs step review
+    grade = task_grades(plan, reg, a.policy, [task])[task["id"]]["grade"]
+    if a.phase != "lead" and (sub or {}).get("grade"):
+        grade = sub["grade"]
     if a.phase in ("lead", "implement", "review", "verify"):
-        grade = task_grades(plan, reg, a.policy, [task])[task["id"]]["grade"]
-        if a.phase != "lead" and (sub or {}).get("grade"):
-            grade = sub["grade"]
         spec["grade"] = grade
         if a.phase == "lead" and task.get("grade_reason"):
             spec["grade_reason"] = task["grade_reason"]
+    step_grade = a.grade or grade
+    tstep = task.get("step")
     if a.phase in ("lead", "implement") and not info["worktrees"]:
         prev = serial_predecessor(plan, reg, task)
         if prev and (verdict_of(plan, reg, prev, "qa")[0] or {}).get("state") != "PASS":
@@ -2876,7 +3182,16 @@ def cmd_dispatch(a, reg):
         hint = base_health_hint(info, spec)
         if hint:
             print(hint, file=sys.stderr)
-        reviewer = task.get("reviewer") or pipe["review_pairing"].get(impl)
+        # the lead session's route (--agent is ignored: the lead step prefers pipeline.lead_agent), and the forecast
+        # of the implement and review routes its prompt names
+        lead_r = dispatch_route(a, pipe, plan, "lead", label, "lead", prefer=pipe.get("lead_agent"), explicit=False)
+        forecast = forecast_routes(a.policy, pipe, plan, task, step_grade, available_agents(pipe, plan))
+        for role in ("implement", "review"):
+            fr = forecast[role]
+            print(f"model: {label} {role} -> " + (f"UNRESOLVED ({fr['error']})" if "error" in fr else route_text(fr)),
+                  file=sys.stderr)
+        impl = forecast["implement"].get("agent") or impl
+        reviewer = forecast["review"].get("agent") or explicit_reviewer(task) or "the other family"
         if not info["worktrees"]:
             place = orca_cmd.placement(reg, info["registry"], info["path"], spec["base"], branch)
             where = f"the main checkout {info['path']}"
@@ -2901,14 +3216,14 @@ def cmd_dispatch(a, reg):
                     place["reason"] = (f"stacked on {stk['dep']}@{stk['sha'][:10]}: a sibling beside "
                                        f"{parent or main_checkout(info['path'])}")
             where = "this task worktree"
-        lead = model_roles["lead"][0]
+        lead = lead_r["agent"]
         prompt = lead_prompt(plan, task, spec, info, impl, reviewer, where, a.report_to, a.policy, reg,
                              subagent_rule(a, reg, "lead", lead), notes=session_notes(a),
                              note_files=[p for p, _ in session_note_files(a)])
         prompt = with_session_lines(a, prompt, reg)
         if a.agent and a.agent != lead:
-            print(f"factory-pipeline: the task lead is {lead} ({model_roles['lead'][1]}); --agent {a.agent} "
-                  f"is ignored for --phase lead (implement, review and QA keep their pairing)", file=sys.stderr)
+            print(f"factory-pipeline: the task lead is {lead} (step lead: {lead_r['why']}); --agent {a.agent} "
+                  f"is ignored for --phase lead (implement, review and QA keep their routes)", file=sys.stderr)
         if fresh:  # any runner: the task branch is cut from spec base, which the record names by SHA
             try:
                 os.remove(sync_file(plan, task["id"]))  # a leftover of an earlier, removed task branch
@@ -2927,10 +3242,10 @@ def cmd_dispatch(a, reg):
                     pass
         if a.runner == "orca":  # Orca has no nested workers: the task lead is a handoff with its own Run, not a worker
             # resolved before orca_prompt writes the spec: outside the scope, nothing is written
-            m = session_model(a, lead, "lead")
+            m = session_model(a, lead_r)
             emit_lead_handoff(reg, lead, orca_prompt(a, prompt, plan), place, branch, m)
         else:
-            emit(a, reg, lead, prompt, place, f"lead {plan['id']}/{task['id']}", role="lead")
+            emit(a, reg, lead_r, prompt, place, f"lead {plan['id']}/{task['id']}")
         child_note(place)
         return 0
     if a.phase != "implement" and not a.sha:
@@ -2941,6 +3256,12 @@ def cmd_dispatch(a, reg):
         g = stack_gate(plan, reg, info, task, a.sha)
         if g:
             die(f"{a.phase} of {task['id']} at {a.sha[:10]}: {g['reason']}")
+    routed = None  # the implement route without --agent: what the plan's routing starts
+    if a.phase == "implement":
+        # --step wins, then the fix round's step, then the task's ui-draft step, then the grade's implement step
+        impl_step = (a.step or (model_policy.step_for("fix", step_grade, fix_n) if fix_n else None)
+                     or ("ui-draft" if tstep == "ui-draft" else model_policy.step_for("implement", step_grade)))
+        routed = dispatch_route(a, pipe, plan, impl_step, label, "implement", prefer=impl, explicit=False)
     paths = a.paths or ((sub or {}).get("paths") if sub else None)
     if paths:
         bad = [f"{p} {path_problem(p)}" for p in paths if path_problem(p)]
@@ -2954,9 +3275,10 @@ def cmd_dispatch(a, reg):
             die(f"--paths {', '.join(excluded)} overlap the exclusions of task {task['id']}: "
                 f"{', '.join(task.get('exclusions') or [])}")
         spec["subtask_paths"] = paths
-    elif a.phase == "implement" and a.agent and pr.choose(a.agent, "explicit", pr.available(pipe, plan))[0] != impl:
-        die(f"task {task['id']} is planned for {impl}; set `implementer: {a.agent}` in the plan (the reviewer pairing "
-            "follows it) instead of --agent (a subtask session with --paths may name its own model)")
+    elif a.phase == "implement" and a.agent and a.agent != routed["agent"]:
+        die(f"task {task['id']} is planned for {routed['agent']} (step {routed['step']}); set `implementer: {a.agent}` "
+            "in the plan (review and QA avoid it) instead of --agent (a subtask session with --paths may name its own "
+            "model)")
     if sub:
         spec["subtask"] = sub["id"]
         spec["subtask_objective"] = sub.get("objective")
@@ -2983,8 +3305,8 @@ def cmd_dispatch(a, reg):
     if a.phase == "implement":
         spec.pop("checks", None)
         spec.pop("subtask_checks", None)
-        sub_impl = (sub or {}).get("implementer") if sub else None
-        agent = pr.choose(a.agent, "explicit --agent", pr.available(pipe, plan))[0] if a.agent else model_roles["implement"][0]
+        r = dispatch_route(a, pipe, plan, impl_step, label, "implement", prefer=impl) if a.agent else routed
+        agent = r["agent"]
         place = joined or orca_cmd.placement(reg, info["registry"], info["path"], spec["base"], branch)
         edit = "the subtask_paths" if paths else "the owned paths"
         report = ("Report to the task lead: changed paths, each check with exact counts (or NOT_RUN with command and "
@@ -3008,13 +3330,19 @@ def cmd_dispatch(a, reg):
                       f"{subagent_rule(a, reg, 'implement', agent)}\n" + spec_json(spec)
                       + (f"\nNo worktree: {info['reason']}. Never two sessions editing or importing the project at once."
                          if not info["worktrees"] else ""))
-        prompt = with_session_lines(a, with_test_env(prompt + "\n" + SPEC_COMPLETE + "\n" + checks), reg)
-        why = "explicit --agent" if a.agent else model_roles["implement"][1]
+        fix_line = (f"Fix round {fix_n} of {FIX_ROUNDS} (step {r['step']}): the candidate failed review or QA; fix the "
+                    "findings of the latest FAIL verdict inside your paths. After the last fix round the next FAIL "
+                    "blocks the task (BLOCKED: report to the run lead).\n" if fix_n else
+                    f"Fix round 0 (step {r['step']}): the first implementation, no FAIL verdict yet.\n")
+        prompt = with_session_lines(a, with_test_env(prompt + "\n" + fix_line + SPEC_COMPLETE + "\n" + checks), reg)
+        why = f"step {r['step']}: {r['why']}"  # an explicit --agent says so in the route's why
         start = git(home or info["path"], "rev-parse", "--verify", "HEAD")[0]
-        started = emit(a, reg, agent, prompt, place, f"implement {plan['id']}/{task['id']}" + (f"/{sub['id']}" if sub else ""), plan, role=grade)
+        started = emit(a, reg, r, prompt, place, f"implement {plan['id']}/{task['id']}" + (f"/{sub['id']}" if sub else ""), plan)
         # an ad hoc --paths session of its own model (no subtask id) is a slice: the task's record keeps its implementer
         if a.runner != "print" and (sub or not (a.paths and a.agent)):
+            m = a._model
             rec = {"agent": started, "why": why if started == agent else f"--runner agent runs {started}",
+                   "model": m["model"], "effort": m["effort"], "step": m["step"], "fix_round": fix_n,
                    "paths": paths or task["paths"],
                    "start": start,
                    "timestamp": now_utc()}
@@ -3033,8 +3361,18 @@ def cmd_dispatch(a, reg):
         at_head = (f"Candidate SHA: {a.sha}. You share the task worktree {home} with the task lead, who keeps HEAD at "
                    "the candidate: first check `git rev-parse HEAD` equals it; otherwise report NOT_INDEPENDENT and stop. "
                    "Never check out, stage, commit or stash." if home else None)
-    sub_impl = model_roles["implement"][0]
-    agent = pr.choose(a.agent, "explicit --agent", pr.available(pipe, plan))[0] if a.agent else model_roles["review" if a.phase == "verify" else a.phase][0]
+    sub_impl = impl  # the recorded (else planned) implementer: review and QA avoid its family
+    if a.phase == "qa":
+        step = a.step or model_policy.step_for("qa", step_grade)
+        prefer = None
+    else:
+        step = a.step or ("ui-review" if tstep in TASK_STEPS else "review")
+        prefer = explicit_reviewer(task, sub)
+    # routed: the plan's routing without --agent; its SAME_MODEL alone stamps a reviewer fallback (an explicit --agent
+    # of the implementer's family while the other family is up is no fallback)
+    routed = dispatch_route(a, pipe, plan, step, label, a.phase, avoid=sub_impl, prefer=prefer, explicit=False)
+    r = dispatch_route(a, pipe, plan, step, label, a.phase, avoid=sub_impl, prefer=prefer) if a.agent else routed
+    agent = r["agent"]
     place = joined or {"worktree": f"path:{info['path']}", "new": False, "reason": info["reason"]}
     title = f"{a.phase} {plan['id']}/{task['id']}" + (f"/{sub['id']}" if sub else "")
     if a.phase == "qa":  # per-task QA: in the task worktree (or a child of it), or the main checkout of a no-worktree repo
@@ -3063,13 +3401,16 @@ def cmd_dispatch(a, reg):
                   + (f"\nNo worktree: {info['reason']}. Work in {info['path']} on {branch}." if not info["worktrees"] else "")
                   + known_failing_block(plan))
         prompt = with_session_lines(a, with_test_env(prompt), reg)
-        emit(a, reg, agent, prompt, place, title, plan, role="qa")
+        emit(a, reg, r, prompt, place, title, plan)
         child_note(place)
         return 0
     if agent == sub_impl:
         print(f"factory-pipeline: reviewer {agent} is the implementer's model: the verdict counts as SAME_MODEL", file=sys.stderr)
     stacked = stack_base(plan, reg, info, task, a.sha)  # a stacked task: only its own delta past the dependency
     base, base_note = stacked if stacked is not None else review_base(info, plan["topic"], spec["base"], a.sha)
+    xs_specs = []
+    if xs:  # tier XS: its own diff (in a multi-task plan: its owned paths, the topic carries other tasks' merges)
+        base, xs_specs, base_note = xs_diff_base(plan, reg, info, task, a.sha)
     plugin_repo = task["repo"] == "plugin" or (info["path"] and os.path.isfile(
         os.path.join(info["path"], ".claude-plugin", "plugin.json")))
     checklist = ("skills/factory-core/references/plugin-review.md" if plugin_repo
@@ -3087,7 +3428,10 @@ def cmd_dispatch(a, reg):
                  else ". Read-only: edit nothing, commit nothing. Run no suites; only a minimal repro when needed.\n")
               + SPEC_COMPLETE + "\n" + subagent_rule(a, reg, "review", agent) + "\n"
               + (at_head + "\n" if at_head else f"Candidate SHA: {a.sha}. ")
-              + f"Review the whole diff `git diff {base}...{a.sha}` (not only the owned paths)"
+              + (f"Review the whole diff `git diff {base}...{a.sha}` (not only the owned paths)" if not xs_specs else
+                 f"Review the diff `git diff {base}...{a.sha} -- {' '.join(shlex.quote(p) for p in task['paths'])}`; "
+                 f"`git log --no-merges --full-diff --name-only {base}..{a.sha} -- "
+                 f"{' '.join(shlex.quote(p) for p in task['paths'])}` lists every file its own commits change")
               + (f" ({base_note})" if base_note else "")
               + " against the spec: scope (a change outside the owned paths is a finding), correctness, safety rules, "
               + checklist + ", tests per behaviour change, conventions.\n"
@@ -3110,11 +3454,11 @@ def cmd_dispatch(a, reg):
                    + known_failing_block(plan))
         prompt += ("" if prompt.endswith("\n") else "\n") + verify_run_stop(reg, a.plan)
         prompt = with_test_env(prompt)
-    fallback = "SAME_MODEL" in model_roles["review"][1] and agent == model_roles["review"][0]
+    fallback = bool(routed["same_model"]) and agent == routed["agent"]
     if fallback:
-        prompt = model_roles["review"][1] + "\n" + prompt
+        prompt = routed["same_model"] + "\n" + prompt
     prompt = with_session_lines(a, prompt, reg)
-    started = emit(a, reg, agent, prompt, place, title, plan, role=review_role(grade))
+    started = emit(a, reg, r, prompt, place, title, plan)
     full, rc = git(info["path"] or ".", "rev-parse", "--verify", "--quiet", a.sha + "^{commit}")
     sha = full if rc == 0 and full else a.sha
     # what verdict reads: a fallback is stamped only for this reviewer on this candidate, never from availability later
@@ -3122,7 +3466,7 @@ def cmd_dispatch(a, reg):
         pr.record(plan, task["id"], sid, "reviewer",
                   {"agent": started, "sha": sha, "implementer": sub_impl,
                    "paths": paths or task["paths"],
-                   "fallback": pr.paired(pipe, sub or task, sub_impl) if fallback and started == agent else None,
+                   "fallback": same_model_fallback(a.policy, routed) if fallback and started == agent else None,
                    "timestamp": now_utc()}, sha)
     child_note(place)
     return 0
@@ -3987,19 +4331,55 @@ def qa_covers_head(plan, info, qa_sha, head):
     return all(norm_path(path) in lead_files for path in changed.splitlines())
 
 
+def xs_diff_base(plan, reg, info, task, sha):
+    """(base, pathspecs, note) of a tier XS task's own diff `git diff <base>...<sha> [-- <pathspecs>]`. The one-task
+    form: review_base from start_base, the whole diff (nothing else is on plan.topic). A multi-task plan (xs_shared):
+    plan.topic also carries the other tasks' merges, so the diff is its owned paths from the repo base (validate keeps
+    them disjoint from every other task's)."""
+    if not xs_shared(plan, reg, task):
+        base, note = review_base(info, plan["topic"], start_base(plan, info, task), sha)
+        return base, [], note
+    return (info["base_sha"] or info["base"], specs(task["paths"]),
+            f"tier XS in a multi-task plan: its owned paths only, which no other task owns; plan.topic also carries "
+            "the other tasks' merges")
+
+
+def xs_foreign_files(plan, info, task, base, sha):
+    """Files outside the owned paths that the XS task's own commits change (non-merge commits in base..sha touching its
+    owned paths, `git log --full-diff`), the run lead's plan files left out; None when git fails."""
+    out, rc = git(info["path"], "log", "--no-merges", "--full-diff", "--name-only", "--format=", f"{base}..{sha}",
+                  "--", *specs(task["paths"]))
+    if rc != 0 or out is None:
+        return None
+    owned = [norm_path(p).rstrip("/") for p in task["paths"]]
+    lead_files = run_lead_files(plan, info["path"])
+    return sorted({f for f in out.splitlines() if f.strip() and norm_path(f) not in lead_files
+                   and not any(norm_path(f) == o or norm_path(f).startswith(o + "/") for o in owned)})
+
+
 def xs_diff_above(plan, reg, pipe, task, info, sha):
-    """Why the committed diff of a tier XS task (`git diff <start>...<sha>`, the run lead's plan files left out) is above
-    registry pipeline.tiers.XS: a path that is not prose, too many files or changed lines, a contract or generated path.
-    Empty when it fits."""
-    base, _ = review_base(info, plan["topic"], start_base(plan, info, task), sha)
-    out, rc = git(info["path"], "diff", "--numstat", "--no-renames", f"{base}...{sha}")
+    """Why the committed diff of a tier XS task (xs_diff_base: `git diff <start>...<sha>`, in a multi-task plan limited
+    to its owned paths; the run lead's plan files left out) is above registry pipeline.tiers.XS: a path that is not
+    prose, too many files or changed lines, a contract or generated path; in a multi-task plan also a file outside the
+    owned paths that its own commits change. Empty when it fits."""
+    base, pathspecs, _ = xs_diff_base(plan, reg, info, task, sha)
+    out, rc = git(info["path"], "diff", "--numstat", "--no-renames", f"{base}...{sha}", *(["--", *pathspecs] if pathspecs else []))
     if rc != 0 or out is None:
         return [f"`git diff {base}...{sha[:10]}` failed"]
     lead_files = run_lead_files(plan, info["path"])
     rows = [r for r in out.splitlines() if r.count("\t") >= 2 and norm_path(r.split("\t", 2)[2]) not in lead_files]
     rule = pipe["tiers"].get("XS") or {}
     paths = [r.split("\t", 2)[2] for r in rows]
-    return pr.above_xs(rule, paths, numstat_lines("\n".join(rows))) + xs_heavy(plan, reg, rule, task["repo"], paths)
+    foreign = xs_foreign_files(plan, info, task, base, sha) if pathspecs else []
+    # the files its own commits change outside the owned paths count as its files (prose, max_files) too
+    why = (pr.above_xs(rule, paths + (foreign or []), numstat_lines("\n".join(rows)))
+           + xs_heavy(plan, reg, rule, task["repo"], paths))
+    if foreign is None:
+        why.append(f"`git log {base}..{sha[:10]}` failed")
+    elif foreign:
+        why.append("its commits change paths outside its owned paths: " + ", ".join(foreign[:5])
+                   + (" ..." if len(foreign) > 5 else ""))
+    return why
 
 
 def dep_review_pass(plan, reg, path, dep_id, sha):
@@ -4097,9 +4477,11 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                 stray = default_merge_stray(info, key, reg, head, stray)
             if rc != 0 or stray:
                 blockers.append(f"{key}: changes outside every task's owned paths: {', '.join(stray[:5]) or 'git diff failed'}")
-        xs_task = next((t for t in plan["tasks"] if t.get("repo") == key and pr.xs_plan(plan, t)), None)
+        xs_task = next((t for t in plan["tasks"] if t.get("repo") == key and pr.xs_plan(plan, t)
+                        and not xs_shared(plan, reg, t)), None)
         if xs_task and not (fstate.read_json(verdict_file(plan, f"integration:{key}", "qa")) or {}).get("sha"):
-            # tier XS: the run lead's own task QA on plan.topic is the QA of the integrated tree
+            # tier XS, one-task form: the run lead's own task QA on plan.topic is the QA of the integrated tree (in a
+            # multi-task plan it is that task's task QA; the repo needs its integration QA)
             qa = read_verdict(plan, reg, xs_task["id"], "qa", blockers)
         else:
             qa = read_verdict(plan, reg, f"integration:{key}", "qa", blockers)
@@ -4462,6 +4844,7 @@ def cmd_orca_wait(a, reg):
             return 1
         if (want in paths) != a.gone:
             print(f"orca-wait: {path} is " + ("no longer listed" if a.gone else "listed") + " by Orca")
+            print("Context: " + context_line(reg))
             return 0
         if time.monotonic() >= deadline:
             if a.gone:
@@ -4472,6 +4855,7 @@ def cmd_orca_wait(a, reg):
                 print(f"factory-pipeline: orca-wait: Orca does not list {path} after {a.timeout:g} s: the worktree stays "
                       "hidden in Orca (an `orca worktree set` now changes nothing); retry this command, or run "
                       "`orca worktree set` by hand once `orca worktree list` shows the path", file=sys.stderr)
+            print("Context: " + context_line(reg))
             return 1
         time.sleep(min(a.interval, max(0.0, deadline - time.monotonic())))
 
@@ -4760,14 +5144,44 @@ def verify_reports(plan, task_id):
     return out
 
 
-def verify_slot_leftovers(plan, rows, slots, run_rows, extra_runs=None):
+def orca_task_titles(runs):
+    """{run: {Orca task id: title}} from one read-only `orca orchestration task-list --run <run> --json` per Run
+    (result.tasks[]: id, status, title). A Run whose call fails or lists no tasks is left out: the titles of its workers'
+    tasks are unknown (no opinion). Never raises."""
+    out = {}
+    for run in runs:
+        res, _ = orca_json(["orca", "orchestration", "task-list", "--run", run, "--json"])
+        tasks = res.get("tasks") if isinstance(res, dict) else None
+        if isinstance(tasks, list):
+            out[run] = {str(t["id"]): str(t.get("title") or "") for t in tasks if isinstance(t, dict) and t.get("id")}
+    return out
+
+
+def _worker_task_id(w):
+    """The Orca task id of a worker-list row: taskId, else projection.taskId; '' when neither is set."""
+    proj = w.get("projection") if isinstance(w.get("projection"), dict) else {}
+    return str(w.get("taskId") or proj.get("taskId") or "")
+
+
+def _verify_title(title, plan_id, task_id):
+    """Whether an Orca task title is the one dispatch gives a verify worker of this task: `verify <plan>/<task>`, with
+    an optional `/<subtask>`."""
+    head = f"verify {plan_id}/{task_id}"
+    return isinstance(title, str) and (title == head or title.startswith(head + "/"))
+
+
+def verify_slot_leftovers(plan, rows, slots, run_rows, extra_runs=None, titles=None):
     """Held test slots a verify dispatch left behind. A slot whose holder is alive (True) or cannot be checked (None) in a
     task worktree of the plan (the task branch's worktree or one of its children, as the status rows name them; tier XS
     has none) is left by verify when, at or after the slot's `started`, that task's verify reported (verify_reports) or
-    a worker of an Orca Run of the task (its orca_run, or extra_runs) running in that checkout had its terminal released
-    (releaseCompletedAt, else releaseRequestedAt of a released row; one without a time flags nothing). `run_rows` are
-    the worker rows orca_sessions already listed: no orca call here. A slot without a parsable start or a usable PID is
-    never flagged. [{slot, task, reason, at, stop}] (slot: the slot_holders entry). Read-only: never stops anything."""
+    a verify worker of an Orca Run of the task (its orca_run, or extra_runs) running in that checkout had its terminal
+    released (releaseCompletedAt, else releaseRequestedAt of a released row; one without a time flags nothing). A
+    verify worker is one whose Orca task title (`titles`: orca_task_titles, {run: {task id: title}}) is the dispatch
+    title `verify <plan>/<task>[/<subtask>]`; an implement or fix worker, or one whose title is unknown (no task-list
+    row, the call failed), flags nothing through that leg (no opinion). `run_rows` are the worker rows orca_sessions
+    already listed: no orca call here. A slot without a parsable start or a usable PID is never flagged.
+    [{slot, task, reason, at, stop}] (slot: the slot_holders entry). Read-only: never stops anything."""
+    titles = titles or {}
     out = []
     for h in slots:
         start, stop = _utc_time(h.get("started")), slot_stop_command(h)
@@ -4787,6 +5201,8 @@ def verify_slot_leftovers(plan, rows, slots, run_rows, extra_runs=None):
                     res = w.get("resource") if isinstance(w.get("resource"), dict) else {}
                     at = _utc_time(res.get("releaseCompletedAt") or res.get("releaseRequestedAt"))
                     path = _canon(_worker_checkout(w))
+                    if not _verify_title((titles.get(run) or {}).get(_worker_task_id(w)), plan.get("id"), t["id"]):
+                        continue  # not a verify dispatch, or its title is unknown: no opinion
                     if worker_released(w) and at and at >= start and path and (where == path or where.startswith(path + "/")):
                         events.append((at, f"its Orca worker {w.get('dispatchId') or '?'} was released "
                                            f"({res.get('releaseCompletedAt') or res.get('releaseRequestedAt')})"))
@@ -5331,7 +5747,8 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
 
 def xs_qa_next(reg, plan, task, info, row, topic_head, me, pf):
     """A tier XS task's next step after its review PASS: the run lead runs the task tier command in its topic checkout
-    and records its QA at plan.topic's HEAD, which the gate takes as the integration QA (no QA session)."""
+    and records its QA at plan.topic's HEAD (no QA session), which the gate takes as the integration QA in the one-task
+    form; in a multi-task plan (xs_shared) it is the task's task QA and the integration QA follows."""
     pipe = settings(reg)
     where, tier, runall = xs_task_tier(pipe, plan, task, info, start_base(plan, info, task))
     record = xs_qa_record(me, pf, task, xs_implementer(pipe), topic_head)
@@ -5344,11 +5761,11 @@ def _integration_qa_row(plan, reg, tasks, rows, infos, key, first, me, pf):
     """Mark repo `key`'s tasks integrated with the integration QA as next command when that QA is not PASS at the
     integration HEAD. `first` is the alias of the same no-worktree checkout whose integration QA was offered already:
     this one waits for it. Returns the alias offered (or still `first`). A tier XS task's lead QA stands in for the
-    integration QA, as in the gate, while no integration QA is recorded."""
+    integration QA, as in the gate, while no integration QA is recorded, only in the one-task form (not xs_shared)."""
     mine = [t["id"] for t in tasks if t["repo"] == key]
     info = infos[mine[0]]
     topic_head = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")[0]
-    xs_task = next((t for t in tasks if t["repo"] == key and pr.xs_plan(plan, t)), None)
+    xs_task = next((t for t in tasks if t["repo"] == key and pr.xs_plan(plan, t) and not xs_shared(plan, reg, t)), None)
     if xs_task and not (fstate.read_json(verdict_file(plan, f"integration:{key}", "qa")) or {}).get("sha"):
         xq, _ = verdict_of(plan, reg, xs_task["id"], "qa")
         if xq and xq.get("state") == "PASS" and qa_covers_head(plan, info, xq.get("sha"), topic_head):
@@ -5743,6 +6160,17 @@ def status(plan, reg, orca_run=None):
             blocked = True
             rows[t["id"]]["notes"] += fails
             rows[t["id"]]["next"] = f"{me} dispatch {pf} --task {t['id']} --phase lead --runner orca"
+    # two fix rounds spent: a third FAIL without a later PASS blocks the task (dispatch --phase implement refuses); a
+    # subtask (its own FAILs plus the task's, found through its verdict records) gets its own note when the task is not
+    # blocked itself
+    for t in tasks:
+        fr = fail_rounds(plan, t["id"])
+        blocked_labels = ([(t["id"], fr["count"])] if fr["blocked"] else
+                          [(f"{t['id']}/{sid}", sfr["count"]) for sid in verdict_subtasks(plan, t["id"])
+                           for sfr in [fail_rounds(plan, t["id"], sid)] if sfr["blocked"]])
+        for lbl, count in blocked_labels:
+            rows[t["id"]]["notes"].append(blocked_text(lbl, count))
+            rows[t["id"]]["next"] = None
     open_waves =[n for n, w in enumerate(v["waves"], 1) if any(rows[tid]["phase"] not in done for tid in w)]
     nxt = [f"{me} gate {pf}"] if tasks and not blocked and all(r["phase"] == "qa" for r in rows.values()) else []
     # settled Orca workers of the task leads' Runs that still own a terminal: release them now, not at task end
@@ -5752,7 +6180,10 @@ def status(plan, reg, orca_run=None):
     # a test slot still held after the task's verify reported or its session was released: the run outlived the
     # session; name the stop command for that PID only, first in `next` (status never runs it)
     slots = slot_holders(plan, reg)
-    left = verify_slot_leftovers(plan, rows, slots, run_rows, orca_run)
+    # the Orca task titles tell a verify worker from an implement or fix worker: one read-only task-list per Run that
+    # has a released worker, only when a slot is held
+    titles = orca_task_titles([r for r, ws in run_rows.items() if any(worker_released(w) for w in ws)]) if slots else {}
+    left = verify_slot_leftovers(plan, rows, slots, run_rows, orca_run, titles)
     for e in left:
         rows[e["task"]]["notes"].append(f"test slot {e['slot']['slot']} (PID {e['slot']['pid']}) in "
                                         f"{e['slot']['checkout']} left by the verify session ({e['reason']}): stop "
@@ -5788,21 +6219,115 @@ def status(plan, reg, orca_run=None):
             "ready": ready, "next": nxt, "_workers": workers, "_slots": slots, "_left": left}
 
 
+def status_models(plan, reg, pipe, tasks):
+    """task id -> role (implement, lead, review, qa) -> {agent, why}: the step routes with the agents available now;
+    why = `<model> <effort> (step <step>: <why>)`. Review and QA avoid the recorded implementer, else the implement
+    route's agent. A policy that does not load prints one stderr line and gives {}; a step it cannot resolve gives
+    agent `unresolved`."""
+    try:
+        policy = model_policy.load_for_plan(reg, plan)
+    except model_policy.PolicyError as e:
+        print(f"model: policy error: {e}", file=sys.stderr)
+        return {}
+    avail = available_agents(pipe, plan)
+    ok = [t for t in tasks if gradable(t) and id_ok(t.get("id")) and repo_info(plan, reg, t["repo"])["path"]]
+    grades = task_grades(plan, reg, policy, ok)  # a task validate rejects takes the policy's default_grade
+
+    def entry(r):
+        if "error" in r:
+            return {"agent": "unresolved", "why": r["error"]}
+        return {"agent": r["agent"], "why": f"{r['model']} {r['effort']} (step {r['step']}: {r['why']})"}
+    try:
+        lead = route_session(policy, pipe, plan, "lead", prefer=pipe.get("lead_agent"), avail=avail)
+    except model_policy.PolicyError as e:
+        lead = {"error": str(e)}
+    out = {}
+    for task in tasks:
+        tid = task.get("id")
+        grade = (grades.get(tid) or {}).get("grade") or policy.get("default_grade")
+        impl = (implementer_of(pipe, plan, task)[0] if isinstance(tid, str)
+                and pr.recorded(plan, tid, None, "implementer") else None)
+        try:
+            routes = forecast_routes(policy, pipe, plan, task, grade, avail, impl=impl)
+        except model_policy.PolicyError as e:  # an unknown grade
+            routes = {k: {"error": str(e)} for k in ("implement", "review", "qa")}
+        out[str(tid if tid is not None else "?")] = {"implement": entry(routes["implement"]), "lead": entry(lead),
+                                                     "review": entry(routes["review"]), "qa": entry(routes["qa"])}
+    return out
+
+
+POLICY_PREFIX = re.compile(r"model policy(?: \([^)]*\))?: ")
+
+
+def policy_problems(e):
+    """The problems of a PolicyError, one per item: check()'s `; ` list without its `model policy (...): ` prefix."""
+    text = str(e)
+    m = POLICY_PREFIX.match(text)
+    if not m:  # a personal file's own error (unknown key, not JSON, outside the registry scope): one problem
+        return [text]
+    return [p for p in text[m.end():].split("; ") if p]
+
+
+def routing_load(reg, a, plan=None):
+    """(policy, source) for `routing`: --file F = that dev-flow routing file over the registry alone (no override
+    file); else the registry plus the personal routing and override files. plan: its marks and model_scope_widen."""
+    if a.file:
+        override, routing, source = False, a.file, f"registry plus routing file {a.file}"
+    else:
+        override = routing = None
+        files = [f"routing file {model_policy.routing_path()}" if os.path.isfile(model_policy.routing_path()) else None,
+                 f"override {model_policy.override_path()}" if os.path.isfile(model_policy.override_path()) else None]
+        source = " plus ".join(["registry"] + [f for f in files if f])
+    if plan is not None:
+        return model_policy.load_for_plan(reg, plan, override, routing), source + f" for plan {plan.get('id')}"
+    return model_policy.load(reg, override, routing), source
+
+
+def cmd_routing(a, reg):
+    """routing check [--file F]: exit 0 `routing: OK (<source>)`, else one line per problem and exit 1.
+    routing show [--plan P] [--file F]: each agent's availability, then each step's resolved entry and why (skipped
+    entries) or UNRESOLVED; exit 1 only when the policy itself does not load."""
+    if a.action == "check" and a.plan:
+        die("--plan goes with `routing show`")
+    pipe = settings(reg)
+    plan = None
+    if a.plan:
+        plan = read_plan(a.plan, reg)
+        plan["_path"] = a.plan
+    try:
+        policy, source = routing_load(reg, a, plan)
+    except model_policy.PolicyError as e:
+        for problem in policy_problems(e):
+            print(f"routing: ERROR {problem}")
+        return 1
+    if a.action == "check":
+        print(f"routing: OK ({source})")
+        return 0
+    print(f"routing: {source}")
+    state = pr.available(pipe, plan)
+    for agent, st in state.items():
+        print(f"agent {agent}: {'available' if st['available'] else 'unavailable'} ({st['why']})")
+    avail = [k for k, v in state.items() if v["available"]]
+    for step in model_policy.STEPS:
+        try:
+            r = route_session(policy, pipe, plan, step, avail=avail)
+            print(f"{step}: {r['agent']} {r['model']} {r['effort']} ({r['why']})")
+        except model_policy.PolicyError as e:
+            print(f"{step}: UNRESOLVED ({e})")
+    return 0
+
+
 def cmd_status(a, reg):
     plan = read_plan(a.plan, reg)
     plan["_path"] = a.plan
     pipe = settings(reg)
     tasks = plan.get("tasks") if isinstance(plan.get("tasks"), list) else []
     # a task without an id (an INVALID plan) is still shown: status reports the error, never a traceback
-    models = {str(task.get("id", "?")): {role: {"agent": agent, "why": why} for role, (agent, why) in pr.roles(
-              pipe, task, pr.available(pipe, plan),
-              implementer_of(pipe, plan, task) if isinstance(task.get("id"), str)
-              and pr.recorded(plan, task["id"], None, "implementer") else None).items()}
-              for task in tasks if isinstance(task, dict)}
+    models = status_models(plan, reg, pipe, [t for t in tasks if isinstance(t, dict)])
     if not a.json:
         for tid, roles in models.items():
             for role, model in roles.items():
-                print(f"model: {tid} {role} -> {model['agent']} ({model['why']})")
+                print(f"model: {tid} {role} -> {model['agent']} {model['why']}")
     widenings = valid_widenings(plan, reg)
     for entry in widenings:
         print("model scope widening: " + model_policy.widening_text(entry), file=sys.stderr if a.json else sys.stdout)
@@ -5825,6 +6350,7 @@ def cmd_status(a, reg):
             print("Workers: " + line, file=sys.stderr)
         for line in slot_lines(slots) + left_slot_lines(left):
             print("Slots: " + line, file=sys.stderr)
+        # no Context line with --json (stdout or stderr): callers capture `status --json 2>&1` and parse it
         return 0 if out["valid"] else 1
     print(f"Pipeline {out['plan']} on {out['topic']}" + ("" if out["valid"] else "  INVALID"))
     for e in out["errors"]:
@@ -5848,7 +6374,174 @@ def cmd_status(a, reg):
         print("Slots: " + line)
     for c in out["next"]:
         print("Next: " + c)
+    print("Context: " + context_line(reg))  # the run lead's own context: its checkout is the current directory
     return 0 if out["valid"] else 1
+
+
+# ---------------------------------------------------------------- context and cost
+
+def context_line(reg, cwd=None, transcript=None):
+    """`context: N tokens / handoff_at M` (plus `  HANDOFF` when N >= M) for the session of cwd (default: the current
+    directory) or the given transcript; `context: UNKNOWN / handoff_at M (<why>)` without a usable transcript. Read-only;
+    no exception escapes (any error is the UNKNOWN form) and no message text of a transcript is ever printed."""
+    limit = "?"
+    try:
+        limit = model_policy.load(reg)["lead"]["handoff_at"]
+    except Exception as e:  # noqa: BLE001 - a broken policy still gets a line
+        policy_error = f"model policy: {e}"
+    else:
+        policy_error = None
+    try:
+        import context_usage  # noqa: E402 - scripts/lib is on sys.path
+        r = context_usage.context(cwd=cwd or os.getcwd(), transcript=transcript)
+        tokens = r.get("tokens")
+        if not isinstance(tokens, int) or isinstance(tokens, bool):
+            why = r.get("why") or "no transcript found"
+            return f"context: UNKNOWN / handoff_at {limit} ({why})"
+    except Exception as e:  # noqa: BLE001 - status and orca-wait never fail on the context line
+        return f"context: UNKNOWN / handoff_at {limit} (cannot read the transcript: {type(e).__name__})"
+    if policy_error:
+        return f"context: {tokens} tokens / handoff_at {limit} ({policy_error})"
+    return f"context: {tokens} tokens / handoff_at {limit}" + ("  HANDOFF" if tokens >= limit else "")
+
+
+def cmd_context(a, reg):
+    """context [--cwd D] [--transcript F]: the context line of one session (a read-only report, exit 0)."""
+    print(context_line(reg, a.cwd, a.transcript))
+    return 0
+
+
+COST_KEYS = ("in", "cached", "write", "out")
+
+
+def checkout_branch(path):
+    """The branch checked out in path, or None (detached, not a checkout)."""
+    out, rc = git(path, "symbolic-ref", "--short", "-q", "HEAD")
+    return out if rc == 0 and out else None
+
+
+def cost_label(plan, reg, path, branch, lead_canon):
+    """Whose checkout path is: a task (its branch, or a child `<task branch>--*` by branch or directory name, any Orca
+    prefix), else `run lead` (the plan file's checkout) or `integration` (the topic and its other children)."""
+    if _canon(path) == lead_canon:
+        return "run lead"
+    name = os.path.basename(str(path).replace("\\", "/").rstrip("/"))
+    for t in plan.get("tasks", []):
+        if not isinstance(t, dict) or not t.get("repo") or not id_ok(t.get("id")):
+            continue
+        info = repo_info(plan, reg, t["repo"])
+        if not info["worktrees"]:
+            continue  # a no-worktree repo: every task is on the topic branch (counted as integration)
+        tb = task_branch(plan, info, t)
+        if branch and (branch == tb or branch.endswith("/" + tb) or tb + "--" in branch):
+            return t["id"]
+        if tb.replace("/", "-") + "--" in name:
+            return t["id"]
+    return "integration"
+
+
+def cost_add(into, counts):
+    for k in COST_KEYS:
+        into[k] = into.get(k, 0) + int(counts.get(k) or 0)
+
+
+def cost_value(model, counts, prices, weights):
+    """(usd, weighted): usd when prices has the model, else weighted tokens by token_weights."""
+    import context_usage  # noqa: E402
+    price = prices.get(model) if model != "as_of" else None
+    if isinstance(price, dict):
+        return context_usage.usd(counts, price), None
+    return None, context_usage.weighted(counts, weights or {})
+
+
+def cost_text(counts, usd, weighted):
+    tokens = " ".join(f"{k}={counts.get(k, 0)}" for k in COST_KEYS)
+    return tokens + (f" -> ${usd:.2f}" if usd is not None else f" -> {round(weighted)} weighted tokens (no price)")
+
+
+def plan_since(plan_path):
+    """(datetime, iso) of the plan file's first commit (`git log --diff-filter=A`, oldest line) in its repo, else
+    (None, None): the run lead's checkout also hosts sessions of earlier plans, which cost must not count."""
+    import context_usage  # noqa: E402
+    d = os.path.dirname(os.path.abspath(plan_path))
+    out, rc = git(d, "log", "--diff-filter=A", "--format=%cI", "--", os.path.basename(plan_path))
+    if rc != 0 or not out:
+        return None, None
+    iso = out.splitlines()[-1].strip()
+    t = context_usage.parse_time(iso)
+    return (t, iso) if t else (None, None)
+
+
+def cmd_cost(a, reg):
+    """cost <plan> [--json]: token usage per task and model over the transcripts of the plan's checkouts (the run lead's
+    checkout plus plan_checkouts), USD where pipeline.models.prices has the model, else weighted tokens. Read-only."""
+    import context_usage  # noqa: E402
+    plan = read_plan(a.plan, reg)
+    plan["_path"] = a.plan
+    try:
+        policy = model_policy.load_for_plan(reg, plan)
+    except model_policy.PolicyError as e:
+        die(str(e), 1)
+    prices = policy.get("prices") or {}
+    weights = policy.get("token_weights") or {}
+    as_of = prices.get("as_of") if isinstance(prices.get("as_of"), str) else None
+    plan_dir = os.path.dirname(os.path.abspath(a.plan))
+    top, rc = git(plan_dir, "rev-parse", "--show-toplevel")
+    lead = top if rc == 0 and top else plan_dir
+    since, since_iso = plan_since(a.plan)
+    checkouts = {_canon(lead): lead}
+    for k, v in plan_checkouts(plan, reg).items():
+        checkouts.setdefault(k, v)
+    labels = ["run lead"] + [t["id"] for t in plan.get("tasks", []) if isinstance(t, dict) and id_ok(t.get("id"))]
+    labels.append("integration")
+    seen, rows, per_checkout = set(), {}, []
+    for key in sorted(checkouts):
+        path = checkouts[key]
+        label = cost_label(plan, reg, path, checkout_branch(path), _canon(lead))
+        files = []
+        for f in list(context_usage.claude_transcripts(path)) + list(context_usage.codex_rollouts(path)):
+            c = context_usage.canon(f)
+            if c in seen:
+                continue
+            seen.add(c)
+            files.append(f)
+            for model, counts in (context_usage.usage(f, since) or {}).items():
+                cost_add(rows.setdefault(label, {}).setdefault(model, {}), counts)
+        per_checkout.append({"path": path, "label": label, "transcripts": len(files)})
+    window = f"since {since_iso}" if since_iso else "since: all transcripts (plan file not committed)"
+    note = window + "; " + ("prices as of " + as_of if as_of else "no price date") + \
+        "; models without a price are shown as weighted tokens by token_weights (" + \
+        " ".join(f"{k}={weights.get(k)}" for k in COST_KEYS if k in weights) + ")"
+    tasks, models, total_usd, total_w = {}, {}, 0.0, 0.0
+    for label in labels + sorted(set(rows) - set(labels)):
+        for model in sorted(rows.get(label, {})):
+            counts = rows[label][model]
+            usd, w = cost_value(model, counts, prices, weights)
+            tasks.setdefault(label, {})[model] = {**counts, "usd": usd, "weighted": w}
+            cost_add(models.setdefault(model, {}), counts)
+    for model, counts in models.items():
+        usd, w = cost_value(model, counts, prices, weights)
+        models[model] = {**counts, "usd": usd, "weighted": w}
+        total_usd += usd or 0.0
+        total_w += w or 0.0
+    if a.json:
+        print(json.dumps({"plan": plan.get("id"), "since": since_iso, "as_of": as_of, "token_weights": weights,
+                          "note": note,
+                          "checkouts": per_checkout, "tasks": tasks, "models": models,
+                          "total": {"usd": round(total_usd, 6), "weighted": total_w}}, indent=2))
+        return 0
+    if not seen:
+        print("cost: no transcripts for the plan's checkouts")
+        return 0
+    print(f"cost: plan {plan.get('id')}: {note}")
+    for label, by_model in tasks.items():
+        for model, v in by_model.items():
+            print(f"cost: {label} {model} " + cost_text(v, v["usd"], v["weighted"]))
+    for model in sorted(models):
+        v = models[model]
+        print(f"cost: total {model} " + cost_text(v, v["usd"], v["weighted"]))
+    print(f"cost: total ${total_usd:.2f} + {round(total_w)} weighted tokens")
+    return 0
 
 
 def cmd_report(a, reg):
@@ -6247,12 +6940,48 @@ def cmd_agents(a, reg):
     if agent:
         pr.mark(plan, agent, a.reason if a.down else None)
     out = pr.available(pipe, plan)
+    # warning only: hook trust never changes availability (docs/codex.md "Hooks trust prompt")
+    trust = pr.codex_hooks_trust(hook_trust_checkouts(plan, reg)) if "codex" in pipe["agents"] else None
     if a.json:
+        if trust is not None and isinstance(out.get("codex"), dict):
+            # under the codex entry, so every top-level value stays an agent; copies, never the memoized table
+            out = dict(out, codex=dict(out["codex"], codex_hooks_trust=trust))
         print(json.dumps(out, indent=2))
     else:
         for agent, state in out.items():
             print(f"{agent}: {'available' if state['available'] else 'unavailable'} ({state['why']})")
+        for row in trust or ():
+            print(f"codex hooks: {row['state']} in {row['checkout']}: {row['note']}")
     return 0
+
+
+def hook_trust_checkouts(plan, reg):
+    """The directories where the plan's Codex sessions start, for the hook-trust warning of `agents`: the main
+    checkout of each plan repo (plan.repos keys, then task repos, in plan order), then every plan checkout of
+    `plan_checkouts` (task worktrees, the integration checkout and their Orca children). A repo whose path cannot be
+    resolved is skipped: this only feeds read-only warnings."""
+    keys = list(plan.get("repos") or {})
+    keys += [t["repo"] for t in plan.get("tasks", []) if isinstance(t, dict) and isinstance(t.get("repo"), str)]
+    out = []
+    for key in dict.fromkeys(keys):
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):  # repo_info dies on an unresolvable path: skip it quietly
+                path = repo_info(plan, reg, key)["path"]
+        except SystemExit:
+            continue
+        if path and os.path.isdir(path):
+            out.append(path)
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            out += list(plan_checkouts(plan, reg).values())
+    except SystemExit:
+        pass
+    seen, rows = set(), []
+    for path in out:
+        if _canon(path) not in seen:
+            seen.add(_canon(path))
+            rows.append(path)
+    return rows
 
 
 def main():
@@ -6298,6 +7027,13 @@ def main():
             d.add_argument("--note", action="append", default=[], metavar="TEXT")
             d.add_argument("--note-file", action="append", default=[], metavar="FILE")
             d.add_argument("--orca-run", metavar="RUN_ID")
+            d.add_argument("--step", choices=sorted({s for v in DISPATCH_STEPS.values() for s in v}),
+                           help="the step route of the session: implement mechanical|impl|impl-risk|ui-draft, "
+                                "review and verify review|ui-review, qa qa|qa-risk (wins over the fix round and the "
+                                "task's `step`)")
+            d.add_argument("--fix-round", type=int, metavar="N",
+                           help="implement only, N 0-2: the fix round (fix-N step) instead of the task's FAIL count; "
+                                "also overrides the BLOCKED refusal after the third FAIL")
         else:
             d.add_argument("--request", required=True)
         d.add_argument("--runner", choices=("orca", "agent", "print"), default=None)
@@ -6365,6 +7101,20 @@ def main():
     ow.add_argument("--gone", action="store_true")
     ow.add_argument("--timeout", type=float, default=60.0, metavar="SECONDS")
     ow.add_argument("--interval", type=float, default=2.0, metavar="SECONDS")
+    cx = sub.add_parser("context", parents=[common],
+                        help="the context tokens of a session's last turn against pipeline.models.lead.handoff_at")
+    cx.add_argument("--cwd", metavar="D", help="the session's working directory (default: the current directory)")
+    cx.add_argument("--transcript", metavar="F", help="read this transcript (Claude Code JSONL or Codex rollout)")
+    co = sub.add_parser("cost", parents=[common],
+                        help="token usage per task and model over the transcripts of the plan's checkouts")
+    co.add_argument("plan")
+    co.add_argument("--json", action="store_true")
+    ro = sub.add_parser("routing", parents=[common],
+                        help="check the step routes (registry plus personal files, or one dev-flow routing file) or "
+                             "show each step's resolved entry")
+    ro.add_argument("action", choices=("check", "show"))
+    ro.add_argument("--file", metavar="F", help="one dev-flow routing file, validated over the registry alone")
+    ro.add_argument("--plan", metavar="P", help="show: the plan's availability marks and model_scope_widen")
     g = sub.add_parser("gate", parents=[common])
     g.add_argument("plan")
     g.add_argument("--allow-same-model", action="store_true")
@@ -6386,7 +7136,7 @@ def main():
         return {"agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
                 "dispatch": cmd_dispatch, "subplan": cmd_subplan, "verdict": cmd_verdict, "gate": cmd_gate, "cleanup": cmd_cleanup,
                 "status": cmd_status, "report": cmd_report, "sync": cmd_sync, "nudge": cmd_nudge,
-                "orca-wait": cmd_orca_wait}[a.cmd](a, reg)
+                "orca-wait": cmd_orca_wait, "routing": cmd_routing, "context": cmd_context, "cost": cmd_cost}[a.cmd](a, reg)
     finally:
         _GIT_MEMO_ON = False
         _GIT_MEMO.clear()

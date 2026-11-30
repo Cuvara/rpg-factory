@@ -248,7 +248,7 @@ declare -A POLICY_SENTENCE=(
   [placement-table]='| Placement | When | How |'
   [child-merge-remove]='The owner merges a child'"'"'s branch into its parent branch and removes the child at once (`orca worktree rm --worktree path:<child>`).'
   [child-no-run-all]='Never create or remove a child worktree while a full tests/run-all.sh runs (the runner of a repo that has one): every checkout shares one .git/config.'
-  [which-model]='| Role or kind | Model | Registry |'
+  [which-model]='| Role or kind | Step | Prefers |'
   [subagents-read-only]='In-session subagents are read-only scouts; parallel writes are subtasks dispatched with --phase implement.'
   [single-verify]='One verify session reviews the whole task diff: a prose subtask written by the verifier'"'"'s model is covered, and a code subtask written by the verifier'"'"'s model is listed by the gate as `SAME_MODEL (single verify)`, never blocking.'
   [stacked-dispatch]="A dependent task with exactly one in-flight dependency starts from that dependency's tip as a sibling <topic>-<id> worktree, implements in parallel, never verifies before the dependency's review PASS SHA is in its HEAD, merges (never rebases) the dependency branch when told, and is integrated after the dependency."
@@ -379,16 +379,17 @@ s_mutate "step 4 says implement never commits" "retired shortcut phrasing 'alway
 
 fi
 if has_case which-model; then
-# The "Which model" table (section 10) is the only copy of the routing rule: under policy:which-model it keeps one row
-# per role or kind, at most 8 table lines, the code kinds on codex (never claude), next to the token rule and the
-# availability fallback; no other Markdown file in the tree carries its header.
+# The "Which model" table (section 10) is the only copy of the routing rule: under policy:which-model it maps each role
+# to its step (one row per role, at most 8 table lines) and names no fixed agent (the agent comes from the step's
+# chain), next to the token rule, the avoid rule, the availability fallback, fix rounds and the lead handoff; no
+# Markdown line names model profiles, and no other Markdown file in the tree carries the table's header.
 # which_model <policy file> [<tree root>]: prints each problem; rc 1.
-WHICH_MODEL_ROWS=('| lead, plan, orchestration | claude |' '| docs, policy ' '| design '
-  '| code, test, fix, refactor, generated | codex |' '| review | the other model |'
-  '| QA | the model that did not implement (`qa_prefer` codex when codex did not implement) |')
-WHICH_MODEL_REQUIRED=('delegates code to Codex and does not implement' 'QA runs go to Codex when Claude implemented'
-  'RPG_FACTORY_AGENTS'
-  '--down <agent>' 'SAME_MODEL (fallback: <model> unavailable)' 'no command fails because a model is missing')
+WHICH_MODEL_ROWS=('| lead, plan | `lead`, `planner` |' '| implement, by grade | `mechanical`, `impl`, `impl-risk`; `ui-draft` |'
+  '| fix rounds | `fix-1`, `fix-2`' '| review | `review`, `ui-review` |' '| QA | `qa`, `qa-risk`' '| explore | `explore` |')
+WHICH_MODEL_REQUIRED=('The task lead plans, dispatches and records and does not implement'
+  "review and QA avoid the implementer's family" 'RPG_FACTORY_AGENTS'
+  '--down <agent>' 'SAME_MODEL (fallback: <model> unavailable)' 'no command fails because a model is missing'
+  'a third FAIL is BLOCKED' 'factory-pipeline.py context')
 which_model() {
   python3 -B - "$1" "${2:-}" "$DW" "${#WHICH_MODEL_ROWS[@]}" "${WHICH_MODEL_ROWS[@]}" "${WHICH_MODEL_REQUIRED[@]}" <<'PY_MODEL'
 import re, sys
@@ -405,12 +406,15 @@ for row in rows:
         errors.append(f"which-model table row missing: '{row}'")
 if len(table.splitlines()) > 8:
     errors.append("which-model table longer than 8 lines")
-code = next((line for line in table.splitlines() if "| code" in line), "")
-if "claude" in code.lower():
-    errors.append(f"which-model table names claude for code: '{code}'")
+fixed = next((line for line in table.splitlines() if re.search(r"\b(claude|codex)\b", line, re.I)), "")
+if fixed:
+    errors.append(f"which-model table names a fixed agent: '{fixed}'")
 qa = next((line for line in table.splitlines() if "| QA |" in line), "")
 if re.search(r"implementer('s)? model|same model|implementing model", qa, re.I):
     errors.append(f"which-model QA row names the implementer's model: '{qa}'")
+profiles = next((line for line in text.splitlines() if re.search(r"\bprofiles?\b", line, re.I)), "")
+if profiles:
+    errors.append(f"policy names model profiles: '{profiles}'")
 section10 = re.search(r"^## 10\. .*?(?=^## |\Z)", text, re.M | re.S)
 if not section10:
     errors.append("section 10 missing")
@@ -422,7 +426,7 @@ else:
 if root:
     copies = [path.relative_to(root).as_posix() for path in sorted(Path(root).rglob("*.md"))
               if path.relative_to(root).as_posix() != relative
-              and "| Role or kind | Model | Registry |" in path.read_text(encoding="utf-8")]
+              and "| Role or kind | Step | Prefers |" in path.read_text(encoding="utf-8")]
     if copies:
         errors.append("which-model table copied outside " + relative + ": " + " ".join(copies))
 print("\n".join(errors), end="\n" if errors else "")
@@ -448,28 +452,36 @@ w_mutate() { # <name> <expected text> <commands run in a fresh copy $T of the tr
   if [ $rc -ne 0 ] && grep -qF -- "$2" <<<"$out"; then ok "$1 -> which-model check FAIL: $2"
   else no "$1: which-model check did not fail with '$2' (rc=$rc)" "$out"; fi
 }
-w_mutate "which-model code row removed" "which-model table row missing: '| code, test, fix, refactor, generated | codex |'" \
-  'sed -i "/^| code, test, fix, refactor, generated |/d" "$F"'
-w_mutate "which-model review row removed" "which-model table row missing: '| review | the other model |'" \
-  'sed -i "/^| review | the other model |/d" "$F"'
-w_mutate "which-model names claude for code" "which-model table names claude for code" \
-  'sed -i "s/^| code, test, fix, refactor, generated | codex |/| code, test, fix, refactor, generated | claude |/" "$F"'
+w_mutate "which-model implement row removed" "which-model table row missing: '| implement, by grade |" \
+  'sed -i "/^| implement, by grade |/d" "$F"'
+w_mutate "which-model review row removed" "which-model table row missing: '| review | \`review\`, \`ui-review\` |'" \
+  'sed -i "/^| review |/d" "$F"'
+w_mutate "which-model fix-round row removed" "which-model table row missing: '| fix rounds |" \
+  'sed -i "/^| fix rounds |/d" "$F"'
+w_mutate "which-model names a fixed agent" "which-model table names a fixed agent" \
+  'sed -i "s/^| explore | \(.explore.\) | - |\$/| explore | \1 | codex |/" "$F"'
 w_mutate "which-model table grows past 8 lines" "which-model table longer than 8 lines" \
-  'sed -i "/^| review | the other model |/i | asset | claude | x |\n| data | codex | x |" "$F"'
+  'sed -i "/^| review |/i | asset | art | x |\n| data | data | x |" "$F"'
 w_mutate "which-model QA row names the implementer's model" "which-model QA row names the implementer's model" \
-  'sed -i "s/^| QA | the model that did not implement (\`qa_prefer\` codex when codex did not implement) |/| QA | the implementer'"'"'s model; long full-suite QA prefers codex |/" "$F"'
-w_mutate "QA token rule loses the implementer condition" "section 10 lacks the routing rule: 'QA runs go to Codex when Claude implemented'" \
-  'perl -0pi -e "s/QA runs go\s+to Codex when Claude implemented/QA runs go to Codex/" "$F"'
-w_mutate "token rule dropped" "section 10 lacks the routing rule: 'delegates code to Codex and does not implement'" \
-  'sed -i "s/delegates code to Codex and does not implement/may implement/" "$F"'
+  'sed -i "/^| QA |/s/avoids the implementer.s family/the implementer'"'"'s model/" "$F"'
+w_mutate "avoid rule dropped" "section 10 lacks the routing rule: 'review and QA avoid the implementer's family'" \
+  'perl -0pi -e "s/review and QA avoid\s+the implementer.s family/review and QA prefer another family/" "$F"'
+w_mutate "token rule dropped" "section 10 lacks the routing rule: 'The task lead plans, dispatches and records and does not implement'" \
+  'sed -i "s/and does not implement\. An explicit/and may implement. An explicit/" "$F"'
 w_mutate "fallback marker dropped" "section 10 lacks the routing rule: 'SAME_MODEL (fallback: <model> unavailable)'" \
   'sed -i "s/SAME_MODEL (fallback: <model> unavailable)/SAME_MODEL/g" "$F"'
+w_mutate "fix-round limit dropped" "section 10 lacks the routing rule: 'a third FAIL is BLOCKED'" \
+  'sed -i "s/a third FAIL is BLOCKED/a third FAIL runs fix-2 again/" "$F"'
+w_mutate "lead handoff check dropped" "section 10 lacks the routing rule: 'factory-pipeline.py context'" \
+  'sed -i "s/runs .factory-pipeline\.py context. after/checks its context after/" "$F"'
+w_mutate "model profiles named again" "policy names model profiles" \
+  'printf "\n- **Profiles.** models.profiles maps each role to a model and effort.\n" >> "$F"'
 w_mutate "which-model section 10 heading renamed" "section 10 missing" \
   'sed -i "s/^## 10\. /## Ten. /" "$F"'
 w_mutate "which-model table copied into docs" "which-model table copied outside $DW: docs/zz-models.md" \
   'mkdir -p docs && sed -n "/^| Role or kind |/,/^| QA |/p" "$F" > docs/zz-models.md'
 w_mutate "which-model table copied into a skill" "which-model table copied outside $DW: skills/client-integration/SKILL.md" \
-  'printf "\n| Role or kind | Model | Registry |\n|---|---|---|\n| code | codex | x |\n" >> skills/client-integration/SKILL.md'
+  'printf "\n| Role or kind | Step | Prefers |\n|---|---|---|\n| implement | impl | x |\n" >> skills/client-integration/SKILL.md'
 
 fi
 if has_case qa-tiers; then

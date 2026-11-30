@@ -468,12 +468,13 @@
       "codex"
     ],
     "models": {
-      "description": "Model policy: scope = what may run at all (agent -> model -> allowed efforts); profiles = the model and effort of each role and grade; every profile is inside scope. A personal override file may narrow scope and replace profiles (scripts/lib/model_policy.py; policy: skills/delivery/references/delivery.md section 10 'Model choice').",
+      "description": "Model policy: scope = what may run at all (agent -> model -> allowed efforts); routes = per step a chain of {agent, model, effort} entries, the first the default and the rest fallbacks, every entry inside scope; lead.handoff_at = the context size in tokens at which a lead hands off to a fresh session; prices = USD per million tokens per model (empty here: point-in-time values the owner fills in a personal file); token_weights = weights for a model without a price. A personal override file or routing file may narrow scope and replace routes, lead and prices (scripts/lib/model_policy.py; policy: skills/delivery/references/delivery.md section 10 'Model choice').",
       "scope": {
         "claude": {
           "claude-opus-5-5": [
             "medium",
-            "high"
+            "high",
+            "xhigh"
           ],
           "claude-sonnet-5-5": [
             "medium",
@@ -483,7 +484,14 @@
         "codex": {
           "gpt-6.1-sol": [
             "medium",
-            "high"
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "gpt-6-luna": [
+            "medium",
+            "high",
+            "xhigh"
           ],
           "gpt-6.1-terra": [
             "medium",
@@ -495,67 +503,257 @@
         "claude-opus-5-5": "opus",
         "claude-sonnet-5-5": "sonnet"
       },
-      "profiles": {
-        "claude": {
-          "lead": {
-            "model": "claude-opus-5-5",
-            "effort": "medium"
-          },
-          "planner": {
-            "model": "claude-opus-5-5",
-            "effort": "medium"
-          },
-          "heavy": {
-            "model": "claude-opus-5-5",
-            "effort": "high"
-          },
-          "standard": {
-            "model": "claude-sonnet-5-5",
-            "effort": "high"
-          },
-          "light": {
-            "model": "claude-sonnet-5-5",
-            "effort": "high"
-          },
-          "review": {
-            "model": "claude-opus-5-5",
-            "effort": "medium"
-          },
-          "qa": {
-            "model": "claude-sonnet-5-5",
-            "effort": "high"
-          }
+      "routes": {
+        "lead": {
+          "use": "Task lead and run lead sessions: plan the task, dispatch sessions, record verdicts, integrate",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "medium"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "high"
+            }
+          ]
         },
-        "codex": {
-          "lead": {
-            "model": "gpt-6.1-sol",
-            "effort": "high"
-          },
-          "planner": {
-            "model": "gpt-6.1-sol",
-            "effort": "high"
-          },
-          "heavy": {
-            "model": "gpt-6.1-sol",
-            "effort": "high"
-          },
-          "standard": {
-            "model": "gpt-6.1-terra",
-            "effort": "high"
-          },
-          "light": {
-            "model": "gpt-6.1-terra",
-            "effort": "high"
-          },
-          "review": {
-            "model": "gpt-6.1-sol",
-            "effort": "high"
-          },
-          "qa": {
-            "model": "gpt-6.1-terra",
-            "effort": "high"
-          }
+        "planner": {
+          "use": "Plan authoring before any task is dispatched",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "medium"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "high"
+            }
+          ]
+        },
+        "explore": {
+          "use": "Read-only lookups across many files; only the conclusion matters",
+          "chain": [
+            {
+              "agent": "codex",
+              "model": "gpt-6-luna",
+              "effort": "medium"
+            },
+            {
+              "agent": "claude",
+              "model": "claude-sonnet-5-5",
+              "effort": "medium"
+            }
+          ]
+        },
+        "mechanical": {
+          "use": "Bulk, low-reasoning edits: doc folds, test lists, renames, generated tables",
+          "chain": [
+            {
+              "agent": "codex",
+              "model": "gpt-6-luna",
+              "effort": "high"
+            },
+            {
+              "agent": "claude",
+              "model": "claude-sonnet-5-5",
+              "effort": "medium"
+            }
+          ]
+        },
+        "impl": {
+          "use": "Default code task",
+          "chain": [
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "medium"
+            },
+            {
+              "agent": "claude",
+              "model": "claude-sonnet-5-5",
+              "effort": "high"
+            }
+          ]
+        },
+        "impl-risk": {
+          "use": "Security, permissions, tenancy, concurrency, migrations, accounting, or a design with open choices",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "high"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "xhigh"
+            }
+          ]
+        },
+        "ui-draft": {
+          "use": "New screens before G1: two or three layout variants as static HTML on the project's tokens, with the web-ui-design skill; the owner picks one",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "high"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "high"
+            }
+          ]
+        },
+        "qa": {
+          "use": "QA at verify for an item of ordinary tasks",
+          "chain": [
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "high"
+            },
+            {
+              "agent": "claude",
+              "model": "claude-sonnet-5-5",
+              "effort": "high"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6-luna",
+              "effort": "xhigh"
+            }
+          ]
+        },
+        "qa-risk": {
+          "use": "QA at verify for an item with any risk task",
+          "chain": [
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "xhigh"
+            },
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "high"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6-luna",
+              "effort": "xhigh"
+            }
+          ]
+        },
+        "fix-1": {
+          "use": "First fix round after QA or review",
+          "chain": [
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "high"
+            },
+            {
+              "agent": "claude",
+              "model": "claude-sonnet-5-5",
+              "effort": "high"
+            }
+          ]
+        },
+        "fix-1-risk": {
+          "use": "First fix round of a risk task",
+          "chain": [
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "xhigh"
+            },
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "high"
+            }
+          ]
+        },
+        "fix-2": {
+          "use": "Second and last fix round",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-sonnet-5-5",
+              "effort": "high"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "xhigh"
+            }
+          ]
+        },
+        "fix-2-risk": {
+          "use": "Second and last fix round of a risk task",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "xhigh"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "max"
+            }
+          ]
+        },
+        "review": {
+          "use": "Whole-branch code review at verify; pass --avoid with the family that wrote most of the code",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "high"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "xhigh"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6-luna",
+              "effort": "xhigh"
+            }
+          ]
+        },
+        "ui-review": {
+          "use": "Visual second opinion at verify when the item changes screens: screenshots against the spec and mockups with the web-ui-design skill; findings only, the lead accepts or rejects each",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-sonnet-5-5",
+              "effort": "high"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "high"
+            }
+          ]
         }
+      },
+      "lead": {
+        "handoff_at": 200000
+      },
+      "prices": {},
+      "token_weights": {
+        "in": 1,
+        "cached": 0.1,
+        "write": 1.25,
+        "out": 5
       },
       "default_grade": "standard",
       "rubric": {
@@ -7036,7 +7234,7 @@
     },
     {
       "id": "migrator-tests-count",
-      "value": "12",
+      "value": "15",
       "repo": "server",
       "probe": "grep -cE '\\[(Skippable)?(Fact|Theory)\\]' backend/gameserver-dotnet/GameServer.Tests/Persistence/MigratorTests.cs",
       "why": "expected size of the migration test run"
