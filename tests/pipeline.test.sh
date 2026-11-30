@@ -6597,7 +6597,7 @@ expect "a codex review of the recorded codex implementation is not cross-model" 
 expect "per-task QA avoids the recorded implementer too" 0 "^model: k qa -> codex gpt-6.1-sol high \(step qa: first entry\)$" dispatch "$RP" --task k --phase qa --sha "$RS" --runner print
 expect "per-task QA of the recorded codex implementation avoids codex" 0 "^model: d qa -> claude claude-sonnet-5-5 high \(step qa: codex gpt-6.1-sol high: avoided \(implementer family\)\)$" dispatch "$RP" --task d --phase qa --sha "$RS" --runner print
 RPG_FACTORY_AGENTS=claude expect "no record: review avoids the planned implementer (codex), not availability" 0 "^model: q review -> claude claude-opus-5-5 high \(step review: first entry\)$" dispatch "$RP" --task q --phase review --sha "$RS" --runner print
-RPG_FACTORY_AGENTS=claude refute "no record: a claude review of the planned codex implementation is no SAME_MODEL" "SAME_MODEL" dispatch "$RP" --task q --phase review --sha "$RS" --runner print
+RPG_FACTORY_AGENTS=claude refute "no record: a claude review of the planned codex implementation is no SAME_MODEL" "^model: q review -> .*SAME_MODEL" dispatch "$RP" --task q --phase review --sha "$RS" --runner print
 RPG_FACTORY_AGENTS=claude expect "claude-only QA of the recorded claude implementation is SAME_MODEL" 0 "^model: k qa -> claude claude-sonnet-5-5 high \(step qa: SAME_MODEL \(fallback: codex unavailable\); codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$RP" --task k --phase qa --sha "$RS" --runner print
 # verdict stamps a fallback only from this candidate's review dispatch and only for its reviewer
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS >/dev/null
