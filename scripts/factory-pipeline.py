@@ -168,6 +168,25 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         do (the worktree stays hidden in Orca, or its branch is still in use: retry, or run the next command by hand once
         `orca worktree list` shows, or no longer shows, the path), and exit 1 when orca is not on PATH or the list
         fails. The lead handoff chains it before `orca worktree set`; cleanup prints it before `git branch -d`.
+        Each time it returns once the worktree holds or the timeout ends, it also prints `Context: <context line>` (stdout)
+        for the current directory.
+  context [--cwd D] [--transcript F]
+        the context tokens of a session's last turn (input + cache read + cache write, lib/context_usage.py) against
+        registry pipeline.models.lead.handoff_at: `context: N tokens / handoff_at M`, plus `  HANDOFF` when N >= M, else
+        `context: UNKNOWN / handoff_at M (<why>)` without a usable transcript. The transcript: --transcript F, else the
+        newest Claude Code JSONL of the project directory of D (default: the current directory) under CLAUDE_CONFIG_DIR
+        (else the home .claude), else the newest Codex rollout under CODEX_HOME whose recorded cwd is D. Exit 0;
+        read-only; no message text is ever printed. `status` (stderr with --json) and `orca-wait` print the same line
+        as `Context: <line>` for the current directory (the run lead's checkout); a task lead runs it at each boundary
+        and hands off to a fresh lead session once it says HANDOFF.
+  cost <plan.json> [--json]
+        token usage (in, cached, write, out) per task and model, summed over the transcripts (Claude Code JSONL and Codex
+        rollouts, each file counted once) of the plan's checkouts: the run lead's checkout (the git toplevel of the plan
+        file's directory) and every task, child and integration worktree of the plan (as status finds them). A checkout
+        belongs to the task whose branch, or child prefix `<task branch>--`, it carries, else to `run lead` or
+        `integration`. A header names prices.as_of; `-> $X.XX` where pipeline.models.prices has the model, else `-> W
+        weighted tokens (no price)` by token_weights; then per-model totals and `cost: total $X.XX + W weighted
+        tokens`. No transcript: `cost: no transcripts for the plan's checkouts`. Exit 0; 1 on a broken model policy.
   dispatch <plan.json> --task ID --phase lead --placement shared|child ...
         Both placements create a task worktree beside the integration checkout (or the repo checkout if absent).
   dispatch <plan.json> --task ID --phase implement [--paths P...] [--runner ...] [--agent ID]
@@ -386,6 +405,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         worktree; merge order <D branch>, then <dependent branch> ... into <topic> (dependency first, git merge
         --no-ff); git branch -d a branch only after its merge` on D's and each dependent's row (a branch already merged
         or gone is marked so). A `sync:` note shows only for the task's current dependency.
+        Last, `Context: <context line>` (see `context`) for the current directory, the run lead's checkout (stderr with
+        --json: never part of the status JSON).
 
   cleanup <plan.json> [--after-merge] [--orca-run RUN_ID]... [--json]
         CLEAN when the run left no worktree or task branch (<topic>-*) and no settled worker of a named Orca Run
@@ -2707,7 +2728,10 @@ def lead_prompt(plan, task, spec, info, impl, reviewer, where, report_to=None, p
         "For tier S and docs-only tasks, the lead runs the tier command after the review and records QA." + sync_out,
         "5. Release each session the moment it reports, its candidate is superseded or it stops - not at task end: "
         "`orca orchestration worker-release --dispatch <id>`; `<pipeline> status <plan> --orca-run <your run id>` lists the "
-        "unreleased ones.",
+        "unreleased ones. At each boundary (after each subtask commit and each verdict) run `<pipeline> context`; once it "
+        "prints HANDOFF, write the handoff state (subtasks, SHAs, open sessions, next step) to your report file, record it "
+        f"with `<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file>` and ask the run lead for a "
+        "fresh lead session instead of continuing.",
         f"6. Record verdicts with `<pipeline> verdict <plan> ...`. Write your report to a file and record it with "
         f"`<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file>` (the run lead's `status` shows it "
         "and READY_FOR_PR; a message alone can be lost), then report to the run lead (`orca orchestration send --to "
@@ -4819,6 +4843,7 @@ def cmd_orca_wait(a, reg):
             return 1
         if (want in paths) != a.gone:
             print(f"orca-wait: {path} is " + ("no longer listed" if a.gone else "listed") + " by Orca")
+            print("Context: " + context_line(reg))
             return 0
         if time.monotonic() >= deadline:
             if a.gone:
@@ -4829,6 +4854,7 @@ def cmd_orca_wait(a, reg):
                 print(f"factory-pipeline: orca-wait: Orca does not list {path} after {a.timeout:g} s: the worktree stays "
                       "hidden in Orca (an `orca worktree set` now changes nothing); retry this command, or run "
                       "`orca worktree set` by hand once `orca worktree list` shows the path", file=sys.stderr)
+            print("Context: " + context_line(reg))
             return 1
         time.sleep(min(a.interval, max(0.0, deadline - time.monotonic())))
 
@@ -6323,6 +6349,8 @@ def cmd_status(a, reg):
             print("Workers: " + line, file=sys.stderr)
         for line in slot_lines(slots) + left_slot_lines(left):
             print("Slots: " + line, file=sys.stderr)
+        # the run lead's own context (its checkout = the current directory): never part of the status JSON
+        print("Context: " + context_line(reg), file=sys.stderr)
         return 0 if out["valid"] else 1
     print(f"Pipeline {out['plan']} on {out['topic']}" + ("" if out["valid"] else "  INVALID"))
     for e in out["errors"]:
@@ -6346,7 +6374,158 @@ def cmd_status(a, reg):
         print("Slots: " + line)
     for c in out["next"]:
         print("Next: " + c)
+    print("Context: " + context_line(reg))  # the run lead's own context: its checkout is the current directory
     return 0 if out["valid"] else 1
+
+
+# ---------------------------------------------------------------- context and cost
+
+def context_line(reg, cwd=None, transcript=None):
+    """`context: N tokens / handoff_at M` (plus `  HANDOFF` when N >= M) for the session of cwd (default: the current
+    directory) or the given transcript; `context: UNKNOWN / handoff_at M (<why>)` without a usable transcript. Read-only;
+    no exception escapes (any error is the UNKNOWN form) and no message text of a transcript is ever printed."""
+    limit = "?"
+    try:
+        limit = model_policy.load(reg)["lead"]["handoff_at"]
+    except Exception as e:  # noqa: BLE001 - a broken policy still gets a line
+        policy_error = f"model policy: {e}"
+    else:
+        policy_error = None
+    try:
+        import context_usage  # noqa: E402 - scripts/lib is on sys.path
+        r = context_usage.context(cwd=cwd or os.getcwd(), transcript=transcript)
+        tokens = r.get("tokens")
+        if not isinstance(tokens, int) or isinstance(tokens, bool):
+            why = r.get("why") or "no transcript found"
+            return f"context: UNKNOWN / handoff_at {limit} ({why})"
+    except Exception as e:  # noqa: BLE001 - status and orca-wait never fail on the context line
+        return f"context: UNKNOWN / handoff_at {limit} (cannot read the transcript: {type(e).__name__})"
+    if policy_error:
+        return f"context: {tokens} tokens / handoff_at {limit} ({policy_error})"
+    return f"context: {tokens} tokens / handoff_at {limit}" + ("  HANDOFF" if tokens >= limit else "")
+
+
+def cmd_context(a, reg):
+    """context [--cwd D] [--transcript F]: the context line of one session (a read-only report, exit 0)."""
+    print(context_line(reg, a.cwd, a.transcript))
+    return 0
+
+
+COST_KEYS = ("in", "cached", "write", "out")
+
+
+def checkout_branch(path):
+    """The branch checked out in path, or None (detached, not a checkout)."""
+    out, rc = git(path, "symbolic-ref", "--short", "-q", "HEAD")
+    return out if rc == 0 and out else None
+
+
+def cost_label(plan, reg, path, branch, lead_canon):
+    """Whose checkout path is: a task (its branch, or a child `<task branch>--*` by branch or directory name, any Orca
+    prefix), else `run lead` (the plan file's checkout) or `integration` (the topic and its other children)."""
+    if _canon(path) == lead_canon:
+        return "run lead"
+    name = os.path.basename(str(path).replace("\\", "/").rstrip("/"))
+    for t in plan.get("tasks", []):
+        if not isinstance(t, dict) or not t.get("repo") or not id_ok(t.get("id")):
+            continue
+        info = repo_info(plan, reg, t["repo"])
+        if not info["worktrees"]:
+            continue  # a no-worktree repo: every task is on the topic branch (counted as integration)
+        tb = task_branch(plan, info, t)
+        if branch and (branch == tb or branch.endswith("/" + tb) or tb + "--" in branch):
+            return t["id"]
+        if tb.replace("/", "-") + "--" in name:
+            return t["id"]
+    return "integration"
+
+
+def cost_add(into, counts):
+    for k in COST_KEYS:
+        into[k] = into.get(k, 0) + int(counts.get(k) or 0)
+
+
+def cost_value(model, counts, prices, weights):
+    """(usd, weighted): usd when prices has the model, else weighted tokens by token_weights."""
+    import context_usage  # noqa: E402
+    price = prices.get(model) if model != "as_of" else None
+    if isinstance(price, dict):
+        return context_usage.usd(counts, price), None
+    return None, context_usage.weighted(counts, weights or {})
+
+
+def cost_text(counts, usd, weighted):
+    tokens = " ".join(f"{k}={counts.get(k, 0)}" for k in COST_KEYS)
+    return tokens + (f" -> ${usd:.2f}" if usd is not None else f" -> {round(weighted)} weighted tokens (no price)")
+
+
+def cmd_cost(a, reg):
+    """cost <plan> [--json]: token usage per task and model over the transcripts of the plan's checkouts (the run lead's
+    checkout plus plan_checkouts), USD where pipeline.models.prices has the model, else weighted tokens. Read-only."""
+    import context_usage  # noqa: E402
+    plan = read_plan(a.plan, reg)
+    plan["_path"] = a.plan
+    try:
+        policy = model_policy.load_for_plan(reg, plan)
+    except model_policy.PolicyError as e:
+        die(str(e), 1)
+    prices = policy.get("prices") or {}
+    weights = policy.get("token_weights") or {}
+    as_of = prices.get("as_of") if isinstance(prices.get("as_of"), str) else None
+    plan_dir = os.path.dirname(os.path.abspath(a.plan))
+    top, rc = git(plan_dir, "rev-parse", "--show-toplevel")
+    lead = top if rc == 0 and top else plan_dir
+    checkouts = {_canon(lead): lead}
+    for k, v in plan_checkouts(plan, reg).items():
+        checkouts.setdefault(k, v)
+    labels = ["run lead"] + [t["id"] for t in plan.get("tasks", []) if isinstance(t, dict) and id_ok(t.get("id"))]
+    labels.append("integration")
+    seen, rows, per_checkout = set(), {}, []
+    for key in sorted(checkouts):
+        path = checkouts[key]
+        label = cost_label(plan, reg, path, checkout_branch(path), _canon(lead))
+        files = []
+        for f in list(context_usage.claude_transcripts(path)) + list(context_usage.codex_rollouts(path)):
+            c = context_usage.canon(f)
+            if c in seen:
+                continue
+            seen.add(c)
+            files.append(f)
+            for model, counts in (context_usage.usage(f) or {}).items():
+                cost_add(rows.setdefault(label, {}).setdefault(model, {}), counts)
+        per_checkout.append({"path": path, "label": label, "transcripts": len(files)})
+    note = ("prices as of " + as_of if as_of else "no price date") + \
+        "; models without a price are shown as weighted tokens by token_weights (" + \
+        " ".join(f"{k}={weights.get(k)}" for k in COST_KEYS if k in weights) + ")"
+    tasks, models, total_usd, total_w = {}, {}, 0.0, 0.0
+    for label in labels + sorted(set(rows) - set(labels)):
+        for model in sorted(rows.get(label, {})):
+            counts = rows[label][model]
+            usd, w = cost_value(model, counts, prices, weights)
+            tasks.setdefault(label, {})[model] = {**counts, "usd": usd, "weighted": w}
+            cost_add(models.setdefault(model, {}), counts)
+    for model, counts in models.items():
+        usd, w = cost_value(model, counts, prices, weights)
+        models[model] = {**counts, "usd": usd, "weighted": w}
+        total_usd += usd or 0.0
+        total_w += w or 0.0
+    if a.json:
+        print(json.dumps({"plan": plan.get("id"), "as_of": as_of, "token_weights": weights, "note": note,
+                          "checkouts": per_checkout, "tasks": tasks, "models": models,
+                          "total": {"usd": round(total_usd, 6), "weighted": total_w}}, indent=2))
+        return 0
+    if not seen:
+        print("cost: no transcripts for the plan's checkouts")
+        return 0
+    print(f"cost: plan {plan.get('id')}: {note}")
+    for label, by_model in tasks.items():
+        for model, v in by_model.items():
+            print(f"cost: {label} {model} " + cost_text(v, v["usd"], v["weighted"]))
+    for model in sorted(models):
+        v = models[model]
+        print(f"cost: total {model} " + cost_text(v, v["usd"], v["weighted"]))
+    print(f"cost: total ${total_usd:.2f} + {round(total_w)} weighted tokens")
+    return 0
 
 
 def cmd_report(a, reg):
@@ -6906,6 +7085,14 @@ def main():
     ow.add_argument("--gone", action="store_true")
     ow.add_argument("--timeout", type=float, default=60.0, metavar="SECONDS")
     ow.add_argument("--interval", type=float, default=2.0, metavar="SECONDS")
+    cx = sub.add_parser("context", parents=[common],
+                        help="the context tokens of a session's last turn against pipeline.models.lead.handoff_at")
+    cx.add_argument("--cwd", metavar="D", help="the session's working directory (default: the current directory)")
+    cx.add_argument("--transcript", metavar="F", help="read this transcript (Claude Code JSONL or Codex rollout)")
+    co = sub.add_parser("cost", parents=[common],
+                        help="token usage per task and model over the transcripts of the plan's checkouts")
+    co.add_argument("plan")
+    co.add_argument("--json", action="store_true")
     ro = sub.add_parser("routing", parents=[common],
                         help="check the step routes (registry plus personal files, or one dev-flow routing file) or "
                              "show each step's resolved entry")
@@ -6933,7 +7120,7 @@ def main():
         return {"agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
                 "dispatch": cmd_dispatch, "subplan": cmd_subplan, "verdict": cmd_verdict, "gate": cmd_gate, "cleanup": cmd_cleanup,
                 "status": cmd_status, "report": cmd_report, "sync": cmd_sync, "nudge": cmd_nudge,
-                "orca-wait": cmd_orca_wait, "routing": cmd_routing}[a.cmd](a, reg)
+                "orca-wait": cmd_orca_wait, "routing": cmd_routing, "context": cmd_context, "cost": cmd_cost}[a.cmd](a, reg)
     finally:
         _GIT_MEMO_ON = False
         _GIT_MEMO.clear()
