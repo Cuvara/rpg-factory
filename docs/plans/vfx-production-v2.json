@@ -191,7 +191,10 @@
         "tests/skill-citations.test.sh",
         "tests/vfx-production.test.sh",
         "tests/assetgen.test.sh",
-        "tests/routing.test.sh"
+        "tests/routing.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "tests/commands.test.sh"
       ],
       "acceptance": [
         "vfx_plan.py reports the eight steps; the critic step cannot be DONE with grader == builder",
