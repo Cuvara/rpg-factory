@@ -13,6 +13,10 @@ allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/factory-context.sh:*)
 > first - here `unity-package`, `vfx`. If you have not, stop and invoke it now: rules, gates, validation and the
 > report come only from it. This skill adds how the technology works; it decides nothing.
 
+> **Factory-core first, in every session:** a plugin or VFX session (builder, critic, capture or review helper)
+> invokes `rpg-factory:factory-core` before it reads or changes anything, also when the brief did not say so. A
+> session that skipped it stops and invokes it now.
+
 Task: $ARGUMENTS
 
 Paths are relative to the UnityVFX repository root unless they start with `vfx/` (the authoring repo). Documents are
@@ -39,8 +43,13 @@ Repos `unityvfx`, `authoring`. Owns no module, contract or check. Read-only on t
 - **One effect, one folder** (`Effects/README.md`): `<Name>.vfxrecipe.json` is the source of truth, `build` writes
   `<Name>.vfx` next to it, `<Name>.prefab` holds the `VisualEffect` a `VfxLibrary` entry points at, textures are
   `<Name>_<Purpose>.png`. Shared pieces (the `Library/Grid` stage materials, shared subgraphs) live in `Library/`.
+- **Compose before raw ops.** An effect is `<Name>.vfxeffect.json` (`cuvara.vfx-effect/1`): a composition of
+  modules from the UnityVFX module library (`Tools~/vfxcompose/modules`). `vfxcli.py compose <Name>.vfxeffect.json`
+  writes `<Name>.vfxrecipe.json` (`--check` reports drift without writing). Raw recipe ops are written only inside a
+  new module that has tests; an effect never gets a hand-written recipe next to a composition.
 - **Seven verbs behind one command** (`Documentation~/AUTHORING.md`, "Agent interface: `Tools~/vfxcli.py`"):
-  `catalog`, `describe`, `build`, `apply`, `import-texture`, `inspect`, `capture`. The C# entry is
+  `catalog`, `describe`, `build`, `apply`, `import-texture`, `inspect`, `capture`; `compose` runs locally in Python
+  before them. The C# entry is
   `Cuvara.VFX.Editor.VfxCli.Run(verb, jsonArgs)` (`Editor/Cli/VfxCli.cs`); every result is
   `{"ok", "verb", "errors", "warnings", ...payload}` on stdout as UTF-8 JSON, progress on stderr. Exit 0 ok,
   1 `"ok": false` or the Unity call failed, 2 usage, 3 no editor available (the message names the fix).
@@ -76,23 +85,36 @@ The order of work (`Documentation~/AUTHORING.md`, introduction). Details: `refer
 3. **`describe` to learn:** `vfxcli.py describe --json '{"asset": "<.vfx>"}'` gives stable ids (`c0`, `c0.b1`,
    `o2`, `p0`, `s0`) and slot addresses (`c1.b0._Position`, `o0.#0`). Read `Tests/Fixtures/BurstQuads` first;
    Unity's VFX Graph samples only from a gitignored scratch copy (Unity Companion License: never copy them in).
-4. **Write the recipe, then `build`** (`vfxcli.py build --json '{"recipe": "Effects/<Name>/<Name>.vfxrecipe.json"}'`)
-   or `apply` ops to an existing graph by describe ids. The first failing op stops the build with `op_error` and the
-   valid names, nearest first: fix the name from the list, do not guess. Take the family's layers, output types and
+4. **Compose, then `build`.** Write `Effects/<Name>/<Name>.vfxeffect.json` from the module library, run
+   `python Tools~/vfxcli.py compose Effects/<Name>/<Name>.vfxeffect.json`, then
+   `vfxcli.py build --json '{"recipe": "Effects/<Name>/<Name>.vfxrecipe.json"}'`; `apply` ops to an existing graph
+   by describe ids. Compose before any raw op: a missing behaviour is a new module with tests (raw recipe ops live
+   only there), not an inline op in the effect. The first failing op stops the build with `op_error` and the valid
+   names, nearest first: fix the name from the list, do not guess. Take the family's layers, output types and
    timing from the `vfx` skill's `techniques.md`; a single-layer recipe is a placeholder, never the effect.
 5. **Textures:** `vfxcli.py import-texture --args <file>.json` with `source` (the approved generated PNG), `target`
    `Effects/<Name>/<Name>_<Purpose>.png` and ordered `transform` steps; keep `source_sha256` and `output_sha256`
    for the delivery record.
 6. **`inspect`** the `.vfx` or prefab for the static facts a lint judges (systems, capacities, outputs, blend,
    shader, textures and bytes, exposed properties, HDR colours) and keep it with `--out` for `vfx-lint --inspect`.
-7. **`capture`** with a fixed seed (`vfxcli.py capture --json '{"effect": "...", "seed": 1234}'`), then **look at
-   the contact sheet yourself** and read `stats.json` (`references/capture.md`). **Before reporting, grade the effect
-   against its references:** compare the capture frames with the reference frames named in the effect's
-   `vfx-direction`; grade every line of `references/critique.md` PASS, WARN or FAIL with the frame or number that
-   decided it; write the grades to `critique.json` in the capture folder, next to `stats.json`, and report it.
-   Any FAIL in A (gameplay read) or B (craft) is "back to the recipe", never done. "Reads" alone is never a pass. A
-   direction with no reference frame is NEEDS_CONTEXT: stop and ask the `vfx` lead for one.
-8. **Close** with `python Tools~/setup-sandbox.py --close`; never `unity-mcp-cli close` or `EditorApplication.Exit`.
+7. **`capture`** with a fixed seed (`vfxcli.py capture --json '{"effect": "...", "seed": 1234}'`), once per quality
+   tier, then **look at the contact sheet yourself** and read `stats.json` (`references/capture.md`). The builder
+   reports the capture and its numbers; it does not grade the effect (next item).
+8. **Critic phase: an independent grade, never the builder's.** The `vfx` loop's `critic` step is a fresh session that
+   never saw the recipe or the builder's report. It gets only the capture frames, the stored reference frames, the
+   golden anchors and `references/critique.md`; Codex when available, else a `SAME_MODEL` fresh context. It grades
+   Part 1 (numbers), Part 2 (fixed-time frames) and Part 3 (honesty), every line PASS, WARN or FAIL with the frame or
+   number that decided it, and writes `critique.json` (`rpg-factory.vfx-critique/1`) in the capture folder, next to
+   `stats.json`, with `grader_session`, `builder_session`, `grader_model` and `independence` (`CROSS_MODEL` or
+   `SAME_MODEL`). Any FAIL in A (gameplay read) or B (craft) is "back to the recipe", never done; "Reads" alone is
+   never a pass. A builder that grades its own capture records nothing: `grader_session` equal to `builder_session`
+   is FAIL. A direction with no reference frame is NEEDS_CONTEXT: stop and ask the `vfx` lead for one.
+9. **Lint**, from the `vfx` lead (`/rpg-factory:vfx-lint`, with `--stats` and `--golden <anchor>`): the style rows plus
+   the capture v2 rows `layer-count`, `value-structure`, `white-reserved`, `palette-values`, `brightness-area`,
+   `budget-gpu-ms`, `budget-overdraw`, `tier-parity` and `golden-histogram` beside the 19 earlier rows
+   (`recipe-schema` to `spec-match`, `scripts/vfx/vfx_lint_rules.py` `RULES`). Copy a row's state into the critique
+   row it feeds (table in `references/critique.md`, "Capture v2 lint rows"); never regrade it by eye.
+10. **Close** with `python Tools~/setup-sandbox.py --close`; never `unity-mcp-cli close` or `EditorApplication.Exit`.
 
 - Paths: through `vfxcli.py` a path relative to the shell's directory works (rewritten to
   `Packages/com.cuvara.vfx/...` or `Assets/...`, logged on stderr); through `VfxCli.Run` give a project path.

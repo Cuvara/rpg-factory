@@ -1,75 +1,121 @@
 # VFX production loop
 
-The five steps of one effect, as `scripts/vfx/vfx_plan.py` reports them (rules in `scripts/vfx/data/plan.json`).
-Each step has a lead, an output, the evidence that proves it and the state the plan gives it (the `states` map of
-`plan.json`: DONE, IN_PROGRESS, NEEDS_APPROVAL, STALE, FAIL, BLOCKED, or not started yet). Work the first step that
-is not DONE; never skip a NEEDS_APPROVAL step.
+The eight steps of one effect, as `scripts/vfx/vfx_plan.py` reports them (rules in `scripts/vfx/data/plan.json`):
+`style`, `look-target`, `compose`, `capture`, `critic`, `lint`, `review`, `record`. Each step has a lead, an output,
+the evidence that proves it and the state the plan gives it (the `states` map of `plan.json`: DONE, IN_PROGRESS,
+NEEDS_APPROVAL, STALE, FAIL, BLOCKED, NOT_AVAILABLE, or TODO when not started). Work the first step that is not DONE;
+never skip a NEEDS_APPROVAL step.
+
+The owner touches an effect twice: `look-target` (reference board and textures, one approval) and `review` (the
+Play-mode review). Every other step runs without asking. The owner only says yes in chat; the run lead then runs
+`approve-record` and the SSH-signed commit with the owner's key (see "Approval after the owner's yes"). No agent
+approves on its own.
 
 ## 1. Style profile (`style`, lead `vfx`)
 
 - Output: the approved `vfx-style` profile ([style-profile.md](style-profile.md)).
 - Evidence: `vfx_style.py show` resolves it; its approval record matches its current revision.
-- NEEDS_APPROVAL: finished but not approved. Stop and ask a person.
+- NEEDS_APPROVAL: finished but not approved. Stop and ask the owner.
 
-## 2. Textures (`textures`, lead `asset-gen`)
+## 2. Look target (`look-target`, leads `vfx` and `asset-gen`; owner touchpoint 1)
 
-- Output: one approved gen-run per effect texture, made by `rpg-factory:asset-gen` with a vfx purpose and the
-  profile's `assetgen_style`:
+- Output, together: the **reference board** and the **textures**.
+  - Reference board: stored frames for each phase (`anticipation`, `contact`, `spread`, `decay`) in the authoring
+    repo `vfx/references/<ref-id>/` (`rpg-factory.vfx-reference/1`, status `draft` until approved). A direction with no
+    reference frame is NEEDS_CONTEXT.
+  - Textures: one approved gen-run per **art** texture, made by `rpg-factory:asset-gen` with a vfx purpose and the
+    profile's `assetgen_style`:
 
 | Purpose | Use |
 |---|---|
 | `vfx-flipbook` | animated sheet, a 4 x 4 grid of frames |
-| `vfx-noise-tileable` | grayscale noise, tileable on both axes (erosion, distortion, masks) |
-| `vfx-trail` | landscape strip, tileable on the x axis only |
 | `vfx-sprite` | one centred glow, flare, puff or debris shape |
+| `vfx-trail` | landscape strip, tileable on the x axis only |
+| `vfx-noise-tileable` | grayscale noise, tileable on both axes (art-directed grunge or erosion shapes) |
+| `vfx-albedo-variation` | colour variation of an existing albedo or debris surface |
 
-- All four render on an opaque pure-black background. Alpha extraction, channel packing and the power-of-two resize
-  are not asset-gen's job: the engine leg applies them with com.cuvara.vfx `import-texture`, which records the source
-  and output SHA-256.
-- Gate `assetgen-approval`: a person approves each gen-run. Until then the images are concept drafts and the step is
-  NEEDS_APPROVAL. Then cite each `AGEN-<run id>` in the `sources` of the effect's `vfx-spec` (handoff
-  `assetgen-to-vfx`).
+  - Data maps (masks, gradients, distortion fields, exact-value ramps) never go through AI: the engine leg makes them
+    procedurally and records provenance (source, parameters and SHA-256). A texture is one or the other.
+- All AI purposes render on an opaque pure-black background. Alpha extraction, channel packing and the power-of-two
+  resize are not asset-gen's job: the engine leg applies them with com.cuvara.vfx `import-texture`, which records the
+  source and output SHA-256.
+- One approval, one yes: show the owner the board and the textures together. Until the owner says yes the images are
+  concept drafts and the step is NEEDS_APPROVAL. After the yes, the run lead approves every gen-run and sets the
+  references to `approved` in one signed commit. Then cite each `AGEN-<run id>` in the `sources` of the effect's
+  `vfx-spec` (handoff `assetgen-to-vfx`).
+- Golden anchors (authoring `vfx/golden/<effect>/`) are the approved look the later steps compare with.
 
-## 3. Recipe and built asset (`recipe`, engine leg)
+## 3. Compose (`compose`, engine leg)
 
 - Handoff: `vfx-spec-to-impl` to the `unity-package` lead, which invokes `rpg-factory:vfx-graph`. Hand over the
-  approved spec ID and revision, the profile ID, and per texture the gen-run ID, output path, output SHA-256 and the
-  transform wanted (for example `luminance_to_alpha`). Also hand over the direction's reference frames (at least one
-  per phase) and its layers, output types and timing beats from [techniques.md](techniques.md). A direction with no
-  reference frame is NEEDS_CONTEXT: do not hand off.
-- The leg writes `<Name>.vfxrecipe.json` (`cuvara.vfx-recipe/1`, `id` = the effect id, `meta.tags` with element and
-  tier), builds `<Name>.vfx` next to it, imports the textures and runs `inspect`.
-- Before reporting, the leg compares its capture frames with the reference frames, grades every line of the
-  `vfx-graph` skill's `critique.md` PASS, WARN or FAIL with the frame or number that decided it, and reports the
-  grades table. It saves the grades as `critique.json` (`rpg-factory.vfx-critique/1`, columns in that
-  `critique.md`) in the capture folder, next to `stats.json`.
+  approved spec ID and revision, the profile ID, the approved references, and per texture the gen-run ID (or
+  procedural provenance), output path, output SHA-256 and the transform wanted (for example `luminance_to_alpha`).
+  Also hand over the direction's layers, output types and timing beats from [techniques.md](techniques.md).
+- The leg writes `<Name>.vfxeffect.json` (`cuvara.vfx-effect/1`), a composition of modules from the UnityVFX module
+  library, and runs `vfxcli.py compose` to get `<Name>.vfxrecipe.json` (`cuvara.vfx-recipe/1`, `id` = the effect id,
+  `meta.tags` with element and tier). It then builds `<Name>.vfx` next to it, imports the textures and runs `inspect`.
+- Raw recipe ops are not the way to make an effect: they go only inside a new module that has tests. A missing module
+  or a module defect is a package change through `rpg-factory:unity-package`.
 - This skill writes none of these files and never launches Unity.
 
-## 4. Capture and lint (`capture`, then gate `vfx-visual-review`)
+## 4. Capture (`capture`, engine leg)
 
-- Input from the leg: the capture folder with `stats.json` (`cuvara.vfx-capture/1`, carries `recipe_sha256` and the
-  alive peak), `contact-sheet.png`, the per-sample PNGs, the `inspect` result (`cuvara.vfx-inspect/1`) and the
-  graded critique `critique.json` (next to `stats.json`). The capture must use the profile's camera, lighting and seed.
-- Graded critique: read the grades before the lint. Every line of the `vfx-graph` skill's `critique.md` needs a grade
-  and the frame or number that decided it. Any A (gameplay read) or B (craft) line that is FAIL, ungraded or graded
-  without the deciding frame sends the effect back to step 3 with those lines, and the owner is not shown it. The
-  critique is the leg's own grade, not a gate: it never replaces `vfx-visual-review`, and "reads" alone is never a
-  pass.
-- Lint: `/rpg-factory:vfx-lint --style <profile> --recipe <recipe> --inspect <inspect> --stats <stats.json> --spec
-  <spec>` for a summary, or `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_style.py lint` with the same arguments
-  for the `rpg-factory.vfx-lint/1` JSON. Save that JSON as `vfx-lint.json` in the capture folder, next to
-  `stats.json`; the quality check finds the pair there. Exit 1 is a FAIL row; exit 3 is a missing input.
-- A FAIL row sends the effect back to step 3 with the row ids and evidence. A lint of another recipe (its
+- Output: the capture folder with `stats.json` (`cuvara.vfx-capture/1`, carries `recipe_sha256` and the alive peak),
+  `contact-sheet.png`, the per-sample PNGs and the `inspect` result (`cuvara.vfx-inspect/1`), taken at the profile's
+  camera, lighting and seed, once per quality tier (High, Medium, Low).
+- Capture v2 measurements (luminance, colours, per-tier layers, GPU ms and overdraw) feed the lint rows; see
+  [capture.md](../../vfx-graph/references/capture.md) for what exists and what is planned.
+- Bound to the current recipe: a capture whose `recipe_sha256` differs from the recipe's hash is STALE; capture
+  again.
+
+## 5. Independent critic (`critic`; a fresh session)
+
+- Input: only the frames, the stored references, the golden anchors and the rubric
+  ([critique.md](../../vfx-graph/references/critique.md)). The critic never saw the recipe or the builder's report and
+  never opens the recipe, the effect composition or the builder's notes.
+- Who: Codex when it is available; else a fresh `SAME_MODEL` context (a new session of the same model, with no
+  history of the build). The run lead dispatches it and records which one ran.
+- Output: `critique.json` (`rpg-factory.vfx-critique/1`) next to `stats.json`. The schema
+  `docs/schemas/vfx-critique.schema.json` is authoritative for its fields; it records `grader_session`,
+  `builder_session`, `stats_hash` of the graded capture, the references compared and one row per rubric line. The plan
+  also reads `grader_model` and `independence` (`CROSS_MODEL` when the grader is another model than the builder,
+  `SAME_MODEL` when it is a fresh context of the same model); record both.
+- The critique grades three parts: Part 1 numbers (no eyes needed), Part 2 fixed-time frames (look at them: A gameplay
+  read and B craft), Part 3 honesty. Every required A and B row needs a grade and the deciding frame or number. The
+  tier column of the schema holds A, B, C or D; budget rows (section E of the rubric) are recorded with tier D.
+- The step is not DONE when `grader_session` equals `builder_session` (FAIL: the builder cannot be the critic), when
+  `stats_hash` is not the current capture's (STALE), or when any row is FAIL, ungraded or without evidence. A FAIL
+  goes back to `compose` with the row ids; the owner is not shown the effect. The builder never records its own pass.
+- The critique is a grade, not a gate: it never replaces `vfx-visual-review`, and "reads" alone is never a pass.
+
+## 6. Lint (`lint`, lead `vfx`)
+
+- Run `/rpg-factory:vfx-lint --style <profile> --recipe <recipe> --inspect <inspect> --stats <stats.json> --spec
+  <spec> --golden <anchor>` for a summary, or `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_style.py lint` with the
+  same arguments for the `rpg-factory.vfx-lint/1` JSON. Save that JSON as `vfx-lint.json` in the capture folder, next
+  to `stats.json`; the quality check finds the pair there. Exit 1 is a FAIL row; exit 3 is a missing input.
+- The lint includes performance and golden rows: `budget-gpu-ms`, `budget-overdraw`, `tier-parity` and
+  `golden-histogram`, with the style rows `layer-count`, `value-structure`, `white-reserved`, `palette-values` and
+  `brightness-area`. A required performance or golden row that is `NOT_AVAILABLE` blocks the step; resolve the
+  missing input (a capture field, a profile field, a golden anchor) instead of waiving it.
+- A FAIL row sends the effect back to `compose` with the row ids and evidence. A lint of another recipe (its
   `inputs.recipe.sha256` differs from the capture's `recipe_sha256`) is STALE: capture and lint again.
-- Gate `vfx-visual-review`: only after the critique has no A or B line that is FAIL, ungraded or graded without the
-  deciding frame, a person opens the effect in Play mode and judges look, readability, overdraw and frame time. Show
-  them the contact sheet, the critique grades, the lint rows and the spec's budgets. The agent never records this
-  result.
 
-## 5. Record (`record`, lead `vfx`)
+## 7. Review (`review`; owner touchpoint 2, gate `vfx-visual-review`)
+
+- Only after the critic and the lint have no FAIL, the owner opens the effect in Play mode with the review kit,
+  `Tools~/vfxcli.py review <effect>` (planned in UnityVFX when this text was written: the capture and the contact
+  sheet, the critique and the lint rows stand in until it exists): Showcase station, side-by-side sheet against the
+  stored references, the critique, the lint and perf rows per tier, and a replay. The owner judges look,
+  readability, overdraw and frame time. These stay `HUMAN_REQUIRED` in every check.
+- After the owner's explicit yes for this asset revision, the run lead records it (see below). A change to the
+  recipe, capture or textures after the yes makes the review STALE.
+
+## 8. Record (`record`, lead `vfx`)
 
 Write the `vfx-asset` from `templates/vfx/vfx-asset.md`: `asset_path` of the built effect, its content hash, the
-stats, `checks` (include `vfx-lint`), and `sources` citing the `vfx-spec` and every gen-run. Production evidence:
+stats, `checks` (include `vfx-lint` and the critique), and `sources` citing the `vfx-spec` and every gen-run. Production
+evidence:
 
 | Field | Value | Checked by |
 |---|---|---|
@@ -85,3 +131,15 @@ stats, `checks` (include `vfx-lint`), and `sources` citing the `vfx-spec` and ev
 profile revision or a capture the report did not grade is FAIL, and a capture or report it cannot find is
 NOT_AVAILABLE. A `.vfx` asset without capture evidence is HUMAN_REQUIRED. A texture whose gen-run is not approved
 WARNs while the record is a draft and FAILs past it. Look, readability, overdraw and frame time stay HUMAN_REQUIRED.
+
+## Approval after the owner's yes
+
+Two steps end at the owner: `look-target` and `review`. In both the owner gives an explicit yes in chat and does
+nothing else. Then the run lead (not a worker, not the critic, not the builder):
+
+1. runs `approve-record` for each gen-run (`look-target`) or for the asset revision (`review`), and sets the
+   references to `approved`;
+2. makes the SSH-signed commit with the owner's key (the approver key registered for the domain).
+
+Never tell the owner to commit, sign or run a command. Without the yes nothing is approved; a yes for one revision
+does not cover another.
