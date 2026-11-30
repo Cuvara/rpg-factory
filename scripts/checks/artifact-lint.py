@@ -205,6 +205,22 @@ def lifecycle(reg, kind):
     return all_l.get(kind, all_l.get("default", {}))
 
 
+def spec_errors(obj, reg):
+    """Validate obj["spec"] against the kind schema; every artifact shape (asset records without acceptance/trace too) goes through it."""
+    if "spec" not in obj:
+        return []
+    schemas = reg.get("kind_schemas", {})
+    schema_path = schemas.get(obj.get("kind"), schemas.get("default"))
+    if not schema_path:
+        return []
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", schema_path), encoding="utf-8") as fh:
+            kind_schema = json.load(fh)
+        return schema_errors(obj["spec"], kind_schema, kind_schema, "$.spec")
+    except Exception as exc:
+        return ["invalid kind schema: " + str(exc)]
+
+
 def validate(obj, reg, schema):
     errors = []
     errors.extend(schema_errors(obj, schema, schema))
@@ -251,6 +267,7 @@ def validate(obj, reg, schema):
             errors.append("unregistered kind/domain")
         if not life or (obj.get("status") not in life.get("states", []) and not (obj.get("status") == "review" and "proposed" in life.get("states", []))):
             errors.append("illegal status")
+        errors.extend(spec_errors(obj, reg))
         return errors
     required = (
         "id",
@@ -323,14 +340,7 @@ def validate(obj, reg, schema):
         errors.append("binding_values must be true when present")
     if obj.get("schema_version", 1) not in (1, 2):
         errors.append("unsupported schema_version")
-    if "spec" in obj:
-        schema_path = reg.get("kind_schemas", {}).get(obj.get("kind"), reg.get("kind_schemas", {}).get("default"))
-        if schema_path:
-            try:
-                kind_schema = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", schema_path), encoding="utf-8"))
-                errors.extend(schema_errors(obj["spec"], kind_schema, kind_schema, "$.spec"))
-            except Exception as exc:
-                errors.append("invalid kind schema: " + str(exc))
+    errors.extend(spec_errors(obj, reg))
     return errors
 
 

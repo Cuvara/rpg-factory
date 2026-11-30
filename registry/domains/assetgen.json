@@ -216,7 +216,12 @@
         "assetgen-to-vfx"
       ],
       "may_own_feature_state": false,
-      "approvers": [],
+      "approvers": [
+        {
+          "principal": "CuongND",
+          "ssh_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINH9iu/UWMKRlc82+xY2H3gHGWsx8YrQe48/qTbdfVw2"
+        }
+      ],
       "quality_plugin": "scripts/checks/domains/assetgen.py",
       "reviewers": []
     }

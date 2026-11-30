@@ -1,0 +1,11 @@
+{
+  "generator": "scripts/vfx/procedural/noise.py",
+  "version": "1.0.0",
+  "params": {
+    "kind": "value-noise",
+    "size": 4,
+    "seed": 7,
+    "octaves": 1
+  },
+  "sha256": "7777777777777777777777777777777777777777777777777777777777777777"
+}

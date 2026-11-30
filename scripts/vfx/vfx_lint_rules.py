@@ -13,6 +13,39 @@ Conventions (com.cuvara.vfx Documentation~/AUTHORING.md, CAPTURE.md and Schemas~
   a colour with an sRGB saturation below ACHROMATIC (white, grey, black) has no hue and is not graded;
 - HDR intensity is log2 of the largest of r, g, b (the inspect hdr_colors intensity, Unity's HDR picker);
 - the recipe hash is the SHA-256 of the recipe file bytes (inspect recipe.sha256, capture recipe_sha256).
+
+Capture v2 statistics (cuvara.vfx-capture/1 stats.json, every field optional; mirror
+docs/schemas/vfx-capture.schema.json). capture-v2 in UnityVFX emits exactly these names:
+  luminance                                 measured over every captured frame of the default (High) pass, in luma
+                                            Y' = 0.2126 R' + 0.7152 G' + 0.0722 B' of the 8-bit sRGB-encoded channel
+                                            values / 255, not linearized, alpha ignored: the measure of the golden
+                                            histograms (authoring vfx/golden/luma_histogram.py), so the capture and
+                                            the anchors compare
+    .core                                   mean luminance of the effect's core region (0..1)
+    .fringe                                 mean luminance of the effect's fringe region around the core (0..1)
+    .lit_fraction                           share of the frame's pixels the effect lights (0..1)
+    .mean_lit                               mean luminance of those lit pixels (0..1)
+    .near_white_threshold                   luminance at and above which a pixel counts as near-white (evidence only)
+    .near_white_fraction                    share of the lit pixels that are near-white (0..1)
+    .near_white_outside_core_fraction       share of the lit pixels that are near-white and outside the core (0..1)
+    .histogram                              luma histogram: equal-width bins over 0..1 (32, like the golden
+                                            histograms), counts or shares (normalized before use), all frames summed
+  colors                                    dominant colours sampled from the frames: [{srgb: "#RRGGBB", share}]
+  gpu_platform                              profile platform id the GPU timings were measured on (windows, android)
+  quality_tiers.<High|Medium|Low>           one capture pass per quality tier (QUALITY_TIERS):
+    .layers                                 render layers of the pass: [{name, role}]
+    .gpu_ms.p50, .gpu_ms.p95                GPU milliseconds per frame (FrameTimingManager)
+    .overdraw.p50, .overdraw.p99            overdraw per pixel per frame (URP overdraw debug pass)
+    .draw_calls                             draw calls of the effect
+Profile fields of these rows (all optional; docs/schemas/kinds/vfx-style.schema.json): layer_count.<tier> {min,
+max}, value_structure.min_core_to_fringe_ratio, white_reserved {max_near_white_fraction,
+max_outside_core_fraction}, value_bands [{name, min, max}], brightness_area.<tier>.max,
+perf_budgets.<platform>.<quality tier> {max_gpu_ms_p95, max_overdraw_p99}, golden {max_histogram_distance, dir}.
+<tier> is an importance tier (TIERS), <quality tier> a quality tier (QUALITY_TIERS).
+Golden anchor: a folder <golden dir>/<anchor id>/ of an approved effect (authoring vfx/golden/, its anchor.json
+rpg-factory.vfx-golden-anchor/1 names the capture) whose histogram.json (rpg-factory.vfx-luma-histogram/1) holds
+method.bins.count and aggregate.bins, the normalized luma histogram of all its capture frames; the rule reads only
+histogram.json.
 """
 import colorsys
 import fnmatch
@@ -25,6 +58,9 @@ RECIPE_SCHEMA = "cuvara.vfx-recipe/1"
 RECIPE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 PHASES = ("anticipation", "impact", "dissipation")
 TIERS = ("primary", "secondary", "ambient")
+QUALITY_TIERS = ("High", "Medium", "Low")  # highest first; the tier names of com.cuvara.vfx effect files and VfxQuality
+GOLDEN_SCHEMA = "rpg-factory.vfx-luma-histogram/1"
+GOLDEN_FILE = "histogram.json"
 ACHROMATIC = 0.1
 DEFAULT_SUM_TOLERANCE = 0.01
 
@@ -40,6 +76,80 @@ def row(rule_id, state, evidence):
 
 def is_num(v):
     return isinstance(v, numbers.Real) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def capture_v2_errors(stats):
+    """Invalid *present* capture-v2 fields, keyed by their lint row. Missing fields remain unavailable.
+
+    Validate before profile thresholds or arithmetic: a negative cost cannot pass a positive budget, and
+    fractions/luminances outside [0, 1] are invalid measurements, not merely unusual artistic choices.
+    The same ranges are declared in docs/schemas/vfx-capture.schema.json.
+    """
+    errors = {}
+    if stats is None:
+        return errors
+
+    def invalid(ids, path, value, requirement):
+        for rid in ids:
+            errors.setdefault(rid, []).append("invalid capture field %s: must be %s; got %r" % (path, requirement, value))
+
+    def number(ids, obj, key, path, upper=None, integer=False):
+        if key not in obj:
+            return
+        value = obj[key]
+        if not is_num(value) or value < 0 or (upper is not None and value > upper) or (integer and not isinstance(value, numbers.Integral)):
+            requirement = "a finite number in [0, 1]" if upper == 1 else "a finite number >= 0"
+            invalid(ids, path, value, "an integer >= 0" if integer else requirement)
+
+    lum_rows = ("value-structure", "white-reserved", "brightness-area", "golden-histogram")
+    if "luminance" in stats:
+        lum = stats["luminance"]
+        if not isinstance(lum, dict):
+            invalid(lum_rows, "luminance", lum, "an object")
+        else:
+            for rid, keys in (("value-structure", ("core", "fringe")),
+                              ("white-reserved", ("near_white_threshold", "near_white_fraction", "near_white_outside_core_fraction")),
+                              ("brightness-area", ("mean_lit", "lit_fraction"))):
+                for key in keys:
+                    number((rid,), lum, key, "luminance." + key, upper=1)
+            if "histogram" in lum and normalized(lum["histogram"]) is None:
+                invalid(("golden-histogram",), "luminance.histogram", lum["histogram"],
+                        "a list of at least two finite non-negative counts with a finite positive sum")
+    if "colors" in stats:
+        colors = stats["colors"]
+        if not isinstance(colors, list):
+            invalid(("palette-values",), "colors", colors, "an array")
+        else:
+            for i, color in enumerate(colors):
+                if not isinstance(color, dict):
+                    invalid(("palette-values",), "colors[%d]" % i, color, "an object")
+                else:
+                    number(("palette-values",), color, "share", "colors[%d].share" % i, upper=1)
+    tier_rows = ("layer-count", "budget-gpu-ms", "budget-overdraw", "tier-parity")
+    if "quality_tiers" in stats:
+        tiers = stats["quality_tiers"]
+        if not isinstance(tiers, dict):
+            invalid(tier_rows, "quality_tiers", tiers, "an object")
+        else:
+            for tier, pas in tiers.items():
+                path = "quality_tiers." + tier
+                if tier not in QUALITY_TIERS:
+                    invalid(("tier-parity",), path, pas, "a High, Medium or Low quality pass")
+                elif not isinstance(pas, dict):
+                    invalid(tier_rows, path, pas, "an object")
+                else:
+                    number(("tier-parity",), pas, "draw_calls", path + ".draw_calls", integer=True)
+                    for field, rid, percentiles in (("gpu_ms", "budget-gpu-ms", ("p50", "p95")),
+                                                    ("overdraw", "budget-overdraw", ("p50", "p99"))):
+                        if field not in pas:
+                            continue
+                        metric = pas[field]
+                        if not isinstance(metric, dict):
+                            invalid((rid,), path + "." + field, metric, "an object")
+                        else:
+                            for pct in percentiles:
+                                number((rid,), metric, pct, path + "." + field + "." + pct)
+    return errors
 
 
 def num_vec(v, sizes=(3, 4)):
@@ -592,6 +702,355 @@ def rule_spec_match(ctx):
     return row("spec-match", state, ev)
 
 
+# ---- capture v2 rows (field names: the module docstring) ------------------------------------------------------
+
+def luma(srgb):
+    """Luma Y' of an sRGB-encoded colour (channels 0..1, not linearized), Rec.709 coefficients: the measure of the
+    capture luminance fields and the golden histograms."""
+    r, g, b = srgb
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def in_band(value, band):
+    return band["min"] - 1e-9 <= value <= band["max"] + 1e-9
+
+
+def stats_luminance(ctx, keys):
+    """(the capture luminance object, None) when it holds every key as a number, else (None, why)."""
+    if ctx["stats"] is None:
+        return None, "needs --stats (capture v2 luminance.%s)" % ", luminance.".join(keys)
+    lum = ctx["stats"].get("luminance")
+    if not isinstance(lum, dict):
+        return None, "the capture has no luminance (capture v2)"
+    absent = [k for k in keys if not is_num(lum.get(k))]
+    if absent:
+        return None, "the capture luminance has no %s" % ", ".join(absent)
+    return lum, None
+
+
+def quality_passes(ctx):
+    """{quality tier: pass object} of the capture v2 quality_tiers, in QUALITY_TIERS order, or (None, why)."""
+    if ctx["stats"] is None:
+        return None, "needs --stats (capture v2 quality_tiers)"
+    tiers = ctx["stats"].get("quality_tiers")
+    if not isinstance(tiers, dict):
+        return None, "the capture has no quality_tiers (capture v2: one pass per quality tier)"
+    passes = {q: tiers[q] for q in QUALITY_TIERS if isinstance(tiers.get(q), dict)}
+    if not passes:
+        return None, "the capture quality_tiers name none of %s" % ", ".join(QUALITY_TIERS)
+    return passes, None
+
+
+def pass_layers(tier, pas):
+    """([(name, role)], problems) of one quality pass; a name appears once per pass."""
+    layers, problems, seen = [], [], set()
+    for layer in pas.get("layers") or []:
+        if not isinstance(layer, dict) or not isinstance(layer.get("name"), str) or not isinstance(layer.get("role"), str):
+            problems.append("%s: layer %r needs a name and a role" % (tier, layer))
+            continue
+        if layer["name"] in seen:
+            problems.append("%s: layer %s appears twice" % (tier, layer["name"]))
+        seen.add(layer["name"])
+        layers.append((layer["name"], layer["role"]))
+    return layers, problems
+
+
+def tier_of_effect(ctx, rule_id):
+    """(importance tier, None) or (None, FAIL row) when the effect names no tier of TIERS."""
+    tier = effect_tier(ctx)
+    if tier is None:
+        return None, row(rule_id, "FAIL", "the effect names no tier (recipe meta.tags tier:<%s>)" % "|".join(TIERS))
+    if tier not in TIERS:
+        return None, row(rule_id, "FAIL", "tier %r is not one of %s" % (tier, ", ".join(TIERS)))
+    return tier, None
+
+
+def rule_layer_count(ctx):
+    bands = ctx["profile"].get("layer_count")
+    if bands is None:
+        return row("layer-count", "NOT_AVAILABLE", "the profile sets no layer_count")
+    passes, why = quality_passes(ctx)
+    if passes is None:
+        return row("layer-count", "NOT_AVAILABLE", why)
+    top = next((q for q in QUALITY_TIERS if q in passes and isinstance(passes[q].get("layers"), list)), None)
+    if top is None:
+        return row("layer-count", "NOT_AVAILABLE", "no capture quality pass lists its layers")
+    tier, bad = tier_of_effect(ctx, "layer-count")
+    if bad:
+        return bad
+    band = bands[tier]
+    layers, problems = pass_layers(top, passes[top])
+    if problems:
+        return row("layer-count", "FAIL", problems)
+    ok = in_band(len(layers), band)
+    return row("layer-count", "PASS" if ok else "FAIL",
+               ["tier %s band %s..%s render layers" % (tier, fmt(band["min"]), fmt(band["max"])),
+                "quality tier %s (the highest captured): %d layer(s)%s: %s" % (
+                    top, len(layers), "" if ok else ", outside the band",
+                    ", ".join("%s (%s)" % nr for nr in layers) or "none")])
+
+
+def rule_value_structure(ctx):
+    prof = ctx["profile"].get("value_structure")
+    if prof is None:
+        return row("value-structure", "NOT_AVAILABLE", "the profile sets no value_structure")
+    lum, why = stats_luminance(ctx, ("core", "fringe"))
+    if lum is None:
+        return row("value-structure", "NOT_AVAILABLE", why)
+    want, core, fringe = prof["min_core_to_fringe_ratio"], lum["core"], lum["fringe"]
+    ok = core > fringe and core + 1e-9 >= want * fringe
+    ratio = "infinite" if fringe <= 0 and core > 0 else fmt(core / fringe) if fringe > 0 else "undefined"
+    return row("value-structure", "PASS" if ok else "FAIL",
+               "core luminance %s, fringe %s: ratio %s, profile minimum %s%s" % (
+                   fmt(core), fmt(fringe), ratio, fmt(want), "" if ok else " (the core does not read brighter than its fringe)"))
+
+
+def rule_white_reserved(ctx):
+    prof = ctx["profile"].get("white_reserved")
+    if prof is None:
+        return row("white-reserved", "NOT_AVAILABLE", "the profile sets no white_reserved")
+    lum, why = stats_luminance(ctx, ("near_white_fraction", "near_white_outside_core_fraction"))
+    if lum is None:
+        return row("white-reserved", "NOT_AVAILABLE", why)
+    cap, out_cap = prof["max_near_white_fraction"], prof.get("max_outside_core_fraction", 0)
+    frac, outside = lum["near_white_fraction"], lum["near_white_outside_core_fraction"]
+    ev, state = [], "PASS"
+    if is_num(lum.get("near_white_threshold")):
+        ev.append("near-white at luma %s and above (capture)" % fmt(lum["near_white_threshold"]))
+    ok = frac <= cap + 1e-9
+    state = state if ok else "FAIL"
+    ev.append("near-white share of the lit pixels %s, profile cap %s%s" % (fmt(frac), fmt(cap), "" if ok else ": above the cap"))
+    ok = outside <= out_cap + 1e-9
+    state = state if ok else "FAIL"
+    ev.append("near-white outside the core %s, profile cap %s%s" % (fmt(outside), fmt(out_cap),
+                                                                  "" if ok else ": white is reserved for the core"))
+    return row("white-reserved", state, ev)
+
+
+def rule_palette_values(ctx):
+    bands = ctx["profile"].get("value_bands")
+    if bands is None:
+        return row("palette-values", "NOT_AVAILABLE", "the profile sets no value_bands")
+    if ctx["stats"] is None:
+        return row("palette-values", "NOT_AVAILABLE", "needs --stats (capture v2 colors)")
+    colors = ctx["stats"].get("colors")
+    if not isinstance(colors, list) or not colors:
+        return row("palette-values", "NOT_AVAILABLE", "the capture samples no colors (capture v2)")
+    ev = ["value bands (luma): %s" % ", ".join("%s %s..%s" % (b["name"], fmt(b["min"]), fmt(b["max"])) for b in bands)]
+    state = "PASS"
+    for c in colors:
+        hx = c.get("srgb") if isinstance(c, dict) else None
+        if not (isinstance(hx, str) and re.match(r"^#[0-9A-Fa-f]{6}$", hx)):
+            state = "FAIL"
+            ev.append("colour %r has no #RRGGBB srgb" % (c,))
+            continue
+        srgb = hex_rgb(hx)
+        value = luma(srgb)
+        grey = " grey" if hue_sat(srgb)[1] < ACHROMATIC else ""
+        band = next((b["name"] for b in bands if in_band(value, b)), None)
+        share = " share %s" % fmt(c["share"]) if is_num(c.get("share")) else ""
+        if band is None:
+            state = "FAIL"
+            ev.append("%s%s%s: luma %s outside every value band" % (hx, grey, share, fmt(value)))
+        else:
+            ev.append("%s%s%s: luma %s in %s" % (hx, grey, share, fmt(value), band))
+    return row("palette-values", state, ev)
+
+
+def rule_brightness_area(ctx):
+    caps = ctx["profile"].get("brightness_area")
+    if caps is None:
+        return row("brightness-area", "NOT_AVAILABLE", "the profile sets no brightness_area")
+    lum, why = stats_luminance(ctx, ("mean_lit", "lit_fraction"))
+    if lum is None:
+        return row("brightness-area", "NOT_AVAILABLE", why)
+    tier, bad = tier_of_effect(ctx, "brightness-area")
+    if bad:
+        return bad
+    value, cap = lum["mean_lit"] * lum["lit_fraction"], caps[tier]["max"]
+    ok = value <= cap + 1e-9
+    return row("brightness-area", "PASS" if ok else "FAIL",
+               "mean lit luminance %s x lit area %s = %s, tier %s cap %s%s" % (
+                   fmt(lum["mean_lit"]), fmt(lum["lit_fraction"]), fmt(value), tier, fmt(cap),
+                   "" if ok else ": too bright for its tier"))
+
+
+def perf_cells(ctx, key):
+    """[(platform, quality tier, limit)] of the profile perf_budgets cells that set key."""
+    budgets = ctx["profile"].get("perf_budgets") or {}
+    return [(p, q, budgets[p][q][key]) for p in sorted(budgets) for q in QUALITY_TIERS
+            if isinstance(budgets[p].get(q), dict) and key in budgets[p][q]]
+
+
+def pass_value(passes, tier, field, pct):
+    """(number, None) or (None, why) for passes[tier][field][pct]."""
+    if tier not in passes:
+        return None, "quality tier %s not captured" % tier
+    v = passes[tier].get(field)
+    v = v.get(pct) if isinstance(v, dict) else None
+    if not is_num(v):
+        return None, "quality tier %s has no %s.%s" % (tier, field, pct)
+    return v, None
+
+
+def rule_budget_gpu(ctx):
+    cells = perf_cells(ctx, "max_gpu_ms_p95")
+    if not cells:
+        return row("budget-gpu-ms", "NOT_AVAILABLE", "the profile perf_budgets set no max_gpu_ms_p95")
+    passes, why = quality_passes(ctx)
+    if passes is None:
+        return row("budget-gpu-ms", "NOT_AVAILABLE", why)
+    platform = ctx["stats"].get("gpu_platform")
+    if not isinstance(platform, str) or not platform:
+        return row("budget-gpu-ms", "NOT_AVAILABLE", "the capture names no gpu_platform (where the GPU time was measured)")
+    ev, state = ["GPU time p95 measured on %s" % platform], "PASS"
+    mine = [c for c in cells if c[0] == platform]
+    if not mine:
+        return row("budget-gpu-ms", "WARN", ev + ["the profile perf_budgets set no GPU time for platform %s" % platform])
+    measured = 0
+    for _p, tier, limit in mine:
+        v, why = pass_value(passes, tier, "gpu_ms", "p95")
+        if v is None:
+            state = "WARN" if state == "PASS" else state
+            ev.append("%s %s: %s" % (platform, tier, why))
+            continue
+        measured += 1
+        ok = v <= limit + 1e-9
+        state = state if ok else "FAIL"
+        ev.append("%s %s: %s ms %s %s ms" % (platform, tier, fmt(v), "<=" if ok else ">", fmt(limit)))
+    others = sorted({p for p, _q, _l in cells if p != platform})
+    if others:
+        ev.append("not graded (GPU time measured on %s): %s" % (platform, ", ".join(others)))
+    return row("budget-gpu-ms", state if measured else "NOT_AVAILABLE", ev)
+
+
+def rule_budget_overdraw(ctx):
+    cells = perf_cells(ctx, "max_overdraw_p99")
+    if not cells:
+        return row("budget-overdraw", "NOT_AVAILABLE", "the profile perf_budgets set no max_overdraw_p99")
+    passes, why = quality_passes(ctx)
+    if passes is None:
+        return row("budget-overdraw", "NOT_AVAILABLE", why)
+    ev, state, measured = [], "PASS", 0
+    for platform, tier, limit in cells:
+        v, why = pass_value(passes, tier, "overdraw", "p99")
+        if v is None:
+            state = "WARN" if state == "PASS" else state
+            ev.append("%s %s: %s" % (platform, tier, why))
+            continue
+        measured += 1
+        ok = v <= limit + 1e-9
+        state = state if ok else "FAIL"
+        ev.append("%s %s: overdraw p99 %s %s %s" % (platform, tier, fmt(v), "<=" if ok else ">", fmt(limit)))
+    return row("budget-overdraw", state if measured else "NOT_AVAILABLE", ev)
+
+
+def rule_tier_parity(ctx):
+    passes, why = quality_passes(ctx)
+    if passes is None:
+        return row("tier-parity", "NOT_AVAILABLE", why)
+    captured = [q for q in QUALITY_TIERS if q in passes and isinstance(passes[q].get("layers"), list)]
+    if len(captured) < 2:
+        return row("tier-parity", "NOT_AVAILABLE", "needs two quality passes with layers or more (captured: %s)"
+                   % (", ".join(captured) or "none"))
+    ev, state, layers = [], "PASS", {}
+    for q in captured:
+        layers[q], problems = pass_layers(q, passes[q])
+        if problems:
+            state = "FAIL"
+            ev += problems
+    for higher, lower in zip(captured, captured[1:]):
+        roles = dict(layers[higher])
+        names = [n for n, _r in layers[lower]]
+        for name, role in layers[lower]:
+            if name not in roles:
+                state = "FAIL"
+                ev.append("%s adds layer %s (%s) that %s does not have" % (lower, name, role, higher))
+            elif role != roles[name]:
+                state = "FAIL"
+                ev.append("%s swaps layer %s from role %s to %s" % (lower, name, roles[name], role))
+        dropped = [n for n, _r in layers[higher] if n not in names]
+        ev.append("%s -> %s: %s" % (higher, lower, "drops " + ", ".join(dropped) if dropped else "keeps every layer"))
+    return row("tier-parity", state, ev)
+
+
+def normalized(hist):
+    """The histogram as shares that sum to 1, or None when it is not a list of two or more numbers >= 0 with a
+    positive sum."""
+    if not isinstance(hist, list) or len(hist) < 2 or not all(is_num(x) and x >= 0 for x in hist):
+        return None
+    total = float(sum(hist))
+    return [x / total for x in hist] if math.isfinite(total) and total > 0 else None
+
+
+def histogram_distance(p, q):
+    """Luma histogram distance: the total variation distance 0.5 * sum(|p[i] - q[i]|) of two normalized histograms
+    with the same equal-width bins over luma Y' 0..1. 0 is identical, 1 is disjoint; a distance d means a share d of
+    the pixels would have to move to another bin. It is the distance of the golden histograms (histogram.json
+    method.distance) and of UnityVFX Tools~/luma.py compare; luma.py compares two captures of one effect frame by
+    frame at equal sample times, this rule compares the capture-level histogram (all frames summed) with each
+    golden anchor's aggregate histogram and grades the nearest anchor."""
+    return 0.5 * sum(abs(a - b) for a, b in zip(p, q))
+
+
+def anchor_histogram(name, doc):
+    """(normalized aggregate.bins, None) of a golden histogram.json, or (None, why)."""
+    if doc.get("schema") != GOLDEN_SCHEMA:
+        return None, "%s: histogram.json schema is %r, expected %s" % (name, doc.get("schema"), GOLDEN_SCHEMA)
+    bins = doc.get("aggregate").get("bins") if isinstance(doc.get("aggregate"), dict) else None
+    hist = normalized(bins)
+    if hist is None:
+        return None, "%s: histogram.json aggregate.bins is not a list of 2 or more shares >= 0 with a positive sum" % name
+    method = doc.get("method") if isinstance(doc.get("method"), dict) else {}
+    declared = method.get("bins") if isinstance(method.get("bins"), dict) else {}
+    if "count" in declared and declared["count"] != len(bins):
+        return None, "%s: histogram.json method.bins.count %r is not the %d aggregate bins" % (name, declared["count"], len(bins))
+    return hist, None
+
+
+def rule_golden_histogram(ctx):
+    prof = ctx["profile"].get("golden")
+    if prof is None:
+        return row("golden-histogram", "NOT_AVAILABLE", "the profile sets no golden")
+    golden = ctx.get("golden")
+    if golden is None:
+        return row("golden-histogram", "NOT_AVAILABLE", "needs --golden <dir> or the profile golden.dir")
+    if golden.get("error"):
+        return row("golden-histogram", "NOT_AVAILABLE", golden["error"])
+    if ctx["stats"] is None:
+        return row("golden-histogram", "NOT_AVAILABLE", "needs --stats (capture v2 luminance.histogram)")
+    lum = ctx["stats"].get("luminance")
+    hist = lum.get("histogram") if isinstance(lum, dict) else None
+    if hist is None:
+        return row("golden-histogram", "NOT_AVAILABLE", "the capture has no luminance.histogram (capture v2)")
+    mine = normalized(hist)
+    if mine is None:
+        return row("golden-histogram", "FAIL", "the capture luminance.histogram is not a list of 2 or more counts >= 0 with a positive sum")
+    if not golden["anchors"]:
+        return row("golden-histogram", "NOT_AVAILABLE", "no golden anchor (<anchor>/%s) under %s" % (GOLDEN_FILE, golden["dir"]))
+    limit = prof["max_histogram_distance"]
+    ev, state, best = ["golden anchors from %s (%s), %d bins, metric total variation" % (golden["dir"], golden["source"], len(mine))], "PASS", None
+    for name, doc, error in golden["anchors"]:
+        theirs, why = (None, "%s: %s" % (name, error)) if error else anchor_histogram(name, doc)
+        if theirs is None:
+            state = "FAIL"
+            ev.append(why)
+            continue
+        if len(theirs) != len(mine):
+            ev.append("%s: %d bins, not comparable" % (name, len(theirs)))
+            continue
+        d = histogram_distance(mine, theirs)
+        ev.append("%s: distance %s" % (name, fmt(d)))
+        if best is None or d < best[0]:
+            best = (d, name)
+    if best is None:
+        return row("golden-histogram", "FAIL", ev + ["no anchor has the capture's %d bins" % len(mine)])
+    ok = best[0] <= limit + 1e-9
+    state = state if ok else "FAIL"
+    ev.append("nearest %s at %s, profile max %s%s" % (best[1], fmt(best[0]), fmt(limit), "" if ok else ": the look drifted from every approved effect"))
+    return row("golden-histogram", state, ev)
+
+
 RULES = [
     ("recipe-schema", rule_recipe_schema),
     ("vfx-graph-version", rule_vfx_graph),
@@ -612,13 +1071,28 @@ RULES = [
     ("capture-conditions", rule_capture_conditions),
     ("recipe-hash", rule_recipe_hash),
     ("spec-match", rule_spec_match),
+    ("layer-count", rule_layer_count),
+    ("value-structure", rule_value_structure),
+    ("white-reserved", rule_white_reserved),
+    ("palette-values", rule_palette_values),
+    ("brightness-area", rule_brightness_area),
+    ("budget-gpu-ms", rule_budget_gpu),
+    ("budget-overdraw", rule_budget_overdraw),
+    ("tier-parity", rule_tier_parity),
+    ("golden-histogram", rule_golden_histogram),
 ]
 
 
 def run(ctx):
     """One row per rule, in RULES order; a rule that trips on a malformed input is a FAIL that says so."""
     rows = []
+    invalid = ctx.get("capture_v2_errors")
+    if invalid is None:
+        invalid = capture_v2_errors(ctx.get("stats"))
     for rule_id, fn in RULES:
+        if rule_id in invalid:
+            rows.append(row(rule_id, "FAIL", invalid[rule_id]))
+            continue
         try:
             rows.append(fn(ctx))
         except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as e:
