@@ -330,7 +330,7 @@ One verify session reviews the whole task diff: a prose subtask written by the v
    one task, a task tier XS may sit in any plan. The run lead itself changes and commits only its owned paths (explicit paths)
    on the `topic` branch, runs `dispatch --phase review --sha <sha>` (implementer: its own model), then the QA tiers
    XS row; no task lead, task worktree or implement session; no dependent stacks on it.
-   S: a one-task `plan.json` whose task lead the run lead dispatches (step 3); steps 4-8 follow.
+   S: the run lead writes a one-task `plan.json` and dispatches its task lead (step 3); steps 4-8 follow.
    M: the run lead writes `plan.json`; L: a read-only planner worker (`planner --request <text>`).
 2. **Plan.** `validate plan.json` must print OK.
 3. **Task lead.** Per ready task the run lead runs
