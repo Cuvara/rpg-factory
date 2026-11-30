@@ -17,9 +17,15 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        current git blob revision and to the capture's stats hash: the lint report found next to the
                        capture is recomputed with vfx_style.py lint and must agree; a mismatch is FAIL, a report or
                        capture that cannot be found is NOT_AVAILABLE); vfx-asset-textures (every game texture names an
-                       approved gen-run with a verified approval whose outputs hold its output hash; missing approval
-                       is a WARN while the asset is draft, rejected, blocked, superseded or deprecated and a FAIL past
-                       draft; an output hash the gen-run does not record always FAILS); the look, readability,
+                       approved gen-run with a verified approval whose outputs hold its output hash, or is source
+                       procedural: its file, the entry sha256 and its provenance JSON (generator, version, params,
+                       sha256) agree; missing approval or a texture file not found is a WARN while the asset is draft,
+                       rejected, blocked, superseded or deprecated and a FAIL past draft; an output hash the gen-run
+                       does not record, a hash mismatch or a missing provenance always FAILS); vfx-critique (the
+                       rpg-factory.vfx-critique/1 record spec.critique names, found by path and sha256 next to the
+                       capture's stats.json or under a repo root, is schema-valid, graded by a session other than its
+                       builder, every A and B row graded with evidence and no row FAIL; no spec.critique is a WARN
+                       at draft and a FAIL past draft, a critique not found is NOT_AVAILABLE); the look, readability,
                        overdraw and frame time are always HUMAN_REQUIRED (gate vfx-visual-review: a person judges them
                        in Play mode, agents never record it)
 """
@@ -59,6 +65,21 @@ def _vfx_style():
         spec.loader.exec_module(module)
         _cache["vfx_style"] = module
     return _cache["vfx_style"]
+
+
+def _schema_errors(value, schema_name):
+    """Errors of value against docs/schemas/<schema_name>, with artifact-lint.py's Draft 2020-12 subset."""
+    if "lint" not in _cache:
+        spec = importlib.util.spec_from_file_location("artifact_lint_for_vfx", ROOT / "scripts" / "checks" / "artifact-lint.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _cache["lint"] = module
+    key = "schema:" + schema_name
+    if key not in _cache:
+        with open(ROOT / "docs" / "schemas" / schema_name, encoding="utf-8") as f:
+            _cache[key] = json.load(f)
+    schema = _cache[key]
+    return _cache["lint"].schema_errors(value, schema, schema)
 
 
 def _plan_rules():
@@ -446,8 +467,174 @@ def _relint(ctx, inputs, recipe_in, profile_path, stats_path, specs, bases):
         return None, str(e)
 
 
+def _capture_stats(spec, ctx):
+    """The stats.json the asset's spec.capture.stats_hash names under a Captures/ folder, or None."""
+    capture = spec.get("capture")
+    if not isinstance(capture, dict) or not _is_sha256(capture.get("stats_hash")):
+        return None
+    return _find(ctx, {_plan_rules()["capture_file"]}, capture["stats_hash"])
+
+
+def _locate(path, bases, sha256):
+    """(file with sha256, None) or (None, file of that path with another hash) or (None, None) when not found."""
+    found = _resolve(path, bases, sha256)
+    if found is not None:
+        return found, None
+    return None, _resolve(path, bases)
+
+
+CRITIQUE_SCHEMA = "vfx-critique.schema.json"
+CRITIQUE_STRICT_TIERS = ("A", "B")
+
+
+def _critique_rows(record, frames):
+    """(fails, warns) of a schema-valid critique record: independence, A/B rows graded with evidence, no FAIL row."""
+    fails, warns = [], []
+    grader, builder = record.get("grader_session"), record.get("builder_session")
+    if not (isinstance(grader, str) and grader.strip()) or not (isinstance(builder, str) and builder.strip()):
+        fails.append("grader_session and builder_session must both name a session")
+    elif grader.strip() == builder.strip():
+        fails.append("the critique was graded by its builder (grader_session = builder_session = %s): an independent "
+                     "session grades the effect" % grader.strip())
+    seen = set()
+    for i, row in enumerate(record.get("rows", [])):
+        rid, tier, grade = row.get("id"), row.get("tier"), row.get("grade")
+        label = "row %s (%s, tier %s)" % (i, rid, tier)
+        if rid in seen:
+            fails.append(label + ": duplicate row id")
+        seen.add(rid)
+        note = row.get("note")
+        has_note = isinstance(note, str) and bool(note.strip())
+        evidence = row.get("evidence")
+        if grade == "FAIL":
+            fails.append(label + " is graded FAIL" + (": " + note.strip() if has_note else ""))
+        elif grade == "WARN":
+            warns.append(label + " is graded WARN" + (": " + note.strip() if has_note else ""))
+        if tier in CRITIQUE_STRICT_TIERS:
+            if grade == "NOT_RUN":
+                fails.append(label + " is ungraded (NOT_RUN): every A and B row is graded")
+                continue
+            if grade == "N/A":
+                if not has_note:
+                    fails.append(label + " is N/A without a note saying why it does not apply")
+                continue
+            if not isinstance(evidence, dict):
+                fails.append(label + " has no evidence: name the capture frame or the measured number")
+                continue
+        elif grade == "NOT_RUN":
+            warns.append(label + " is not graded")
+        frame = evidence.get("frame") if isinstance(evidence, dict) else None
+        if isinstance(frame, str) and frames and frame not in frames:
+            fails.append("%s evidence frame %s is not a frame of the capture (%s)" % (label, frame, ", ".join(sorted(frames)[:6])))
+    return fails, warns
+
+
+def critique_check(artifact, spec, ctx):
+    """vfx-critique: the critique record spec.critique names is the file with its sha256, valid against
+    rpg-factory.vfx-critique/1, graded by a session other than the builder, with every A and B row graded on
+    evidence and no row FAIL."""
+    critique = spec.get("critique")
+    lenient = artifact.get("status") in LENIENT
+    if critique is None:
+        reason = ("no critique: an independent session grades the effect's capture against its references "
+                  "(rpg-factory.vfx-critique/1, docs/schemas/vfx-critique.schema.json) and the record names it in "
+                  "spec.critique {path, sha256}")
+        return _grade("vfx-critique", [] if lenient else [reason], [reason] if lenient else [])
+    if not isinstance(critique, dict):
+        return _grade("vfx-critique", ["spec.critique must be an object {path, sha256}"])
+    path, digest = critique.get("path"), critique.get("sha256")
+    fails = []
+    if not isinstance(path, str) or not path:
+        fails.append("critique.path must name the critique JSON (next to the capture's stats.json or under a repo root)")
+    if not _is_sha256(digest):
+        fails.append("critique.sha256 must be the lowercase SHA-256 of the critique JSON")
+    if fails:
+        return _grade("vfx-critique", fails)
+    stats_path = _capture_stats(spec, ctx)
+    bases = ([stats_path.parent] if stats_path is not None else []) + _bases(ctx, *([stats_path] if stats_path else []))
+    found, other = _locate(path, bases, digest)
+    if found is None:
+        if other is not None:
+            return _grade("vfx-critique", ["critique %s has SHA-256 %s, the record says %s: the critique changed after "
+                                           "it was recorded, record it again" % (other.as_posix(), _sha256_file(other)[:12], digest[:12])])
+        return _grade("vfx-critique", [], unavailable=[
+            "critique %s with sha256 %s not found next to the capture's stats.json or under the registered repo roots "
+            "(pass the effect's repo with --repos <repo>=<path>)" % (path, digest[:12])])
+    try:
+        record = json.loads(found.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        return _grade("vfx-critique", ["%s is not JSON: %s" % (found.as_posix(), e)])
+    errors = _schema_errors(record, CRITIQUE_SCHEMA)
+    if errors:
+        return _grade("vfx-critique", ["%s is not a valid rpg-factory.vfx-critique/1 record: %s" % (found.as_posix(), e)
+                                       for e in errors[:10]])
+    frames = set()
+    if stats_path is not None:
+        try:
+            stats = json.loads(stats_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            stats = {}
+        stats = stats if isinstance(stats, dict) else {}
+        frames = {f.get("file") for f in stats.get("frames") or [] if isinstance(f, dict) and isinstance(f.get("file"), str)}
+        sheet = stats.get("contact_sheet")
+        if frames and isinstance(sheet, dict) and isinstance(sheet.get("file"), str):
+            frames.add(sheet["file"])
+    fails, warns = _critique_rows(record, frames)
+    return _grade("vfx-critique", fails, warns)
+
+
+PROVENANCE_FIELDS = ("generator", "version", "params", "sha256")
+
+
+def _procedural_texture(label, tex, bases):
+    """(fails, todo) of a procedural texture entry: the file and its provenance JSON agree on the texture's SHA-256."""
+    fails, todo = [], []
+    path, digest, prov_path = tex.get("path"), tex.get("sha256"), tex.get("provenance")
+    if not isinstance(path, str) or not path:
+        fails.append(label + ": path must name the procedural texture file")
+    if not _is_sha256(digest):
+        fails.append(label + ": sha256 must be the lowercase SHA-256 of the texture file")
+    if not isinstance(prov_path, str) or not prov_path:
+        fails.append(label + ": provenance must name the provenance JSON (generator, version, params, sha256)")
+    if fails:
+        return fails, todo
+    texture = _resolve(path, bases)
+    if texture is None:
+        todo.append("%s: texture file %s not found under the registered repo roots" % (label, path))
+        return fails, todo
+    prov_file = _resolve(prov_path, bases + [texture.parent])
+    if prov_file is None:
+        fails.append("%s: provenance %s not found (missing provenance)" % (label, prov_path))
+        return fails, todo
+    try:
+        prov = json.loads(prov_file.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        fails.append("%s: provenance %s is not JSON: %s" % (label, prov_file.as_posix(), e))
+        return fails, todo
+    prov = prov if isinstance(prov, dict) else {}
+    missing = [k for k in PROVENANCE_FIELDS if k not in prov]
+    if missing:
+        fails.append("%s: provenance %s lacks %s" % (label, prov_file.as_posix(), ", ".join(missing)))
+    for k in ("generator", "version"):
+        if k in prov and not (isinstance(prov[k], str) and prov[k].strip()):
+            fails.append("%s: provenance %s must be a non-empty string" % (label, k))
+    if "params" in prov and not isinstance(prov["params"], dict):
+        fails.append(label + ": provenance params must be an object (the generator's inputs)")
+    if "sha256" in prov and not _is_sha256(prov["sha256"]):
+        fails.append(label + ": provenance sha256 must be a lowercase SHA-256")
+    if fails:
+        return fails, todo
+    actual = _sha256_file(texture)
+    if actual != digest:
+        fails.append("%s: texture %s has SHA-256 %s, the entry says %s" % (label, path, actual[:12], digest[:12]))
+    if actual != prov["sha256"]:
+        fails.append("%s: texture %s has SHA-256 %s, its provenance says %s" % (label, path, actual[:12], prov["sha256"][:12]))
+    return fails, todo
+
+
 def textures_check(artifact, spec, ctx):
-    """vfx-asset-textures: every game texture traces to an approved gen-run that recorded its output hash."""
+    """vfx-asset-textures: every game texture traces to an approved gen-run that recorded its output hash, or is
+    procedural with a provenance JSON that holds the texture file's SHA-256."""
     textures = spec.get("textures")
     if textures is None:
         return None
@@ -458,9 +645,21 @@ def textures_check(artifact, spec, ctx):
     style_ev = spec.get("style") if isinstance(spec.get("style"), dict) else {}
     profile = _profile(ctx, style_ev["profile_id"])[1] if isinstance(style_ev.get("profile_id"), str) else None
     fails, todo = [], []
+    bases = None
     for i, tex in enumerate(textures):
         if not isinstance(tex, dict):
             fails.append("textures[%d] must be an object" % i)
+            continue
+        if tex.get("source") == "procedural":
+            if bases is None:
+                stats_path = _capture_stats(spec, ctx)
+                bases = _bases(ctx, *([stats_path] if stats_path else []))
+            f, t = _procedural_texture("textures[%d] (procedural %s)" % (i, tex.get("id") or tex.get("path")), tex, bases)
+            fails += f
+            todo += t
+            continue
+        if tex.get("source") not in (None, "gen-run"):
+            fails.append("textures[%d]: source must be gen-run or procedural" % i)
             continue
         run_id, output = tex.get("gen_run_id"), tex.get("output_hash")
         label = "textures[%d] (%s)" % (i, tex.get("transform") or "no transform")
@@ -599,7 +798,7 @@ def check(artifact, ctx):
         is_graph = path.lower().endswith(".vfx")
         specs = [(obj.get("id"), obj) for obj in linked]
         for extra in (capture_check(spec, ctx, is_graph), style_lint_check(artifact, spec, ctx, specs),
-                      textures_check(artifact, spec, ctx)):
+                      textures_check(artifact, spec, ctx), critique_check(artifact, spec, ctx)):
             if extra is not None:
                 results.append(extra)
         if is_graph:

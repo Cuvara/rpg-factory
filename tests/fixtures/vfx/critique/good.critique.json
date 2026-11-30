@@ -1,0 +1,58 @@
+{
+  "schema": "rpg-factory.vfx-critique/1",
+  "effect": "fire-bolt",
+  "grader_session": "critic-session-7f2a",
+  "builder_session": "builder-session-41c9",
+  "references": [
+    "vfx/golden/fire-bolt/anchor-impact.png",
+    "VFX-direction-001"
+  ],
+  "rows": [
+    {
+      "id": "silhouette-read",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "bolt head reads against dusk sky"
+    },
+    {
+      "id": "value-structure",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 0.62,
+        "unit": "core-minus-fringe luminance"
+      }
+    },
+    {
+      "id": "timing-impact",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.25.png"
+      },
+      "note": "impact hold matches the reference"
+    },
+    {
+      "id": "secondary-motion",
+      "tier": "B",
+      "grade": "N/A",
+      "note": "a bolt has no secondary debris layer"
+    },
+    {
+      "id": "palette-accent",
+      "tier": "C",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "contact-sheet.png"
+      }
+    },
+    {
+      "id": "polish-sparkle",
+      "tier": "D",
+      "grade": "PASS"
+    }
+  ]
+}
