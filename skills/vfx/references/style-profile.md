@@ -31,7 +31,22 @@ Schema: `docs/schemas/kinds/vfx-style.schema.json`; skeleton: `templates/vfx/vfx
 | `outputs` | allowed output context `types`, `blend_modes`, `shaders` (globs) | `output-type`, `blend-mode`, `shader` |
 | `budgets` | per platform id: `max_alive_particles`, `max_systems`, `max_texture_memory_bytes` | `budget-capacity`, `budget-alive`, `budget-systems`, `budget-texture-memory` |
 | `capture` | `camera` (`gameplay`, `close`, `side`), `lighting` (`day`, `dusk`, `night`), `seed` | `capture-conditions` |
+| `layer_count` (optional) | `primary`, `secondary`, `ambient`: `min`/`max` render layers of an effect of that importance tier | `layer-count` |
+| `value_structure` (optional) | `min_core_to_fringe_ratio` (at least 1): core luminance over fringe luminance | `value-structure` |
+| `white_reserved` (optional) | `max_near_white_fraction` of the lit pixels; `max_outside_core_fraction` (default 0) of near-white outside the core | `white-reserved` |
+| `value_bands` (optional) | list of `{name, min, max}` in luma Y' 0..1 that every sampled colour falls in, greys included | `palette-values` |
+| `brightness_area` (optional) | `primary`, `secondary`, `ambient`: `max` of mean lit luminance x lit share of the frame | `brightness-area` |
+| `perf_budgets` (optional) | per platform id and quality tier (`High`, `Medium`, `Low`): `max_gpu_ms_p95`, `max_overdraw_p99` | `budget-gpu-ms`, `budget-overdraw` |
+| `golden` (optional) | `max_histogram_distance` (0..1) to the nearest golden anchor; `dir` of the anchors relative to the profile | `golden-histogram` |
 | `notes` | free text | none |
+
+The seven optional fields feed the capture v2 lint rows: each reads fields of the capture's `stats.json`
+(`luminance`, `colors`, `quality_tiers`, `gpu_platform`; list and meaning at the top of
+`scripts/vfx/vfx_lint_rules.py`, table in `skills/vfx-graph/references/critique.md` "Capture v2 lint rows"). A
+profile that omits a field leaves its row NOT_AVAILABLE, so a rule stays unmeasured and the reviewer grades it by eye
+and says so. A ninth row, `tier-parity`, needs no profile field: it compares the layer names and roles of two or more
+quality passes (a lower tier drops layers, never adds one or swaps a role). Luminance is luma Y' of the sRGB-encoded
+channels (Rec.709 coefficients, not linearized), the measure of the golden histograms.
 
 The remaining lint rows (`recipe-schema`, `recipe-hash`, `spec-match`) check the recipe and its spec, not a profile
 field. Each row is PASS, FAIL, WARN or NOT_AVAILABLE (its optional input is absent); the row ids come from
@@ -65,7 +80,11 @@ transfer. **[added]** marks this plugin's mapping onto the profile, not the sour
 
 Each rule says what carries it in the profile and whether a lint row (`scripts/vfx/vfx_lint_rules.py`) can FAIL it.
 **Review** means the reviewer checks it on the capture's fixed-time frames and no row sees it: report such a rule as
-reviewed or not reviewed, never as a PASS of the lint.
+reviewed or not reviewed, never as a PASS of the lint. The capture v2 rows (`value-structure`, `white-reserved`,
+`palette-values`, `brightness-area`, `layer-count`, `budget-gpu-ms`, `budget-overdraw`, `tier-parity`,
+`golden-histogram`) measure the rules that were review-only; they grade only when the profile sets their optional
+field (table above) and the capture reports the fields they read, otherwise the row is NOT_AVAILABLE and the rule
+is review again.
 
 - **Style pillars.** Three concrete, observable pillars for the game, not "stylized" or "realistic" (Keyser #1
   [00:04:44]-[00:05:54]); each is a sentence a reviewer answers yes or no on a frame.
@@ -81,14 +100,19 @@ reviewed or not reviewed, never as a PASS of the lint.
   white is reserved for UI (Keyser #3 slide [00:02:19], [00:06:29]). Never a fully saturated 255 colour (Keyser #4
   [00:06:29]).
   Carried by the `#RRGGBB` values of `palette` colours: none is `#FFFFFF`, `#000000` or a 255 channel at full
-  saturation **[added]**. Review (no row grades it).
+  saturation **[added]**, and, measured on the capture, by `value_bands` (every sampled colour of `colors` falls in
+  a named luma band; the bands leave out 0 and 1) graded by `palette-values`, and by `white_reserved` (near-white
+  share of the lit pixels, and outside the core) graded by `white-reserved`: white is reserved for UI and, at most,
+  the core. The `#RRGGBB` values of the palette itself stay review.
 - **Brightness budget per tier.** Brightness is a budget set by importance and inverse frequency: idle, basic,
   defensive, damaging, game changer, ultimate (Keyser #1 [00:12:03]-[00:14:47]); flair also depends on how many
   copies share the screen, right for 200 copies is too quiet for one hero (Keyser #1 [00:16:25]).
   Carried by `hdr_intensity.primary`, `secondary`, `ambient` and the recipe tag `tier:<name>`. **[added]** Idle is
   `ambient`, basic and defensive are `secondary`, damaging and above are `primary`, and the band maxima descend
   `primary` > `secondary` > `ambient`. Graded by the `hdr-intensity` row for HDR colours (log2 of the largest channel,
-  above 1); LDR colours and the copy count on screen are review.
+  above 1), and by `brightness_area` for what the eye sees: mean lit luminance times the lit share of the frame, a cap
+  per tier, graded by `brightness-area` (a tier with a larger cap than a more important tier is a profile bug). The
+  copy count on screen is review.
 - **Contrast where the gameplay is.** Highest contrast at the missile head and the area rim (Keyser #3 [00:08:13],
   [00:10:06]); the primary shape sits on the gameplay boundary, and a tapered visual over a square hitbox is a bug in
   the visual (Keyser #1 [00:09:11]-[00:11:55]); a bright, contrasty trail reads as a damage zone (Keyser #3
@@ -100,7 +124,9 @@ reviewed or not reviewed, never as a PASS of the lint.
   orange, red, smoky brown (Keyser #4 [00:10:35]).
   Carried by `palette.elements.<name>.ramp`, ordered core to edge: the first entry lightest and least saturated, the
   last most saturated, and the core takes the highest intensity of its tier band **[added]**. The `palette` row grades
-  the hue of each colour; ramp order, fringe saturation and the grayscale read are review.
+  the hue of each colour; `value_structure` (`min_core_to_fringe_ratio`, at least 1) carries core against fringe on
+  the captured frames, graded by `value-structure` from `luminance.core` and `luminance.fringe`. Ramp order, fringe
+  saturation and the grayscale read are review.
 - **Dissipation shorter than build-up.** Anticipation, overload at the awaited moment, time to process; dissipation is
   shorter than build-up (Keyser #5 [00:00:57]-[00:02:06], [00:18:07]). Explosions peak at the first instant,
   "intensity is not size" (Keyser #5 [00:14:34]); sharp first, soft after (Keyser #2 [00:08:10]); get in and out, a
@@ -122,7 +148,9 @@ reviewed or not reviewed, never as a PASS of the lint.
   spawning exactly at the hit and consequences spawn after causes (Shishido [00:30:00], [00:37:02]).
   Carried by `outputs.blend_modes`, which must allow `Additive` and the alpha layer's mode (`AlphaPremultiplied`), and
   by `hdr_intensity`, which caps the core. Graded by `blend-mode` (a disallowed mode) and `hdr-intensity` (an over-band
-  core); duplicates, popcorning and spawn order are review on the fixed-time frames.
+  core). The blow-out itself is measured: `white_reserved` caps the near-white share (`white-reserved`) and
+  `layer_count` bounds how many layers an effect of a tier stacks (`layer-count`). Duplicates inside the allowed
+  count, popcorning and spawn order are review on the fixed-time frames.
 
 Writing a profile: fill `purpose`, `palette`, `hdr_intensity`, `timing` and `outputs` so each rule has its carrier, and
 put the review-only rules in `notes` (the skeleton has one line per rule). Reviewing an effect: grade the review rules

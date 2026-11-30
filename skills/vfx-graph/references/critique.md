@@ -54,12 +54,29 @@ counterpart here. Re-check the VFX Graph behaviour named here when the fact move
   and not handed to the Play-mode review. A WARN is reported with its reason.
 - **Record:** write `critique.json` next to `stats.json` in the capture folder and copy its rows as a table into
   the leg's report. The schema `docs/schemas/vfx-critique.schema.json` (`rpg-factory.vfx-critique/1`) is
-  authoritative; it holds `grader_session` and `builder_session` (two different sessions, C-25), `references`
-  (the reference ids or paths compared) and `rows`. Each row: `id` (above), `tier` (the row class; the schema's enum
-  is A, B, C, D, so row E records `D`), `grade`, `evidence` (`{"frame": "<frame file>"}` or
-  `{"number": <value>, "unit": "<unit>"}`) and `note`. The asset's `spec.critique` names the file and its SHA-256;
-  check `vfx-critique` FAILs on a hash mismatch, an A or B row that is `NOT_RUN`, `N/A` without a note or without
-  evidence, any FAIL row, or a grader equal to the builder.
+  authoritative and allows no other property. Top level, all required except `effect` and `date`:
+  - `schema`: the constant `rpg-factory.vfx-critique/1`.
+  - `stats_hash`: the SHA-256 (lowercase hex) of the `stats.json` the critique graded; it must equal the asset's
+    `spec.capture.stats_hash` and the SHA-256 of the resolved `stats.json`. A new capture makes the critique STALE:
+    grade the new capture again.
+  - `grader_session` and `builder_session`: two non-empty ids that differ (C-25).
+  - `references`: at least one reference id or path the grader compared the capture with (the direction's reference
+    frames, golden anchors).
+  - `rows`: at least one row; optional `effect` (effect id or project path) and `date` (date-time).
+  Each row has `id`, `tier` (enum A, B, C, D) and `grade` (the grade enum above), plus optional `evidence` and `note`.
+  `evidence` is either `{"frame": "<file>"}` (a `stats.json` `frames[].file` or the contact sheet file; any other
+  name FAILs) or `{"number": <value>, "unit": "<unit>"}` (`unit` optional in the schema, always give it here).
+  `tier` is the row class, with one mapping: row E records `D`. The record has no recipe hash field: the recipe is
+  bound through the capture (C-14).
+  The asset's `spec.critique` is `{path, sha256}` of the file. Check `vfx-critique` requires the checklist
+  **A1-A6 and B1-B14**, each at its fixed tier A or B (`$defs.required_rows`); a missing or mis-tiered required row
+  FAILs. A7, A8, B15, B16 and the C, D, E rows are advisory for presence, but a recorded row of tier A or B follows
+  the same rules, so leave an advisory A or B row out of the record when it was not run and name it `NOT_RUN` in the
+  report. The check FAILs on: a `stats_hash` mismatch, a duplicate row id, an A or B row graded `NOT_RUN`, an A or B
+  row graded `N/A` without a `note`, an A or B row graded anything but `N/A` without `evidence`, any row graded
+  `FAIL` (any tier), a grader equal to the builder, or a `spec.critique.sha256` that no longer matches the file. A
+  `WARN` row is reported, not failed; a C or D row graded `NOT_RUN` is a warning. No critique at all FAILs unless the
+  asset's status is draft, rejected, blocked, superseded or deprecated.
 
 ## Part 1. Numbers (no eyes needed)
 
@@ -73,6 +90,30 @@ tier) and D9 (GPU p95 per quality tier).
 High; it sets the layer count and the GPU and overdraw budgets).
 Per-quality-tier numbers come from the capture v2 fields listed at the top of `scripts/vfx/vfx_lint_rules.py` and
 are graded by the vfx-lint rows named in its `RULES`; until a capture reports a field, its row is `NOT_RUN`.
+
+#### Capture v2 lint rows
+
+Nine vfx-lint rows (`scripts/vfx/vfx_lint_rules.py`, fields of `docs/schemas/vfx-capture.schema.json`) measure what
+the rubric used to leave to the eye. Run `vfx-lint` with `--stats` (and `--golden <dir>` for the last row), copy each
+row's state and evidence into the critique row it feeds, and never regrade it by eye: PASS, WARN and FAIL carry
+over, and a `NOT_AVAILABLE` row (profile field or capture field absent) is `NOT_RUN` here with the row's own
+reason, never a PASS. Luminance is luma Y' = 0.2126 R' + 0.7152 G' + 0.0722 B' of the 8-bit sRGB-encoded channels
+divided by 255 (not linearized, alpha ignored), over every captured frame of the High pass.
+
+| vfx-lint row | Capture v2 fields it reads | Profile field | Feeds |
+|---|---|---|---|
+| `layer-count` | `quality_tiers.<highest captured>.layers[]` (`name`, `role`); the recipe tag `tier:` | `layer_count.<tier>` (`min`, `max`) | B1 |
+| `value-structure` | `luminance.core`, `luminance.fringe` | `value_structure.min_core_to_fringe_ratio` | B2, A5 |
+| `white-reserved` | `luminance.near_white_fraction`, `luminance.near_white_outside_core_fraction` (`near_white_threshold` is evidence) | `white_reserved` (`max_near_white_fraction`, `max_outside_core_fraction`, default 0) | A2, A3 |
+| `palette-values` | `colors[]` (`srgb`, `share`) | `value_bands[]` (`name`, `min`, `max`, luma 0..1; greys too) | B15, A2 |
+| `brightness-area` | `luminance.mean_lit` x `luminance.lit_fraction`; the recipe tag `tier:` | `brightness_area.<tier>.max` | A2 |
+| `budget-gpu-ms` | `quality_tiers.<q>.gpu_ms.p95`, `gpu_platform` | `perf_budgets.<platform>.<q>.max_gpu_ms_p95` | D9 |
+| `budget-overdraw` | `quality_tiers.<q>.overdraw.p99` | `perf_budgets.<platform>.<q>.max_overdraw_p99` | D8 |
+| `tier-parity` | `quality_tiers.<q>.layers[]` of two or more passes | none | A8 |
+| `golden-histogram` | `luminance.histogram` (equal-width luma bins, all frames summed) | `golden` (`max_histogram_distance`, `dir`) | A3 (look drift) |
+
+`<q>` is a quality tier (High, Medium, Low); `<tier>` an importance tier (primary, secondary, ambient). A row whose
+profile field or capture field is absent is NOT_AVAILABLE, not a FAIL.
 
 ### C. Build and evidence
 
@@ -167,23 +208,27 @@ The ids follow the order of the items; C-19 and C-23 to C-25 are the honesty row
   overlapping), the alive count returns to 0 and the count of live `VisualEffect` instances returns to the count
   before the first play: a pooled instance goes back to its pool, a one-shot is destroyed after its duration, a
   loop stops when its owner stops it. Evidence: the capture or PlayMode test that counts instances before and after
-  (number, unit `instances`). The single-capture `alive.samples` reaching 0 is A4, not this row.
+  (number, unit `instances`). No vfx-lint row measures it. The single-capture `alive.samples` reaching 0 is A4, not
+  this row.
 - **D8 Overdraw p99 per quality tier [godot critique A8].** The 99th percentile of the per-pixel overdraw count
-  over the effect's frames, per quality tier, from the URP overdraw measurement of capture v2, within the profile's
-  budget for that tier and platform; Low never heavier than Medium, Medium never heavier than High. Until capture
-  reports it: `NOT_RUN`.
-- **D9 GPU p95 per quality tier [godot critique A9].** The 95th percentile of GPU frame time with the effect minus
-  the same statistic of the empty stage, on the same device, graphics API, quality tier and camera, within the
-  profile's budget for that tier and platform. A number from the Editor is labelled as an Editor number, never a
-  device number; Android counts only on Vulkan (VFX Graph does not run on GLES3). Until capture reports it:
-  `NOT_RUN`.
+  over the effect's frames, per quality tier, from the URP overdraw measurement of capture v2. Measured by vfx-lint
+  `budget-overdraw`: `quality_tiers.<q>.overdraw.p99` against `perf_budgets.<platform>.<q>.max_overdraw_p99` on every
+  platform the profile budgets. Copy its number (unit `overdraw per pixel`). Low never heavier than Medium, Medium
+  never heavier than High: a human read of the three numbers, the row does not compare tiers. Row `NOT_AVAILABLE`
+  (no profile cell or no capture field): `NOT_RUN`.
+- **D9 GPU p95 per quality tier [godot critique A9].** The 95th percentile of GPU milliseconds per frame, per
+  quality tier, on the same device, graphics API, quality tier and camera. Measured by vfx-lint `budget-gpu-ms`:
+  `quality_tiers.<q>.gpu_ms.p95` against `perf_budgets.<platform>.<q>.max_gpu_ms_p95`, graded only on the capture's
+  `gpu_platform` (the row lists the other platforms as not graded: they stay `NOT_RUN`). A number from the Editor is
+  labelled as an Editor number, never a device number; Android counts only on Vulkan (VFX Graph does not run on
+  GLES3). Name the empty-stage baseline when the capture does not subtract it. Row `NOT_AVAILABLE`: `NOT_RUN`.
 
 ### E. Budget
 
 The source's measured budgets (overdraw, draw calls, frame time, its particle and texture limits) are not copied:
 the limits are the style profile's, graded by vfx-lint `budget-capacity`, `budget-systems`,
-`budget-texture-memory` and `budget-alive`, and per quality tier by the vfx-lint GPU and overdraw budget rows (D8,
-D9). Draw calls are not measured by `capture` (`capture.md` "Determinism and limits"): a human-review item, never a
+`budget-texture-memory` and `budget-alive`, and per quality tier by `budget-overdraw` (D8) and `budget-gpu-ms` (D9)
+from the profile's `perf_budgets`. Draw calls are not measured by `capture` (`capture.md` "Determinism and limits"): a human-review item, never a
 PASS. A profile with no Low-tier budget yet is graded against the mobile defaults [vuthelong mobile]: at most 60
 alive particles at the peak (more than 120 is FAIL), textures at most 512 px; such a grade is at best WARN and says
 which defaults it used.
@@ -212,12 +257,15 @@ still active" [Keyser].
   A chain bolt starts at the source socket and ends at each target socket (`stats.json` `binders`, `characters`).
 - **A2 Brightness follows importance.** `tier:` tag in `meta.tags`; vfx-lint `hdr-intensity` (HDR peak inside
   the style profile's band for the tier); `max_luminance` and `mean_luminance` of the contact frame against other
-  effects captured with the same camera, lighting and seed. A frequent effect is never brighter than a rare
-  damaging one; ultimates are "in and out fast" [Keyser].
+  effects captured with the same camera, lighting and seed; vfx-lint `brightness-area` (mean lit luminance x lit
+  share of the frame under the tier's `brightness_area` cap), `white-reserved` (near-white share of the lit pixels
+  under `white_reserved`) and `palette-values` (sampled colours inside the profile's `value_bands`). A frequent
+  effect is never brighter than a rare damaging one; ultimates are "in and out fast" [Keyser].
 - **A3 Reads in context.** On the contact sheet at `gameplay` distance, under `day` and `night` (the profile's
   lighting set): one clear focal point and a strong silhouette at the busiest frame, not mush [Nordeus; vuthelong
   craft]; not a white blob from stacked additive HDR, not a flat card [godot critique B2]; not lost against the
-  day backdrop, not a white blow-out at night (`max_luminance` at 1 over a large area of the frame). Many copies at
+  day backdrop, not a white blow-out at night (`max_luminance` at 1 over a large area of the frame; vfx-lint
+  `white-reserved`, `golden-histogram` for a look that drifted from every approved effect). Many copies at
   the game's real spacing: capture cannot stage them, so this is a human-review item in the Showcase [Keyser:
   context sets the amount].
 - **A4 In and out in time.** `stats.json` `duration_seconds` close to `meta.duration_seconds`; `alive.samples`
@@ -236,17 +284,21 @@ still active" [Keyser].
   contact time [vuthelong craft].
 - **A8 Tier parity [godot critique B9].** At the same fixed times, Low and Medium keep High's read order (A7),
   phase timing and silhouette with fewer layers or particles: a lower tier drops layers, never adds one or swaps a
-  layer's role (vfx-lint tier-parity row). Evidence: one frame per tier at the contact and spread phases. Parity
-  without the frames of each tier is `NOT_RUN` (C-24).
+  layer's role. The vfx-lint `tier-parity` row measures that half from `quality_tiers.<q>.layers[]` (FAIL when a
+  lower pass adds a layer name the higher pass lacks or gives a layer another role; it lists the dropped layers);
+  read order, timing and silhouette stay on the frames. Evidence: the row result plus one frame per tier at the
+  contact and spread phases. Parity without the frames of each tier is `NOT_RUN` (C-24).
 
 ### B. Craft [Sirhaian; Gabriel Aguiar; Hovl; Truempler; Orson Favrel]
 
 - **B1 Layers, one job each.** Flash, core, shockwave, sparks, debris, smoke or dust, ground mark: each is its own
   output (named by its job in the recipe `label`, so `inspect` `outputs[].label` lists them) and visible in the
-  stepped frames with a reason to exist [Sirhaian, Gabriel]. "A good hit is 4-7 layers ... One emitter with a nice
+  stepped frames with a reason to exist [Sirhaian, Gabriel]. vfx-lint `layer-count` grades the number of layers
+  against the profile's `layer_count` for the tier. "A good hit is 4-7 layers ... One emitter with a nice
   texture looks like a sticker" [vuthelong craft].
 - **B2 Contrast.** A white-hot core (small, additive, short) over a tinted glow (bigger, softer, lower alpha) over
-  the coloured body; saturated colour only at the edges and in what fades last [vuthelong craft]. A dark or
+  the coloured body; saturated colour only at the edges and in what fades last [vuthelong craft]. vfx-lint
+  `value-structure` grades core luminance over fringe luminance against `value_structure`. A dark or
   alpha-blended body under the additive layers so they have contrast; the glow draws last [Sirhaian]. Draw order
   is the asset's Output Render Order (asset inspector), which `inspect` does not report: a human-review item, with
   the frame that shows the order.
@@ -296,7 +348,8 @@ still active" [Keyser].
   features, not VFX: the `vfx-spec` handoff names them and the person checks them in the Showcase.
 - **B15 Smoke and dust value [godot critique B8].** Alpha-blended smoke and dust sit in the profile's mid value
   band against the scene under `day` and `night`: never near black or near white compared with the backdrop, never
-  additive over a light background (it turns into fog) [vuthelong craft].
+  additive over a light background (it turns into fog) [vuthelong craft]. vfx-lint `palette-values` grades the
+  sampled colours against the profile's `value_bands`.
 - **B16 Quad fill [godot critique B10].** At the peak frame no big layered quads cover much of the screen, and no
   quad is much larger than the visible part of its texture (trim the texture or shrink the quad). It is the frame
   side of D8 (the [vuthelong mobile] quad-cover numbers measure its own stand-in unit and are dropped).
@@ -342,8 +395,9 @@ Rows of class C, graded last; they make the grades above trustworthy [godot crit
   `NOT_RUN`, not a PASS.
 - **C-24 Parity only with frames.** A claim that tiers, platforms or lightings match (A8, `day` and `night`) needs
   the frames of each; an effect tuned by eye on one tier or one platform is re-checked on the others. No frames:
-  `NOT_RUN`.
+  `NOT_RUN`. The `tier-parity` lint row compares layer names and roles only; it is not a parity claim on its own.
 - **C-25 Grader is not the builder.** `grader_session` differs from `builder_session` and both are set; a builder
-  grading its own effect is FAIL (check `vfx-critique`).
+  grading its own effect is FAIL (check `vfx-critique`). The record's `stats_hash` is the SHA-256 of the graded
+  capture's `stats.json`; a recapture voids the critique.
 - **Not run is never a pass.** Name every row graded `NOT_RUN` in the report (device GPU, Low-tier capture,
   overdraw pass, Showcase review) with its command and reason; a verdict over `NOT_RUN` rows is not a PASS.

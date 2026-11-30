@@ -16,5 +16,10 @@
 ### Changed
 
 - **vfx-style template.** `timing.dissipation.max` changes from 0.8 to 0.5: dissipation stays shorter than build-up.
+  It also fills the optional profile fields of the capture v2 lint rows (`layer_count`, `value_structure`,
+  `white_reserved`, `value_bands`, `brightness_area`, `perf_budgets`, `golden`) with unmeasured starting values.
+- **critique.md.** The record section follows `rpg-factory.vfx-critique/1` and the Numbers rows name the vfx-lint
+  rows that measure them (layer-count, value-structure, white-reserved, palette-values, brightness-area,
+  budget-gpu-ms, budget-overdraw, tier-parity, golden-histogram).
 - **vfx-production.md.** Names `critique.md` (it named the removed `vfxgraph-review.md`) and the new sections.
 - **techniques.md.** No longer cites a machine-local pipeline state directory.
