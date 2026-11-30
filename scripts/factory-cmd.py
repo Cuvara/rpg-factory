@@ -37,10 +37,11 @@
                                           scripts/vfx/vfx_plan.py: the five production steps of one VFX effect
                                           (style, textures, recipe, capture, record), what is missing, next
                                           steps (exit 3 = NEEDS_CONTEXT)
-  vfx-lint [--json] --style FILE --recipe FILE [--inspect FILE] [--stats FILE] [--spec FILE]
+  vfx-lint [--json] --style FILE --recipe FILE [--inspect FILE] [--stats FILE] [--spec FILE] [--golden DIR]
                                           scripts/vfx/vfx_style.py lint, read-only: a recipe against the vfx-style
                                           profile; a relative --style/--spec resolves under the authoring repo;
-                                          --out/--output/--write refused; exit 1 = a FAIL, 3 = input missing
+                                          --golden supplies anchor histograms; --out/--output/--write refused;
+                                          exit 1 = a FAIL, 3 = input missing
   help [--json]                           every command with its arguments, an example, the Claude form
                                           (/rpg-factory:<verb>) and the Codex form (python3 -B ...)
 
@@ -344,7 +345,7 @@ def cmd_assetgen(raw):
 
 VFX_VERBS = ("vfx-plan", "vfx-lint")
 VFX_PLAN_VALUE_OPTS = ("--effect", "--root", "--project", "--style", "--spec", "--asset", "--gen-run", "--captures", "--lint")
-VFX_LINT_VALUE_OPTS = ("--style", "--recipe", "--inspect", "--stats", "--spec")
+VFX_LINT_VALUE_OPTS = ("--style", "--recipe", "--inspect", "--stats", "--spec", "--golden")
 VFX_WRITING_OPTS = ("--out", "--output", "--write")
 
 
@@ -612,9 +613,9 @@ VERBS = [  # help: one entry per verb; read_only is False only where the verb ru
                                  "[--asset <id|file>] [--gen-run <id>]... [--captures <dir>] [--lint <file>] <request>",
      "read_only": True, "example": "vfx-plan --json --effect fire-burst --project C:/Game/Packages/vfx",
      "summary": "VFX production plan: state of the five steps (style, textures, recipe, capture, record) of one effect and what is missing"},
-    {"verb": "vfx-lint", "args": "[--json] --style <profile> --recipe <file> [--inspect <file>] [--stats <file>] [--spec <file>]",
-     "read_only": True, "example": "vfx-lint --style vfx/styles/house.md --recipe FireBurst.vfxrecipe.json --json",
-     "summary": "lint one VFX recipe against the project's vfx-style profile (read-only; refuses --out); a relative --style or --spec resolves under the authoring repo"},
+    {"verb": "vfx-lint", "args": "[--json] --style <profile> --recipe <file> [--inspect <file>] [--stats <file>] [--spec <file>] [--golden <dir>]",
+     "read_only": True, "example": "vfx-lint --style vfx/styles/house.md --recipe FireBurst.vfxrecipe.json --golden vfx/golden/fire-burst --json",
+     "summary": "lint one VFX recipe against the project's vfx-style profile (read-only; --golden supplies anchor histograms for golden-histogram); a relative --style or --spec resolves under the authoring repo"},
     {"verb": "help", "args": "[--json]", "read_only": True, "example": "help --json",
      "summary": "this list; no slash command - agents and Codex discover the commands here"},
 ]
