@@ -89,5 +89,124 @@
   512
  ],
  "probe_interval": 0.05,
- "settle_frames": 62
+ "settle_frames": 62,
+ "luminance": {
+  "core": 0.8,
+  "fringe": 0.3,
+  "lit_fraction": 0.12,
+  "mean_lit": 0.45,
+  "near_white_threshold": 0.95,
+  "near_white_fraction": 0.01,
+  "near_white_outside_core_fraction": 0.0,
+  "histogram": [
+   0.62,
+   0.14,
+   0.09,
+   0.06,
+   0.04,
+   0.03,
+   0.015,
+   0.005
+  ]
+ },
+ "colors": [
+  {
+   "srgb": "#FFE2A8",
+   "share": 0.1
+  },
+  {
+   "srgb": "#FF8A2A",
+   "share": 0.35
+  },
+  {
+   "srgb": "#C8321E",
+   "share": 0.3
+  },
+  {
+   "srgb": "#3A3430",
+   "share": 0.2
+  },
+  {
+   "srgb": "#6E6E6E",
+   "share": 0.05
+  }
+ ],
+ "gpu_platform": "windows",
+ "quality_tiers": {
+  "High": {
+   "layers": [
+    {
+     "name": "core",
+     "role": "core"
+    },
+    {
+     "name": "glow",
+     "role": "glow"
+    },
+    {
+     "name": "sparks",
+     "role": "sparks"
+    },
+    {
+     "name": "smoke",
+     "role": "smoke"
+    }
+   ],
+   "gpu_ms": {
+    "p50": 0.4,
+    "p95": 0.6
+   },
+   "overdraw": {
+    "p50": 2.0,
+    "p99": 5.0
+   },
+   "draw_calls": 4
+  },
+  "Medium": {
+   "layers": [
+    {
+     "name": "core",
+     "role": "core"
+    },
+    {
+     "name": "glow",
+     "role": "glow"
+    },
+    {
+     "name": "sparks",
+     "role": "sparks"
+    }
+   ],
+   "gpu_ms": {
+    "p50": 0.3,
+    "p95": 0.45
+   },
+   "overdraw": {
+    "p50": 1.6,
+    "p99": 3.5
+   },
+   "draw_calls": 3
+  },
+  "Low": {
+   "layers": [
+    {
+     "name": "core",
+     "role": "core"
+    },
+    {
+     "name": "glow",
+     "role": "glow"
+    }
+   ],
+   "gpu_ms": {
+    "p50": 0.2,
+    "p95": 0.3
+   },
+   "overdraw": {
+    "p50": 1.2,
+    "p99": 2.5
+   },
+   "draw_calls": 2
+  }
+ }
 }

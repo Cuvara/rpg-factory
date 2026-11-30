@@ -3,23 +3,30 @@
 
 Usage: vfx_style.py show --style <profile>
        vfx_style.py lint --style <profile> --recipe <file> [--inspect <file>] [--stats <file>] [--spec <file>]
+                         [--golden <dir>]
 
 <profile> is a vfx-style artifact (docs/schemas/kinds/vfx-style.schema.json): a .md file with a ---json front
 matter, a .json artifact (its spec is the profile) or a .json spec body. show prints rpg-factory.vfx-style/1
 {schema, source, artifact, profile}: the profile with its defaults filled in (timing.sum_tolerance_seconds 0.01,
 textures.linear_textures [], textures.channel_packing {}). lint reads the com.cuvara.vfx recipe
 (<Name>.vfxrecipe.json, cuvara.vfx-recipe/1) and optionally the inspect result (cuvara.vfx-inspect/1), the capture
-statistics (stats.json, cuvara.vfx-capture/1, or the final capture verb result) and the effect's vfx-spec
-artifact, and prints rpg-factory.vfx-lint/1 {schema, effect, style, inputs, element, tier, status, counts, rows}.
-inputs is {recipe: {path, sha256}, inspect, stats, spec}: the paths as given (null when absent) and the recipe's
-SHA-256 (of the file bytes, as in the recipe-hash rule), the one place that binds a lint result to its recipe
-(scripts/vfx/vfx_plan.py reads it). rows holds one row {id, state: PASS|FAIL|WARN|NOT_AVAILABLE, evidence: [text]}
-per rule (scripts/vfx/vfx_lint_rules.py):
+statistics (stats.json, cuvara.vfx-capture/1, or the final capture verb result), the effect's vfx-spec artifact
+and the golden anchors (--golden: a folder of <anchor id>/histogram.json, rpg-factory.vfx-luma-histogram/1, or
+one anchor folder; without it the profile golden.dir, relative to the profile file), and prints rpg-factory.vfx-lint/1
+{schema, effect, style, inputs, element, tier, status, counts, rows}.
+inputs is {recipe: {path, sha256}, inspect, stats, spec, golden}: the paths as given (null when absent) and the
+recipe's SHA-256 (of the file bytes, as in the recipe-hash rule), the one place that binds a lint result to its
+recipe (scripts/vfx/vfx_plan.py reads it). rows holds one row {id, state: PASS|FAIL|WARN|NOT_AVAILABLE,
+evidence: [text]} per rule (scripts/vfx/vfx_lint_rules.py):
 recipe-schema, vfx-graph-version, timing-sum, timing-ratios, hdr-intensity, palette, texture-size,
 texture-flipbook-grid, texture-color-space, output-type, blend-mode, shader, budget-capacity, budget-systems,
-budget-texture-memory, budget-alive, capture-conditions, recipe-hash, spec-match. A rule is NOT_AVAILABLE when
-its optional input is absent. The effect names its element and tier in recipe meta.tags (element:<name>,
-tier:primary|secondary|ambient).
+budget-texture-memory, budget-alive, capture-conditions, recipe-hash, spec-match, and the capture v2 rows
+layer-count, value-structure, white-reserved, palette-values, brightness-area, budget-gpu-ms, budget-overdraw,
+tier-parity, golden-histogram. A rule is NOT_AVAILABLE when its optional input (an input file, a capture v2
+field or the profile field it grades against) is absent. The effect names its element and tier in recipe
+meta.tags (element:<name>, tier:primary|secondary|ambient). Present capture-v2 measurements are validated before
+grading: non-negative GPU/overdraw costs and draw counts, and fractions/luminances in [0, 1]. An invalid
+measurement FAILs its row with the field and range, even when the profile sets no threshold for it.
 Exit 0 = no FAIL, 1 = a FAIL, 3 = the style or recipe (or another named input) missing, unreadable or not of its
 format, 2 = usage. Reads only the files it is given; writes nothing; no network; needs no Unity.
 """
@@ -45,7 +52,7 @@ OBJECT_FIELDS = {"palette": ("hue_tolerance_degrees", "elements"), "hdr_intensit
                  "timing": rules.PHASES, "textures": ("max_size", "flipbook_grids", "color_space"),
                  "outputs": ("types", "blend_modes", "shaders"), "capture": ("camera", "lighting", "seed")}
 BUDGET_FIELDS = ("max_alive_particles", "max_systems", "max_texture_memory_bytes")
-COMMANDS = {"show": ("--style",), "lint": ("--style", "--recipe", "--inspect", "--stats", "--spec")}
+COMMANDS = {"show": ("--style",), "lint": ("--style", "--recipe", "--inspect", "--stats", "--spec", "--golden")}
 REQUIRED = {"show": ("--style",), "lint": ("--style", "--recipe")}
 
 
@@ -104,6 +111,108 @@ def band_problems(name, band, upper):
     return []
 
 
+def number_problem(name, value, low, high=None):
+    """A problem text when value is not a number in low..high (high None: no upper limit), else None."""
+    if not is_number(value) or value < low or (high is not None and value > high):
+        return "%s (a number >= %s)" % (name, low) if high is None else "%s (a number in %s..%s)" % (name, low, high)
+    return None
+
+
+def capture_v2_problems(body):
+    """The shape problems of the optional profile fields the capture v2 rows read (vfx_lint_rules.py docstring)."""
+    out = []
+    for key, upper in (("layer_count", None), ("brightness_area", None)):
+        if key not in body:
+            continue
+        if not isinstance(body[key], dict):
+            out.append("%s (an object per tier: %s)" % (key, ", ".join(rules.TIERS)))
+            continue
+        for tier in rules.TIERS:
+            band = body[key].get(tier)
+            if key == "layer_count":
+                out += band_problems("%s.%s" % (key, tier), band, upper) if tier in body[key] else ["%s.%s" % (key, tier)]
+            else:
+                out += [p for p in [number_problem("%s.%s.max" % (key, tier), band.get("max") if isinstance(band, dict) else None, 0)] if p]
+    if "value_structure" in body:
+        vs = body["value_structure"]
+        p = number_problem("value_structure.min_core_to_fringe_ratio", vs.get("min_core_to_fringe_ratio") if isinstance(vs, dict) else None, 1)
+        out += [p] if p else []
+    if "white_reserved" in body:
+        wr = body["white_reserved"] if isinstance(body["white_reserved"], dict) else {}
+        p = number_problem("white_reserved.max_near_white_fraction", wr.get("max_near_white_fraction"), 0, 1)
+        out += [p] if p else []
+        if "max_outside_core_fraction" in wr:
+            p = number_problem("white_reserved.max_outside_core_fraction", wr["max_outside_core_fraction"], 0, 1)
+            out += [p] if p else []
+    if "value_bands" in body:
+        bands = body["value_bands"]
+        if not isinstance(bands, list) or not bands:
+            out.append("value_bands (a list of {name, min, max} bands)")
+        else:
+            for i, b in enumerate(bands):
+                if not isinstance(b, dict) or not isinstance(b.get("name"), str) or not b["name"]:
+                    out.append("value_bands.%d.name" % i)
+                else:
+                    out += band_problems("value_bands.%s" % b["name"], b, 1)
+    if "perf_budgets" in body:
+        pb = body["perf_budgets"]
+        if not isinstance(pb, dict) or not pb:
+            out.append("perf_budgets (one platform at least)")
+        else:
+            for platform, cells in pb.items():
+                if not isinstance(cells, dict) or not cells or not set(cells) <= set(rules.QUALITY_TIERS):
+                    out.append("perf_budgets.%s (an object keyed by quality tier: %s)" % (platform, ", ".join(rules.QUALITY_TIERS)))
+                    continue
+                for tier, cell in cells.items():
+                    keys = [k for k in ("max_gpu_ms_p95", "max_overdraw_p99") if isinstance(cell, dict) and k in cell]
+                    if not keys:
+                        out.append("perf_budgets.%s.%s (max_gpu_ms_p95 or max_overdraw_p99)" % (platform, tier))
+                    out += [p for p in (number_problem("perf_budgets.%s.%s.%s" % (platform, tier, k), cell[k], 0) for k in keys) if p]
+    if "golden" in body:
+        g = body["golden"] if isinstance(body["golden"], dict) else {}
+        p = number_problem("golden.max_histogram_distance", g.get("max_histogram_distance"), 0, 1)
+        out += [p] if p else []
+        if "dir" in g and (not isinstance(g["dir"], str) or not g["dir"]):
+            out.append("golden.dir (a directory path, relative to the profile file)")
+    return out
+
+
+def golden_dir(opts, profile):
+    """(dir, source) of the golden anchors: --golden, else the profile golden.dir relative to the profile file's
+    folder, else (None, None). A --golden that is not a directory is an InputError."""
+    if "--golden" in opts:
+        if not os.path.isdir(opts["--golden"]):
+            raise InputError("golden %s: not a directory" % opts["--golden"])
+        return opts["--golden"], "--golden"
+    rel = (profile.get("golden") or {}).get("dir")
+    if not rel:
+        return None, None
+    return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(opts["--style"])), rel)), "profile golden.dir"
+
+
+def load_golden(opts, profile):
+    """The golden context of the golden-histogram rule: None, or {dir, source, anchors: [(id, anchor, error)]}.
+    A dir holding histogram.json is one anchor; otherwise every <dir>/<id>/histogram.json is one, sorted by id."""
+    path, source = golden_dir(opts, profile)
+    if path is None:
+        return None
+    shown = opts.get("--golden") or profile["golden"]["dir"]
+    if not os.path.isdir(path):
+        return {"dir": shown, "source": source, "anchors": [], "error": "%s %s is not a directory" % (source, shown)}
+    if os.path.isfile(os.path.join(path, rules.GOLDEN_FILE)):
+        found = [(os.path.basename(os.path.normpath(path)), os.path.join(path, rules.GOLDEN_FILE))]
+    else:
+        found = [(name, os.path.join(path, name, rules.GOLDEN_FILE)) for name in sorted(os.listdir(path))
+                 if os.path.isfile(os.path.join(path, name, rules.GOLDEN_FILE))]
+    anchors = []
+    for name, file in found:
+        try:
+            anchors.append((name, parse_doc(file, read_bytes(file, "golden anchor"), "golden anchor"), None))
+        except InputError as e:
+            anchors.append((name, None, str(e)))
+    return {"dir": shown, "source": source, "anchors": anchors}
+
+
 def resolve_profile(path):
     obj = parse_doc(path, read_bytes(path, "style"), "style")
     body, info = artifact_body(obj, "vfx-style", path, "style")
@@ -139,6 +248,7 @@ def resolve_profile(path):
     elif isinstance(budgets, dict):
         for platform, b in budgets.items():
             missing += ["budgets.%s.%s" % (platform, f) for f in BUDGET_FIELDS if not isinstance(b, dict) or f not in b]
+    missing += capture_v2_problems(body)
     if missing:
         raise InputError("style %s: not a vfx-style profile, missing or malformed: %s" % (path, ", ".join(missing)))
     profile = copy.deepcopy(body)
@@ -185,7 +295,7 @@ def lint(opts):
     if "--spec" in opts:
         spec, _ = artifact_body(load_input(opts["--spec"], "spec"), "vfx-spec", opts["--spec"], "spec")
     ctx = {"profile": profile, "recipe": recipe, "recipe_bytes": recipe_bytes, "inspect": inspect, "stats": stats,
-           "spec": spec}
+           "spec": spec, "golden": load_golden(opts, profile), "capture_v2_errors": rules.capture_v2_errors(stats)}
     rows = rules.run(ctx)
     counts = {s: sum(1 for r in rows if r["state"] == s) for s in ("PASS", "FAIL", "WARN", "NOT_AVAILABLE")}
     status = "FAIL" if counts["FAIL"] else "WARN" if counts["WARN"] else "PASS"
@@ -194,7 +304,8 @@ def lint(opts):
         "effect": recipe.get("id"),
         "style": {"path": opts["--style"], "artifact": info},
         "inputs": {"recipe": {"path": opts["--recipe"], "sha256": rules.recipe_sha256(recipe_bytes)},
-                   "inspect": opts.get("--inspect"), "stats": opts.get("--stats"), "spec": opts.get("--spec")},
+                   "inspect": opts.get("--inspect"), "stats": opts.get("--stats"), "spec": opts.get("--spec"),
+                   "golden": opts.get("--golden")},
         "element": rules.tag_value(recipe, "element"),
         "tier": rules.effect_tier(ctx),
         "status": status,

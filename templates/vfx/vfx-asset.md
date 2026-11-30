@@ -59,3 +59,23 @@ approved vfx-style profile with the recipe, inspect result and `--stats`, then r
 `spec.lint` = `{"state": "PASS|WARN|FAIL", "report_hash": "<SHA-256 of the lint result JSON>"}`. The template leaves
 both out on purpose: a placeholder blob revision is a FAIL of `vfx-asset-style-lint`, an absent record is a WARN while
 the asset is a draft.
+
+## Independent critique
+
+TBD: add `spec.critique` after the capture exists. A session other than the builder grades the capture against its
+references and writes an `rpg-factory.vfx-critique/1` record (`docs/schemas/vfx-critique.schema.json`) next to the
+capture's `stats.json`: `grader_session`, `builder_session`, `references` and one row per critique item
+(`id`, `tier` A|B|C|D, `grade` PASS|WARN|FAIL|N/A|NOT_RUN, `evidence` `{"frame": "<capture frame file>"}` or
+`{"number": <value>, "unit": "<unit>"}`, `note`). Then record
+`spec.critique` = `{"path": "<critique JSON path>", "sha256": "<SHA-256 of the critique JSON>"}`. Check `vfx-critique`
+FAILs when the grader is the builder, an A or B row is ungraded (NOT_RUN, or N/A without a note) or has no evidence,
+or any row is FAIL. The template leaves it out on purpose: an absent critique is a WARN while the asset is a draft and
+a FAIL past draft.
+
+## Procedural textures
+
+A texture made by a generator instead of an asset-gen run replaces its `spec.textures` entry with
+`{"source": "procedural", "id": "<texture id>", "path": "<texture file>", "sha256": "<SHA-256 of the file>",
+"provenance": "<provenance JSON path>"}`. The provenance JSON holds `generator`, `version`, `params` (object) and the
+`sha256` of the texture file; `vfx-asset-textures` FAILs when the file's SHA-256 differs from either hash or the
+provenance or one of its fields is missing.

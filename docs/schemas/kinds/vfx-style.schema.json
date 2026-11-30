@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "VFX style profile (vfx-style) spec",
-  "description": "The spec body of a vfx-style artifact: one per project, binding (binding_values true), stored under the authoring repo's vfx/style/. It fixes the look and the limits every effect of the project is graded against by scripts/vfx/vfx_style.py lint: palette and colour ramps per element, HDR intensity bands per importance tier, phase timing ratios, texture conventions, allowed outputs, blend modes and shaders, per-platform budgets, the capture viewing conditions and the asset-gen style the effect textures are generated with. Field values are compared with the com.cuvara.vfx recipe (cuvara.vfx-recipe/1), inspect output (cuvara.vfx-inspect/1) and capture statistics (cuvara.vfx-capture/1, mirror: docs/schemas/vfx-capture.schema.json).",
+  "description": "The spec body of a vfx-style artifact: one per project, binding (binding_values true), stored under the authoring repo's vfx/style/. It fixes the look and the limits every effect of the project is graded against by scripts/vfx/vfx_style.py lint: palette and colour ramps per element, HDR intensity bands per importance tier, phase timing ratios, texture conventions, allowed outputs, blend modes and shaders, per-platform budgets, the capture viewing conditions and the asset-gen style the effect textures are generated with. Field values are compared with the com.cuvara.vfx recipe (cuvara.vfx-recipe/1), inspect output (cuvara.vfx-inspect/1) and capture statistics (cuvara.vfx-capture/1, mirror: docs/schemas/vfx-capture.schema.json). The optional fields layer_count, value_structure, white_reserved, value_bands, brightness_area, perf_budgets and golden feed the capture v2 lint rows (scripts/vfx/vfx_lint_rules.py); a profile without one of them leaves its row NOT_AVAILABLE.",
   "type": "object",
   "required": [
     "purpose",
@@ -242,6 +242,138 @@
         }
       }
     },
+    "layer_count": {
+      "type": "object",
+      "required": [
+        "primary",
+        "secondary",
+        "ambient"
+      ],
+      "additionalProperties": false,
+      "description": "number of render layers (capture v2 quality_tiers.<highest captured tier>.layers) an effect of each importance tier may have; lint row layer-count",
+      "properties": {
+        "primary": {
+          "$ref": "#/$defs/count_band"
+        },
+        "secondary": {
+          "$ref": "#/$defs/count_band"
+        },
+        "ambient": {
+          "$ref": "#/$defs/count_band"
+        }
+      }
+    },
+    "value_structure": {
+      "type": "object",
+      "required": [
+        "min_core_to_fringe_ratio"
+      ],
+      "additionalProperties": false,
+      "description": "value structure: the core reads brighter than its fringe; lint row value-structure (capture v2 luminance.core and luminance.fringe)",
+      "properties": {
+        "min_core_to_fringe_ratio": {
+          "type": "number",
+          "minimum": 1,
+          "description": "smallest core luminance divided by fringe luminance"
+        }
+      }
+    },
+    "white_reserved": {
+      "type": "object",
+      "required": [
+        "max_near_white_fraction"
+      ],
+      "additionalProperties": false,
+      "description": "near-white is reserved: a small share of the lit pixels, and only in the core; lint row white-reserved (capture v2 luminance.near_white_fraction and near_white_outside_core_fraction)",
+      "properties": {
+        "max_near_white_fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "largest share of the lit pixels that may be near-white"
+        },
+        "max_outside_core_fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "largest share of the lit pixels that may be near-white outside the core; default 0"
+        }
+      }
+    },
+    "value_bands": {
+      "type": "array",
+      "minItems": 1,
+      "description": "value bands in luma Y' (Rec.709 coefficients on the sRGB-encoded channels, 0..1) every sampled colour of the capture falls in, greys and other achromatic colours too; lint row palette-values (capture v2 colors)",
+      "items": {
+        "$ref": "#/$defs/value_band"
+      }
+    },
+    "brightness_area": {
+      "type": "object",
+      "required": [
+        "primary",
+        "secondary",
+        "ambient"
+      ],
+      "additionalProperties": false,
+      "description": "brightness budget per importance tier: mean lit luminance times the lit share of the frame (capture v2 luminance.mean_lit * luminance.lit_fraction) at or under max; lint row brightness-area",
+      "properties": {
+        "primary": {
+          "$ref": "#/$defs/brightness_cap"
+        },
+        "secondary": {
+          "$ref": "#/$defs/brightness_cap"
+        },
+        "ambient": {
+          "$ref": "#/$defs/brightness_cap"
+        }
+      }
+    },
+    "perf_budgets": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "GPU time and overdraw budget per target platform id and quality tier (High, Medium, Low: the tiers of com.cuvara.vfx effect files); lint rows budget-gpu-ms (capture v2 quality_tiers.<tier>.gpu_ms.p95, graded on the capture's gpu_platform only) and budget-overdraw (quality_tiers.<tier>.overdraw.p99, graded on every platform)",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "High": {
+            "$ref": "#/$defs/perf_cell"
+          },
+          "Medium": {
+            "$ref": "#/$defs/perf_cell"
+          },
+          "Low": {
+            "$ref": "#/$defs/perf_cell"
+          }
+        }
+      }
+    },
+    "golden": {
+      "type": "object",
+      "required": [
+        "max_histogram_distance"
+      ],
+      "additionalProperties": false,
+      "description": "golden anchors: the luma histograms of approved effects (<dir>/<anchor id>/histogram.json, rpg-factory.vfx-luma-histogram/1, aggregate.bins); lint row golden-histogram grades the total variation distance of the capture histogram to the nearest anchor",
+      "properties": {
+        "max_histogram_distance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "largest total variation distance (0 identical, 1 disjoint) to the nearest golden anchor"
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "folder of the golden anchors, relative to the profile file (for example ../golden for vfx/golden/); lint --golden overrides it"
+        }
+      }
+    },
     "notes": {
       "type": "array",
       "description": "free-text guidance for authors and reviewers that the lint does not grade",
@@ -370,6 +502,79 @@
           "type": "integer",
           "minimum": 0,
           "description": "largest sum of the estimated GPU bytes of the effect's textures (inspect totals.texture_bytes)"
+        }
+      }
+    },
+    "count_band": {
+      "type": "object",
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "value_band": {
+      "type": "object",
+      "required": [
+        "name",
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "brightness_cap": {
+      "type": "object",
+      "required": [
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "perf_cell": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "max_gpu_ms_p95": {
+          "type": "number",
+          "minimum": 0,
+          "description": "largest GPU milliseconds per frame, p95"
+        },
+        "max_overdraw_p99": {
+          "type": "number",
+          "minimum": 0,
+          "description": "largest overdraw per pixel, p99 over the frames"
         }
       }
     }

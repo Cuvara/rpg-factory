@@ -114,38 +114,81 @@
     },
     "textures": {
       "type": "array",
-      "description": "one entry per game texture the effect uses: the approved gen-run output it came from and the import-texture transform that made it",
+      "description": "one entry per game texture the effect uses: the approved gen-run output it came from and the import-texture transform that made it, or a procedural texture with the provenance JSON of its generator",
       "items": {
-        "type": "object",
-        "required": [
-          "gen_run_id",
-          "output_hash",
-          "transform",
-          "game_texture_hash"
-        ],
-        "properties": {
-          "gen_run_id": {
-            "type": "string",
-            "pattern": "^AGEN-\\S+$",
-            "description": "id of the approved asset-gen run, AGEN-<run id>"
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "gen_run_id",
+              "output_hash",
+              "transform",
+              "game_texture_hash"
+            ],
+            "properties": {
+              "source": {
+                "const": "gen-run",
+                "description": "optional; an entry without source is a gen-run entry"
+              },
+              "gen_run_id": {
+                "type": "string",
+                "pattern": "^AGEN-\\S+$",
+                "description": "id of the approved asset-gen run, AGEN-<run id>"
+              },
+              "output_hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "SHA-256 of the gen-run output image (import-texture source_sha256)"
+              },
+              "transform": {
+                "type": "string",
+                "minLength": 1,
+                "description": "name of the named import-texture transform applied, for example luminance_to_alpha"
+              },
+              "game_texture_hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "SHA-256 of the game texture the transform wrote (import-texture output_sha256)"
+              }
+            },
+            "additionalProperties": false
           },
-          "output_hash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$",
-            "description": "SHA-256 of the gen-run output image (import-texture source_sha256)"
-          },
-          "transform": {
-            "type": "string",
-            "minLength": 1,
-            "description": "name of the named import-texture transform applied, for example luminance_to_alpha"
-          },
-          "game_texture_hash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$",
-            "description": "SHA-256 of the game texture the transform wrote (import-texture output_sha256)"
+          {
+            "type": "object",
+            "required": [
+              "source",
+              "path",
+              "sha256",
+              "provenance"
+            ],
+            "properties": {
+              "source": {
+                "const": "procedural"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                "description": "procedural texture id, for example ember-noise"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "path of the texture file, relative to the effect project or a registered repo root"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "SHA-256 of the texture file"
+              },
+              "provenance": {
+                "type": "string",
+                "minLength": 1,
+                "description": "path of the provenance JSON {generator, version, params, sha256} that made the texture (relative to a repo root or the texture's folder)"
+              }
+            },
+            "additionalProperties": false
           }
-        },
-        "additionalProperties": false
+        ]
       }
     },
     "lint": {
@@ -168,6 +211,27 @@
           "type": "string",
           "pattern": "^[0-9a-f]{64}$",
           "description": "SHA-256 of the lint result JSON"
+        }
+      },
+      "additionalProperties": false
+    },
+    "critique": {
+      "type": "object",
+      "description": "the independent critique of the effect's capture (rpg-factory.vfx-critique/1, docs/schemas/vfx-critique.schema.json); check vfx-critique: WARN while absent at draft, FAIL past draft",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "path of the critique JSON, next to the capture's stats.json or relative to a registered repo root"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the critique JSON"
         }
       },
       "additionalProperties": false
