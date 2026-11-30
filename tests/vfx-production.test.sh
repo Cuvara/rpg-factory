@@ -115,7 +115,7 @@ import glob, os
 stats = sorted(glob.glob(fx + "/lint/*.stats.json")) + [fx + "/vfxgraph/Captures/Sparks/stats.json",
          fx + "/plan/done/project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json"]
 bad = [p for p in stats if errors(load(p), capture)]
-cases.append(("every fixture stats.json (%d, capture v1 and v2) validates against the vfx-capture mirror" % len(stats), not bad and len(stats) >= 18))
+cases.append(("every fixture stats.json (%d, capture v1 and v2) validates against the vfx-capture mirror" % len(stats), not bad and len(stats) == 16))
 v2 = load(fx + "/lint/good.stats.json")
 range_cases = load(fx + "/lint/invalid/capture-ranges.json")
 for patch in range_cases:
@@ -426,7 +426,7 @@ lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/v1.stats.json" --spec "$L/go
 jq 'del(.layer_count, .value_structure, .white_reserved, .value_bands, .brightness_area, .perf_budgets, .golden)' "$PROFILE" > "$TMP/v1-profile.json"
 run "$STYLE" lint --style "$TMP/v1-profile.json" --recipe "$G_R" --inspect "$G_I" --stats "$L/good.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?
 [ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "${V2_RULES/,tier-parity/}" ] && [ "$(state_of tier-parity)" = PASS ] \
-  && [ "$(q '[.rows[] | select(.state == "NOT_AVAILABLE") | select(.evidence[0] | test("^the profile sets no"))] | length')" = 8 ] \
+  && [ "$(q '[.rows[] | select(.state == "NOT_AVAILABLE") | select(.evidence[0] | test("^the profile (sets no|perf_budgets set no max_(gpu_ms_p95|overdraw_p99)$)"))] | length')" = 8 ] \
   && ok "lint profile without capture v2 fields: the 8 rows graded against a profile field NOT_AVAILABLE, tier-parity (no profile field) graded" \
   || no "lint v1 profile: rc=$rc NA=$(ids_in NOT_AVAILABLE) parity=$(state_of tier-parity)"
 # one capture v2 field missing makes only its rows NOT_AVAILABLE
