@@ -14,6 +14,22 @@
     {
       "check": "registry paths exist in workspace",
       "reason": "workspace state: the game-authoring checkout is on feat/design/economy, which has no assetgen/runs/ or ui/requirements/; fails the same way on main (plan session-lows)"
+    },
+    {
+      "check": "registry facts re-probed in the repos",
+      "reason": "product repos moved Unity package and test-count facts; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
+    },
+    {
+      "check": "skill line citations point at their symbols (integration branches)",
+      "reason": "client develop refactors moved cited symbols; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
+    },
+    {
+      "check": "routing + history replay",
+      "reason": "UnityVFX history scenarios; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
+    },
+    {
+      "check": "factory-context: branch per repo",
+      "reason": "product repos checked out on feature branches; workspace drift, identical on main 48180cd (run lead ran --workspace-only there, same sub-failures)"
     }
   ],
   "tasks": [
