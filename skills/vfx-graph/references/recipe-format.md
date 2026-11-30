@@ -357,12 +357,20 @@ Each exposed type has a `Has*`, `Get*` and `Set*` triple taking `int nameID`, `s
 | `pause`, `playRate` | Freeze or scale one instance |
 | `Simulate(stepDeltaTime, stepCount = 1)` | Advance by hand: prewarm, scrub |
 | `resetSeedOnPlay`, `startSeed` | Deterministic replays (our capture uses a fixed `seed`) |
-| `aliveParticleCount`, `HasAnyAliveParticles()` | Delayed GPU readback. `vu-api` says "a few frames"; measured here up to 60 (AUTHORING Pitfalls): use for pooling or debug, never frame-exact logic |
+| `aliveParticleCount` | Delayed GPU particle-count readback. `vu-api` says "a few frames"; measured here up to 60 (AUTHORING Pitfalls): use for pooling or debug, never frame-exact logic |
+| `HasAnySystemAwake()` | Whether any system is awake; combine with the delayed alive count and the effect's lifecycle before returning an instance to its pool |
 | `culled`; `visualEffectAsset` | True when culled last frame; swapping the asset reallocates |
 
-- Pool return: `Stop()`, wait until `!HasAnyAliveParticles()` (poll in Update or a coroutine), then deactivate. Reuse:
-  activate, `Reinit()`, set properties, `Play()`. Events sent while the component is disabled are lost.
-- Source: `vu-api` Playback and time; `vu-skill` Driving from C#, Performance.
+- Pool return: after the effect has started, call `Stop()` and allow its authored particle and child-system lifetimes
+  to finish. Poll in Update or a coroutine until `!vfx.HasAnySystemAwake()` and `vfx.aliveParticleCount == 0`, then
+  deactivate. An initial zero, a culled or non-simulating effect, or a delayed GPU readback is not proof of completion;
+  counts from GPU-event systems are unreliable (see `capture.md` "Determinism and limits"). Keep the lifecycle
+  duration as a guard and verify completion in PlayMode. Reuse: activate, `Reinit()`, set properties, `Play()`. Events
+  sent while the component is disabled are lost.
+- Source: adapted `vu-api` Playback and time; `vu-skill` Driving from C#, Performance. Completion API corrected
+  against UnityCsReference `6000.6`, `Modules/VFX/Public/ScriptBindings/VisualEffect.bindings.cs`
+  ([API declarations](https://github.com/Unity-Technologies/UnityCsReference/blob/6000.6/Modules/VFX/Public/ScriptBindings/VisualEffect.bindings.cs));
+  API names verified, no Unity source text copied.
 
 ### Events and payloads
 

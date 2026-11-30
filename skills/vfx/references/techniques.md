@@ -338,10 +338,15 @@ these are the craft rules behind them.
 - Overdraw (translucent layers covering one pixel) is the real cost, not particle count. Prefer one large quad with a
   good texture to many overlapping ones. (AT "Budgets"; SC Damjanov)
 - Mobile starting point: under about 50 alive particles per effect, 3-4 systems, no lights, soft particles off, large
-  quads brief. Desktop and console: hundreds per effect; move a system to GPU simulation only when it sustains well
-  over a hundred particles. Fewer systems beats fewer particles: one system can feed several outputs. (AT "Budgets")
-- Effects spawned often use fixed (manual or recorded) bounds, not automatic ones recalculated every frame; confirm the
-  setting name with `catalog`. (AT "Budgets")
+  quads brief. Desktop and console: hundreds per effect as a starting point, then measure against the profile's device
+  budgets. VFX Graph particle simulation always uses GPU compute: size Initialize capacity for the measured alive peak
+  plus burst headroom, and cut unnecessary systems and overdraw. One system can feed several outputs. A low-end target
+  without compute needs a separate Shuriken/CPU particle fallback, decided in scope before graph authoring.
+  (Adapted AT "Budgets": dropped Niagara's CPU/GPU simulation switch threshold; VFX Graph capacity and fallback
+  mapping from `recipe-format.md` "VFX Graph rules".)
+- Effects spawned often use fixed `Manual` bounds that enclose their full travel, rather than automatic bounds
+  recalculated every frame; confirm the setting name with `catalog`. (Adapted AT "Budgets": use VFX Graph's manual
+  bounds; UnityVFX AUTHORING.md "Pitfalls", "The default bounds mode warns on every build"; no `Recorded` default.)
 - Texture sizes: 64-128 px for sparks and dots, 128-256 for glows, rings and smoke, 512 only for big ground marks.
   (VM "Procedural textures")
 - Quality-tier gates (VQ "Quality tiers" and "Mobile specifics"), each checked on the lowest tier the style profile

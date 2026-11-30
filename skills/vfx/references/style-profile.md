@@ -24,7 +24,7 @@ Schema: `docs/schemas/kinds/vfx-style.schema.json`; skeleton: `templates/vfx/vfx
 | `purpose` | the game, art direction and effects the profile covers | none (review) |
 | `assetgen_style` | asset-gen style id the effect textures are generated with | none (asset-gen step) |
 | `vfx_graph` | VFX Graph `major.minor` every recipe and capture targets | `vfx-graph-version` |
-| `palette` | `hue_tolerance_degrees`, `elements.<name>.colors` (`#RRGGBB`) and `ramp` | `palette` |
+| `palette` | `hue_tolerance_degrees`, `elements.<name>.colors` (`#RRGGBB`) and `ramp` (colour names in birth-to-death order) | `palette` |
 | `hdr_intensity` | `primary`, `secondary`, `ambient` bands (`min`/`max`, log2 of the largest channel) | `hdr-intensity` |
 | `timing` | `anticipation`, `impact`, `dissipation` share bands of the duration; `sum_tolerance_seconds` | `timing-sum`, `timing-ratios` |
 | `textures` | `max_size`, `flipbook_grids`, `channel_packing`, `color_space`, `linear_textures` | `texture-size`, `texture-flipbook-grid`, `texture-color-space` |
@@ -122,11 +122,13 @@ is review again.
   white (Keyser #4 [00:12:46]-[00:14:27]); a dark saturated halo supports the core (Keyser #4 [00:19:55]); good values
   can hide bad saturation, so check saturation under a correct grayscale (Keyser #4 [00:15:36]); fire runs hot core,
   orange, red, smoky brown (Keyser #4 [00:10:35]).
-  Carried by `palette.elements.<name>.ramp`, ordered core to edge: the first entry lightest and least saturated, the
-  last most saturated, and the core takes the highest intensity of its tier band **[added]**. The `palette` row grades
-  the hue of each colour; `value_structure` (`min_core_to_fringe_ratio`, at least 1) carries core against fringe on
-  the captured frames, graded by `value-structure` from `luminance.core` and `luminance.fringe`. Ramp order, fringe
-  saturation and the grayscale read are review.
+  Carried by named roles in `palette.elements.<name>.colors`: `core` is lightest and least saturated, `body` carries
+  the main colour, and `edge` the saturated fringe; the core takes the highest intensity of its tier band **[added]**.
+  Describe these spatial roles in `notes`. The separate `ramp` lists colour names in temporal birth-to-death order
+  (`docs/schemas/kinds/vfx-style.schema.json`, element definition); it does not define spatial placement. The `palette`
+  row grades the hue of each colour; `value_structure` (`min_core_to_fringe_ratio`, at least 1) carries core against
+  fringe on the captured frames, graded by `value-structure` from `luminance.core` and `luminance.fringe`. Spatial role
+  placement, fringe saturation and the grayscale read are review.
 - **Dissipation shorter than build-up.** Anticipation, overload at the awaited moment, time to process; dissipation is
   shorter than build-up (Keyser #5 [00:00:57]-[00:02:06], [00:18:07]). Explosions peak at the first instant,
   "intensity is not size" (Keyser #5 [00:14:34]); sharp first, soft after (Keyser #2 [00:08:10]); get in and out, a
