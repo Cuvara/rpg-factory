@@ -179,7 +179,10 @@
         "templates/vfx/vfx-style.md",
         "tests/vfx-workflow.test.sh",
         "tests/run-all.sh",
-        "tests/affected.py"
+        "tests/affected.py",
+        "scripts/vfx/vfx_style.py",
+        "scripts/checks/domains/vfx.py",
+        "tests/artifacts.test.sh"
       ],
       "exclusions": [],
       "deps": [
@@ -194,7 +197,8 @@
         "tests/routing.test.sh",
         "tests/vfx-plan.test.sh",
         "tests/vfx-workflow.test.sh",
-        "tests/commands.test.sh"
+        "tests/commands.test.sh",
+        "tests/artifacts.test.sh"
       ],
       "acceptance": [
         "vfx_plan.py reports the eight steps; the critic step cannot be DONE with grader == builder",
