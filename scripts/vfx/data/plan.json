@@ -33,7 +33,8 @@
   "spec_module": "authoring.vfx-spec",
   "asset_module": "authoring.vfx-asset",
   "gen_run_contract": "assetgen-to-vfx",
-  "gen_run_domain": "assetgen"
+  "gen_run_domain": "assetgen",
+  "direction_module": "authoring.vfx-direction"
  },
  "defaults": {
   "style_dir": "vfx/style/",
@@ -41,18 +42,26 @@
   "asset_dir": "vfx/assets/",
   "gen_run_dir": "assetgen/runs/",
   "approvals_dir": "approvals/",
-  "captures_dir": "Captures/"
+  "captures_dir": "Captures/",
+  "direction_dir": "vfx/directions/",
+  "references_dir": "vfx/references/"
  },
  "kinds": {
   "style": "vfx-style",
   "spec": "vfx-spec",
   "asset": "vfx-asset",
-  "gen_run": "gen-run"
+  "gen_run": "gen-run",
+  "direction": "vfx-direction"
  },
  "schemas": {
   "recipe": "cuvara.vfx-recipe/1",
-  "capture": "cuvara.vfx-capture/1",
-  "lint": "rpg-factory.vfx-lint/1"
+  "capture": [
+   "cuvara.vfx-capture/1"
+  ],
+  "lint": "rpg-factory.vfx-lint/1",
+  "effect": "cuvara.vfx-effect/1",
+  "reference": "rpg-factory.vfx-reference/1",
+  "critique": "rpg-factory.vfx-critique/1"
  },
  "recipe_suffix": ".vfxrecipe.json",
  "asset_suffix": ".vfx",
@@ -98,7 +107,8 @@
   "NEEDS_APPROVAL": "the output is finished but has no approval record for its current revision (only a person approves)",
   "STALE": "the output is bound to another revision of its input (a capture of an older recipe, an approval of an older revision, a hash that does not match the asset)",
   "FAIL": "the step's own check failed (lint FAIL rows)",
-  "BLOCKED": "the output is blocked, rejected, deprecated or superseded"
+  "BLOCKED": "the output is blocked, rejected, deprecated or superseded",
+  "NOT_AVAILABLE": "a required input to grade the step is unavailable"
  },
  "steps": [
   {
@@ -109,32 +119,69 @@
    "action": "author the project's vfx-style profile from templates/vfx/vfx-style.md under the authoring vfx style path, check it with scripts/vfx/vfx_style.py show, then ask a person to approve it (binding_values: an approval record is required)"
   },
   {
-   "id": "textures",
-   "title": "Texture gen-runs approved",
-   "lead_domain": "assetgen",
-   "lead_skill": "asset-gen",
-   "action": "generate the effect textures with rpg-factory:asset-gen (a vfx purpose and the profile's assetgen_style), have a person approve each gen-run, and cite each AGEN-<run id> in the sources of the effect's vfx-spec"
-  },
-  {
-   "id": "recipe",
-   "title": "Recipe and built asset",
+   "id": "look-target",
+   "title": "Reference board and texture sources approved",
    "lead_domain": "vfx",
    "lead_skill": "vfx",
-   "action": "write <Name>.vfxrecipe.json (cuvara.vfx-recipe/1, id = the effect id) in the effect folder and build it with com.cuvara.vfx Tools~/vfxcli.py build, which writes <Name>.vfx next to it (authoring and building use rpg-factory:vfx-graph; a change to the com.cuvara.vfx package itself goes through rpg-factory:unity-package)"
+   "action": "show the owner the reference board (stored frames for anticipation, contact, spread and decay) and the texture sources together; use rpg-factory:asset-gen for art gen-runs and provenance for procedural data maps. After the owner's explicit yes in chat, the run lead runs approve-record for each gen-run and sets the refs to approved, in one SSH-signed commit with the owner's key; no agent approves on its own"
+  },
+  {
+   "id": "compose",
+   "title": "Composition, recipe and built asset",
+   "lead_domain": "vfx",
+   "lead_skill": "vfx",
+   "action": "compose <Name>.vfxeffect.json (cuvara.vfx-effect/1) from the module library with Tools~/vfxcli.py compose into <Name>.vfxrecipe.json, then build <Name>.vfx with rpg-factory:vfx-graph; raw ops only inside a new module with tests; package defects go through rpg-factory:unity-package"
   },
   {
    "id": "capture",
-   "title": "Capture and lint",
+   "title": "Capture bound to the current recipe",
    "lead_domain": "vfx",
    "lead_skill": "vfx",
-   "action": "capture the built effect with Tools~/vfxcli.py capture at the profile's camera, lighting and seed, then run scripts/vfx/vfx_style.py lint --style <profile> --recipe <recipe> --inspect <inspect> --stats <stats.json> and save its JSON next to stats.json as vfx-lint.json; a person reviews the contact sheet (HUMAN_REQUIRED); a capture or catalog defect in the com.cuvara.vfx package goes through rpg-factory:unity-package, not an edit in this step"
+   "action": "capture the built effect with Tools~/vfxcli.py capture at the profile's camera, lighting and seed, retaining stats.json and frames for each quality tier; capture and catalog defects go through rpg-factory:unity-package with rpg-factory:vfx-graph"
+  },
+  {
+   "id": "critic",
+   "title": "Independent critic of the current capture",
+   "lead_domain": "vfx",
+   "lead_skill": "vfx",
+   "action": "give a fresh session that never saw the recipe or the builder's report only the frames, the stored references, the golden anchors and the rubric; use Codex when available, else a SAME_MODEL fresh context; record grader_session, builder_session, grader_model and CROSS_MODEL or SAME_MODEL independence in critique.json bound to the current stats_hash"
+  },
+  {
+   "id": "lint",
+   "title": "Style, performance and golden lint",
+   "lead_domain": "vfx",
+   "lead_skill": "vfx",
+   "action": "run scripts/vfx/vfx_style.py lint --style <profile> --recipe <recipe> --inspect <inspect> --stats <stats.json> --golden <anchor>; save vfx-lint.json for the current recipe and capture, including budget-gpu-ms, budget-overdraw, tier-parity and golden-histogram; resolve every FAIL and missing performance or golden row"
+  },
+  {
+   "id": "review",
+   "title": "Owner Play-mode review with the review kit",
+   "lead_domain": "vfx",
+   "lead_skill": "vfx",
+   "action": "show the owner Tools~/vfxcli.py review <effect>: Showcase station, side-by-side sheet, critique, lint and perf per tier, and replay; vfx-visual-review is human-only. After the person's explicit yes for this asset revision, the run lead runs approve-record and makes the SSH-signed commit with the owner's key; no agent approves on its own"
   },
   {
    "id": "record",
    "title": "vfx-asset delivery record",
    "lead_domain": "vfx",
    "lead_skill": "vfx",
-   "action": "write the vfx-asset record from templates/vfx/vfx-asset.md: asset_path of the built effect, its content hash, the capture stats, the checks run (vfx-lint), sources citing the vfx-spec and the gen-runs; then take it through review"
+   "action": "write the vfx-asset record from templates/vfx/vfx-asset.md: built asset path and hash, capture, style, procedural provenance or approved gen-runs, critique and lint evidence; cite the vfx-spec and gen-runs at their current revisions"
   }
- ]
+ ],
+ "capture_schema_note": "UnityVFX Schemas~/vfx-capture.schema.json defines cuvara.vfx-capture/1 only. Capture-v2 measurements and quality_tiers can accompany that version; do not invent cuvara.vfx-capture/2 before the engine schema defines it.",
+ "effect_suffix": ".vfxeffect.json",
+ "critique_file": "critique.json",
+ "reference_phases": [
+  "anticipation",
+  "contact",
+  "spread",
+  "decay"
+ ],
+ "required_lint_rows": [
+  "budget-gpu-ms",
+  "budget-overdraw",
+  "tier-parity",
+  "golden-histogram"
+ ],
+ "review_gate": "vfx-visual-review"
 }

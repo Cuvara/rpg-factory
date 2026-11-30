@@ -1,0 +1,195 @@
+{
+  "schema": "rpg-factory.vfx-critique/1",
+  "effect": "fire-bolt",
+  "stats_hash": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a",
+  "grader_session": "critic-fixture",
+  "builder_session": "builder-fixture",
+  "references": [
+    "fire-bolt-anticipation-fixture",
+    "fire-bolt-contact-fixture",
+    "fire-bolt-spread-fixture",
+    "fire-bolt-decay-fixture"
+  ],
+  "rows": [
+    {
+      "id": "A1",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "A2",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "A3",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "A4",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "A5",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "A6",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B1",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B2",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B3",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B4",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B5",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B6",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B7",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B8",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B9",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B10",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B11",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B12",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B13",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    },
+    {
+      "id": "B14",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "number": 1,
+        "unit": "synthetic fixture"
+      }
+    }
+  ]
+}

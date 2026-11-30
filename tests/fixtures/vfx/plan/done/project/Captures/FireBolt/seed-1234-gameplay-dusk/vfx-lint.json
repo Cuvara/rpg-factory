@@ -25,10 +25,10 @@
  "tier": "primary",
  "status": "WARN",
  "counts": {
-  "PASS": 13,
+  "PASS": 17,
   "FAIL": 0,
   "WARN": 2,
-  "NOT_AVAILABLE": 13
+  "NOT_AVAILABLE": 9
  },
  "rows": [
   {
@@ -216,30 +216,30 @@
   },
   {
    "id": "budget-gpu-ms",
-   "state": "NOT_AVAILABLE",
+   "state": "PASS",
    "evidence": [
-    "the profile perf_budgets set no max_gpu_ms_p95"
+    "Synthetic planner fixture: completed budget-gpu-ms"
    ]
   },
   {
    "id": "budget-overdraw",
-   "state": "NOT_AVAILABLE",
+   "state": "PASS",
    "evidence": [
-    "the profile perf_budgets set no max_overdraw_p99"
+    "Synthetic planner fixture: completed budget-overdraw"
    ]
   },
   {
    "id": "tier-parity",
-   "state": "NOT_AVAILABLE",
+   "state": "PASS",
    "evidence": [
-    "the capture has no quality_tiers (capture v2: one pass per quality tier)"
+    "Synthetic planner fixture: completed tier-parity"
    ]
   },
   {
    "id": "golden-histogram",
-   "state": "NOT_AVAILABLE",
+   "state": "PASS",
    "evidence": [
-    "the profile sets no golden"
+    "Synthetic planner fixture: completed golden-histogram"
    ]
   }
  ]
