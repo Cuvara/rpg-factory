@@ -214,6 +214,130 @@ def available(pipe, plan):
     return out
 
 
+# Codex hook trust (openai/codex at commit 86581fdabe44, near rust-v0.172.0): the user config keeps one
+# `[hooks.state.'<key>']` entry per handler, key `<key_source>:<event>:<group index>:<handler index>`
+# (hooks::hook_key, codex-rs/hooks/src/lib.rs), event in snake_case. The key_source of plugin hooks is
+# `<plugin_id>:<path relative to the plugin root>` (declarations::plugin_hook_key_source); the exact plugin_id is
+# unconfirmed, so `rpg-factory` and `rpg-factory@<marketplace>` both match. A per-checkout key with the absolute path
+# of the hooks file is accepted too. The stored hash is never computed, compared or printed.
+CODEX_HOOKS = 'hooks/codex-hooks.json'
+_TRUST_STEP = ("one-time trust step: start `codex` once in {checkout} and accept 'Hooks need review' for the plugin's "
+               "own " + CODEX_HOOKS + " only (never hooks this repo does not own), or mark Codex down with "
+               "`agents --down codex` and dispatch on Claude")
+
+
+def _snake(event):
+    return re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', str(event)).lower()
+
+
+def _norm_path(path):
+    p = str(path).replace('\\', '/')
+    if p.startswith('//?/'):
+        p = p[4:]
+    m = re.match(r'^/([A-Za-z])(/|$)', p)
+    if m and os.name == 'nt':
+        p = m.group(1) + ':' + p[2:]
+    if re.match(r'^[A-Za-z]:', p):
+        p = p[0].upper() + p[1:]
+    p = p.rstrip('/') or p
+    return p.casefold() if os.name == 'nt' or re.match(r'^[A-Z]:', p) else p
+
+
+def _expected_hooks(hooks_file):
+    """[(Event, snake_event, group index, handler index)] declared by a Codex hooks file; ValueError when the file
+    does not have the hooks.json shape."""
+    with open(hooks_file, encoding='utf-8') as fh:
+        data = json.load(fh)
+    events = data.get('hooks') if isinstance(data, dict) else None
+    if not isinstance(events, dict):
+        raise ValueError('no "hooks" object')
+    out = []
+    for event, groups in events.items():
+        if not isinstance(groups, list):
+            raise ValueError('hooks.' + str(event) + ' is not a list')
+        for i, group in enumerate(groups):
+            handlers = group.get('hooks') if isinstance(group, dict) else None
+            if not isinstance(handlers, list):
+                raise ValueError('hooks.' + str(event) + '[' + str(i) + '] has no hooks list')
+            out.extend((str(event), _snake(event), i, j) for j in range(len(handlers)))
+    return out
+
+
+def _trust_source(source, hooks_file):
+    """True when a hooks.state key_source names the plugin's Codex hooks: `<plugin id>:hooks/codex-hooks.json`
+    with plugin id rpg-factory or rpg-factory@..., or the absolute path of this checkout's hooks file."""
+    plugin, sep, rel = source.partition(':')
+    if sep and (plugin == 'rpg-factory' or plugin.startswith('rpg-factory@')) \
+            and rel.replace('\\', '/').lstrip('./') == CODEX_HOOKS:
+        return True
+    return _norm_path(source) == _norm_path(hooks_file)
+
+
+def codex_hooks_trust(checkouts):
+    """Per checkout with hooks/codex-hooks.json: {checkout, state, note}. state RECORDED (every declared handler has
+    an enabled entry with a stored trusted hash; not checked against the current hooks), UNTRUSTED (some handler has
+    no such entry) or UNKNOWN (config or hooks file unreadable). Read-only: never writes the Codex config, never marks
+    Codex down, never reads or prints a hash value."""
+    table = why = None
+    loaded = False
+    out = []
+    seen = set()
+    for checkout in checkouts or ():
+        if not checkout:
+            continue
+        root = os.path.abspath(str(checkout))
+        if _norm_path(root) in seen:
+            continue
+        seen.add(_norm_path(root))
+        hooks_file = os.path.join(root, *CODEX_HOOKS.split('/'))
+        if not os.path.isfile(hooks_file):
+            continue
+        row = {'checkout': str(checkout)}
+        try:
+            expected = _expected_hooks(hooks_file)
+        except (OSError, ValueError) as e:
+            out.append(dict(row, state='UNKNOWN', note='hook trust UNKNOWN: ' + CODEX_HOOKS + ' cannot be parsed ('
+                            + (str(e) if isinstance(e, ValueError) and not isinstance(e, json.JSONDecodeError)
+                               else type(e).__name__) + ')'))
+            continue
+        if not loaded:
+            table, why = codexconfig.hooks_state()
+            loaded = True
+        if table is None:
+            out.append(dict(row, state='UNKNOWN', note='hook trust UNKNOWN: ' + why))
+            continue
+        found = {}
+        for key, entry in table.items():
+            parts = key.rsplit(':', 3)
+            if len(parts) != 4 or not parts[2].isdigit() or not parts[3].isdigit():
+                continue
+            if not _trust_source(parts[0], hooks_file):
+                continue
+            ok = entry.get('trusted') and entry.get('enabled')
+            slot = (parts[1], int(parts[2]), int(parts[3]))
+            found[slot] = found.get(slot, False) or bool(ok)
+        missing, disabled = [], []
+        for event, snake, i, j in expected:
+            if found.get((snake, i, j)):
+                continue
+            target = disabled if (snake, i, j) in found else missing
+            if event not in target:
+                target.append(event)
+        if not expected:
+            out.append(dict(row, state='RECORDED', note='no hook handlers declared: nothing to trust'))
+        elif missing or disabled:
+            what = '; '.join(x for x in (
+                'no trust entry for ' + ', '.join(missing) if missing else '',
+                'not trusted or disabled: ' + ', '.join(disabled) if disabled else '') if x)
+            out.append(dict(row, state='UNTRUSTED', note='plugin Codex hooks not trusted (' + what + '): Codex stops '
+                            "at 'Hooks need review'; " + _TRUST_STEP.format(checkout=checkout)))
+        else:
+            out.append(dict(row, state='RECORDED', note='trust recorded for ' + str(len(expected)) + ' hook handler(s);'
+                            ' whether it still matches the current hooks is not checked (Codex asks again after the '
+                            'plugin changed)'))
+    return out
+
+
 def choose(agent, why, avail):
     if avail.get(agent, {}).get('available'):
         return agent, why

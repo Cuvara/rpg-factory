@@ -434,6 +434,14 @@ overrides the detection, and a runtime MODEL_UNAVAILABLE still wins over any aut
 it. Mark Codex down when its session cannot start or never picks up its prompt (a trust prompt for hooks, CLI error,
 quota, idle terminal, a 401), then dispatch the role again.
 
+Hook trust never changes availability. For each plan checkout that has `hooks/codex-hooks.json`, `agents` prints a
+`codex hooks:` warning line with the checkout, a state and a note: `RECORDED` (Codex recorded trust for every handler
+of the plugin's Codex hooks; not checked against the current hooks), `UNTRUSTED` (a session there stops at "Hooks need
+review"; the note names the events and the one-time trust step, or `agents --down codex` and dispatch on Claude) or
+`UNKNOWN` with the reason (Codex config or hooks file unreadable). `--json` adds the `codex_hooks_trust` list of
+`{checkout, state, note}`. The check only reads the Codex config: it never writes it, never marks Codex down and never
+prints a hash. Key form and states: `docs/codex.md` "Hooks trust prompt".
+
 ## status and cleanup
 
 - `status plan.json` re-derives where the plan stands (a pending task's next command is its `--phase lead`
