@@ -14,7 +14,9 @@ A repo with registry `repos.<key>.worktrees: false` (the client) or a `ProjectSe
 import. Its task lead runs in the main checkout on the plan `topic` branch (`orca agent launch --worktree
 path:<main checkout>`); its subtasks, review and QA run one after another in that checkout and its tasks run in
 sequence. Package, server, tool and plugin repos use worktrees and parallelise well. `subplan validate` and
-`dispatch` refuse `placement: child` for a no-worktree repo.
+`dispatch` refuse `placement: child` for a no-worktree repo. Serial tasks there share CHANGELOG and AUTHORING files:
+see delivery.md section 4 "Same-repo tasks that share owned paths" (delta review), and section 10 step 7 for a signed
+assetgen approval commit.
 
 ## Shared exclusive resources (delivery.md section 4)
 

@@ -372,6 +372,11 @@ s_mutate "harmless rewording outside a marker" PASS \
 s_mutate "harmless S-tier sentence about the task lead" PASS \
   'printf "\nFor an S-tier task the task lead reviews the code directly; one task lead per task.\n" >> "$F"'
 
+for dw_phrase in '--phase lead --resume' '--subtask <sid> --sha <HEAD>' 'approve-record' 'does not make a task review' \
+  'delta' 'at the integration HEAD'; do
+  grep -qF -- "$dw_phrase" "$ROOT/$DW" && ok "$DW states: $dw_phrase" || no "$DW lacks: $dw_phrase"
+done
+
 s_mutate "step 4 child exception dropped" "section 10 step 4 lacks the child exception: 'commits on its own child branch'" \
   'sed -i "s/the session commits on its own child branch only/the session works in the child/" "$F"'
 s_mutate "step 4 says implement never commits" "retired shortcut phrasing 'always starts a sub-session that does not commit'" \
