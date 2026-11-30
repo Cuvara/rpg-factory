@@ -55,8 +55,13 @@ after the verb) reads `skills/delivery/pipeline-defaults.json` instead of the re
   task's owned paths are all prose, within `max_files` and, where the XS rule sets `contracts: false` /
   `generated: false`, no contract end or generated path; a non-prose path, a second task under a plan tier XS, a
   threshold exceeded, a contract or a generated path is an error. No dependent stacks on a tier XS task.
-- Both reject an unknown grade or one the model policy cannot resolve, and print the resolved model and effort per
-  task or subtask.
+- Both reject an unknown grade, a task `step` other than `ui-draft` or `ui-review`, a broken policy, override or
+  routing file and a step the model policy cannot resolve. They print the step route of each session with the agents
+  available now ("Model flags and runners"): `validate` prints `Model: task lead <agent> <model> <effort> (step lead)`
+  and per task its grade (with its source) and its implement, review and QA routes in the same
+  `<agent> <model> <effort> (step <step>)` form; `subplan validate` prints each subtask's grade and its implement and
+  review routes. Review and QA avoid the implementer's family. In `--json` each entry carries `agent`, `model`,
+  `effort`, `step` and `why`.
 
 ## plan-edit
 
@@ -135,20 +140,24 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
 - `dispatch plan.json --task <id> --phase implement --subplan subplan.json --subtask <sid> --runner orca` takes the
   subtask's paths, agent and placement; the ad hoc form is `--paths <subtask paths> [--agent claude|codex]
   [--placement shared|child]`. Paths outside the task's owned paths, or inside its exclusions, are refused; without
-  a task worktree the dispatch fails (run `--phase lead` first). It records the model it started, per task and per
-  subtask, and prints `--worktree path:<task worktree>` or `new-child` (run from the task worktree).
+  a task worktree the dispatch fails (run `--phase lead` first). It records the agent, model, effort, step and fix
+  round it started, per task and per subtask (`<task>[@<subtask>]__implementer.model.json`), and prints
+  `--worktree path:<task worktree>` or `new-child` (run from the task worktree). Without `--paths`, an `--agent`
+  other than the routed implement agent is refused (`task <id> is planned for <agent> (step <step>)`): set
+  `implementer` in the plan instead.
   `dispatch` refuses `placement: child` in a no-worktree repo.
 - `dispatch ... --phase verify --sha <sha>` starts ONE read-only session of the reviewing model on the candidate in
   the task worktree: its prompt holds the review checklist first and the task tier command second (a blocking review
-  finding is a FAIL and no test runs). When the paired model is unavailable it records the same-model fallback for
-  that SHA. `status` names `--phase verify` after the last subtask; after a FAIL it names `--phase lead`, which
-  resumes the task lead in its worktree (or the main checkout of a no-worktree repo) for the fix.
+  finding is a FAIL and no test runs). When only the implementer's family is up it records the same-model fallback
+  for that SHA ("Model routing"). `status` names `--phase verify` after the last subtask; after a FAIL it names
+  `--phase lead`, which resumes the task lead in its worktree (or the main checkout of a no-worktree repo) for the fix
+  ("Fix rounds").
 - XS task (plan or task tier XS, in a one-task or multi-task plan): `--phase lead` starts no session; it says the
   run lead edits the task on the `topic` branch and prints the run lead's steps: commit with explicit paths, the
   review command, the task tier command, the QA `verdict` record (note `tier XS: lead ran task suites`) and the gate.
   `--phase implement` exits 2. `--phase review --sha <sha>` then
   needs no task worktree: the reviewer reads the topic checkout, and the implementer is recorded as the run lead's
-  model, so the review goes to the other model.
+  model, so the review avoids the run lead's family.
 - `dispatch ... --phase review --sha <sha>` and `--phase qa --sha <sha>` start one of the two alone, for a lead that
   needs only one of them. `--phase qa` (like `--phase verify`) prints the tier command (never a full run) and the case
   list for its base and suite selection (`ALL` for a check suite the change does not reach), with the affected suites
@@ -193,12 +202,84 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
   path is prose (`pipeline_route.prose_path`): a `.md` file anywhere, a path under `changelog.d/`, or a `skills/`
   directory path (no dot in its last segment). A non-`.md` file under `skills/`, `docs/*.json` and `docs/schemas/`
   are machine inputs, not prose: `docs/` alone does not make a task tier S.
-- `dispatch` prints each role's model and why as `model: <role> -> <agent> (<why>)`; `status` prints
-  `model: <task> <role> -> <agent> (<why>)`.
 - `--runner orca|agent|print` picks the runner; inside Orca `--runner agent` needs `--orca-unavailable <reason>`
   (delivery.md section 5, "Orca first inside Orca"). `--runner agent` (Claude only) marks a session planned for
   Codex SAME_MODEL in its prompt and uses `isolation: "worktree"` only where delivery.md section 4 creates a
   worktree.
+
+## Model routing
+
+Every session `planner` and `dispatch` start resolves through the step routes ("Model flags and runners"):
+`model_policy.resolve_step` over the agents available now (`agents`) picks the first chain entry of the session's
+step whose agent is available and in scope. `routing show` prints what each step resolves to.
+
+- Step per phase:
+  - `planner`: step `planner`, preferring the agent `agent_routing.plan` names. `--grade` does not change it (a stderr
+    note says so).
+  - `--phase lead`: step `lead`, preferring `pipeline.lead_agent`; `--agent` is ignored (a stderr note names the
+    lead and why).
+  - `--phase implement`: `--step` when given, else the fix round's step ("Fix rounds"), else `ui-draft` for a task
+    whose `step` is `ui-draft`, else the grade's step: `light` `mechanical`, `standard` `impl`, `heavy` `impl-risk`
+    (the subtask's grade, else the task's; `--grade` replaces it). It prefers the planned implementer: the subtask's
+    or task's `implementer`, else `agent_routing` of its kind.
+  - `--phase review` and `--phase verify`: step `review`, or `ui-review` for a task with a `step` field; it avoids the
+    implementer's family (the recorded implementer, else the planned one) and prefers an explicit `reviewer` (the
+    subtask's, else the task's). The grade never changes the review step.
+  - `--phase qa` of a task: step `qa`, `qa-risk` for a heavy grade; it avoids the implementer's family.
+  - `--task integration:<repo> --phase qa`: step `qa-risk` when a task of the repo is heavy (`--grade` replaces the
+    tasks' grades), else `qa`; it avoids the implementers' family when every task of the repo has the same one.
+- `--step mechanical|impl|impl-risk|ui-draft|review|ui-review|qa|qa-risk` sets the session's step: implement takes
+  `mechanical`, `impl`, `impl-risk` or `ui-draft`, review and verify `review` or `ui-review`, qa `qa` or `qa-risk`;
+  another phase or a step that does not fit the phase is a usage error (exit 2). The optional task field `step`
+  (`docs/schemas/pipeline-plan.schema.json`) is the default: `ui-draft` runs implement on `ui-draft` and review and
+  verify on `ui-review`; `ui-review` changes only review and verify. `--step` wins over the field and over a fix
+  round's step; a fix round's step wins over `ui-draft`.
+- Model lines: each dispatch prints on stderr one line for the session it starts,
+  `model: <label> <role> -> <agent> <model> <effort> (step <step>: <why>)`, where `<label>` is the task,
+  `<task>/<subtask>` or `integration:<repo>` and `<why>` names every chain entry it skipped and why (else the first
+  entry was taken). `--phase lead` adds the forecast `model: <task> implement -> ...` and `model: <task> review -> ...`
+  lines its prompt names (`UNRESOLVED (<error>)` when the step cannot be resolved). `status` prints
+  `model: <task> <role> -> <agent> <model> <effort> (step <step>: <why>)` for `implement`, `lead`, `review` and `qa`
+  with the agents available now (review and QA avoid the recorded implementer, else the implement route's agent); in
+  `status --json` each `models` entry stays `{agent, why}` with `why` = `<model> <effort> (step <step>: <why>)`, and a
+  step the policy cannot resolve shows agent `unresolved`.
+- Avoid and SAME_MODEL: review, verify and QA avoid the implementer's family, so they go to the other family when it
+  is up. When only the implementer's family is left the route is a same-model fallback,
+  `SAME_MODEL (fallback: <agent> unavailable)`, as before: the review prompt starts with that line and the reviewer
+  record keeps the unavailable agent as `fallback`, the only source `verdict` stamps a fallback from ("Fallback
+  reviews"). An explicit `--agent` of the implementer's family while the other family is up is no fallback (its why
+  says `explicit --agent <agent>; the implementer's family (SAME_MODEL)` and no fallback is recorded).
+- Overrides, always inside the scope: `--agent ID` restricts the chain to that agent (why `explicit --agent <agent>`);
+  an unavailable `--agent` is still dispatched, with one stderr warning (`factory-pipeline: --agent <agent> is
+  unavailable (<why>): dispatching it as an explicit override`); when the step has no in-scope entry for it,
+  `--model` and `--effort` are both required, else a usage error (exit 2).
+  `--model ID` and `--effort LEVEL` replace the resolved entry's model and effort (the why adds
+  `explicit --model/--effort`); outside the scope (the registry plus the personal files, plus the plan's
+  `model_scope_widen`) they are a usage error (exit 2) and nothing is dispatched. `--grade` changes only the grade the
+  implement and QA steps derive from. A broken policy or a step it cannot resolve exits 1.
+- No agent available at all (nothing on PATH, no marks): every pipeline agent counts and the why starts with
+  `WARNING no agents available`, so `validate`, `status` and a print dispatch still work on such a host.
+- `--runner agent` re-resolves the same step over Claude only (the why adds `--runner agent runs claude only`); when
+  Claude has no in-scope entry for the step, pass `--model` and `--effort`.
+
+## Fix rounds
+
+- The fix round of `--phase implement` is the task's FAIL count: the number of distinct candidate SHAs with a FAIL
+  among the task's review and QA candidate verdicts (`<task>__<phase>__<sha12>__<by>.json`; `--phase verify` records
+  land there too). A subtask counts its own verdicts plus the task's.
+- Count 0 runs the grade's implement step, 1 runs `fix-1`, 2 runs `fix-2` (a heavy grade: `fix-1-risk`,
+  `fix-2-risk`). The implement prompt names its round (`Fix round <n> of 2 (step <step>): ...`, or `Fix round 0` for
+  the first implementation) and the implementer record keeps `fix_round`.
+- A third FAIL with no later PASS blocks the task: `dispatch --phase implement` exits 1 with `BLOCKED: task <id> has
+  <n> FAIL verdicts (two fix rounds spent): report to the run lead. Nothing was dispatched.` before anything is
+  printed, written or recorded. With a later PASS, three or more FAILs run at most `fix-2`; the refusal and the
+  `status` note use the same rule.
+- `--fix-round N` (implement only, N 0, 1 or 2; otherwise exit 2) replaces the count and also lifts the refusal, for a
+  run lead who decided to continue. `--step` still wins over the round's step.
+- `status` adds the same `BLOCKED: ...` note to a task (and to a subtask with verdict records) with three or more
+  FAIL candidates and no PASS recorded at or after the latest FAIL on a candidate without a FAIL, and names no next
+  command for it; `status --json` carries the note in the task's `notes`.
+- A tier XS task has no fix rounds: the run lead edits it and `--phase implement` exits 2.
 
 ## verdict
 
@@ -451,6 +532,31 @@ the hooks file. `--json` adds the `codex_hooks_trust` list of `{checkout, state,
 (`codex.codex_hooks_trust`), so every top-level value stays an agent's `{available, why}`. The check only reads the Codex config: it never writes it, never marks Codex down and never
 prints a hash. Key form and states: `docs/codex.md` "Hooks trust prompt".
 
+## routing
+
+```
+factory-pipeline.py routing check [--file F]
+factory-pipeline.py routing show [--plan P] [--file F]
+```
+
+Both are read-only and dispatch nothing. The policy sources are those of "Model flags and runners".
+
+- `routing check` without `--file` loads the registry routes plus the personal routing file (`$RPG_FACTORY_ROUTING`,
+  else `<persistent state dir>/routing.json`) and the personal override (`$RPG_FACTORY_MODEL_POLICY`, else
+  `<persistent state dir>/model-policy.json`), each only when it exists. `--file F` checks that one routing file in
+  the dev-flow format over the registry alone (the personal files are not read). It prints
+  `routing: OK (<source>)` and exits 0, where the source names what was loaded (for example
+  `registry plus routing file <path>`), or prints one `routing: ERROR <problem>` line per problem (an unknown key or
+  step, a model outside the registry scope, a bad effort, an empty chain, an unknown agent) and exits 1. `--plan`
+  goes with `show` only (exit 2).
+- `routing show` prints `routing: <source>` (with ` for plan <id>` under `--plan`), one
+  `agent <agent>: available|unavailable (<why>)` line per pipeline agent, then one line per step in the routes'
+  order: `<step>: <agent> <model> <effort> (<why>)`, where the why names the chain entries skipped (unavailable or
+  out of scope), or `<step>: UNRESOLVED (<error>)`. `--plan P` applies the plan's availability marks
+  (`agents --down`) and its `model_scope_widen`; `--file F` shows that routing file over the registry alone, as
+  `check --file` does. It exits 0, and 1 only when the policy itself does not load (the `routing: ERROR` lines of
+  `check`).
+
 ## status and cleanup
 
 - `status plan.json` re-derives where the plan stands (a pending task's next command is its `--phase lead`
@@ -540,31 +646,44 @@ prints a hash. Key form and states: `docs/codex.md` "Hooks trust prompt".
 
 The model policy is delivery.md section 10 "Model choice"; these are its flags and runners.
 
-- **Codex models.** Codex runs `gpt-6.1-sol` for planner, lead, review and `heavy`, and `gpt-6.1-terra` for
-  `light`, `standard` and `qa` (all at effort `high`), the counterpart of `claude-sonnet-5-5` at `high` on Claude.
-  `models.scope` and `docs/registry.schema.json` enforce that every profile lies inside the scope.
+- **Routes.** `models.routes` names per step (`lead`, `planner`, `explore`, `mechanical`, `impl`, `impl-risk`,
+  `ui-draft`, `qa`, `qa-risk`, `fix-1`, `fix-1-risk`, `fix-2`, `fix-2-risk`, `review`, `ui-review`) a `use` and a
+  `chain` of `{agent, model, effort}` entries: the first is the default, the rest are fallbacks taken in order when
+  an agent is unavailable or avoided. The models and efforts live in the registry, not here: `routing show` prints
+  what each step resolves to now. `models.scope` and `docs/registry.schema.json` enforce that every chain entry lies
+  inside the scope. Which step a session runs: "Model routing".
 - **Grades.** A task or subtask carries an optional `grade` and `grade_reason`
   (`docs/schemas/pipeline-plan.schema.json`, `docs/schemas/pipeline-subplan.schema.json`). Without a grade the
   pipeline derives one from the task tier: S is `light`, M is `standard`, L, contract paths and generated paths are
-  `heavy`. A subtask without a grade inherits its task's grade. `lead` is the task lead's role (`--phase lead`).
-- **Flags.** `planner` and `dispatch` accept `--grade light|standard|heavy`, `--model ID` and `--effort LEVEL` as
-  explicit overrides. A model or effort outside the scope is a usage error (exit 2); the pipeline never dispatches
-  it. `verdict` accepts optional `--model` and `--effort` and stores them with the verdict.
+  `heavy`. A subtask without a grade inherits its task's grade. The grade picks the implement step (`mechanical`,
+  `impl`, `impl-risk`), the QA step (`qa`, `qa-risk` for heavy) and the fix-round steps (`fix-N`, `fix-N-risk` for
+  heavy); review always runs `review` (or `ui-review`). A task may also carry `step` (`ui-draft` or `ui-review`).
+- **Flags.** `planner` and `dispatch` accept `--grade light|standard|heavy`, `--agent ID`, `--model ID` and
+  `--effort LEVEL` as explicit overrides inside the scope; `dispatch` also takes `--step` and, for implement,
+  `--fix-round N` ("Model routing", "Fix rounds"). A model or effort outside the scope is a usage error (exit 2); the
+  pipeline never dispatches it. `verdict` accepts optional `--model` and `--effort` and stores them with the verdict.
 - **Runners.** The `orca` runner adds `--model` and `--effort` to `orca orchestration worker-start`,
   `orca worktree create` and `orca agent launch`. The Agent-tool runner passes only a model alias
-  (`models.agent_tool_alias`): the Agent tool cannot set an effort, so the output and the prompt say so. The `print`
+  (`models.agent_tool_alias`) and opens the prompt with `Model: <model> (step <step>), planned effort <effort>`: the
+  Agent tool cannot set an effort, so the output and that prompt line say so. The `print`
   runner shows model and effort in its header.
-- **Personal override.** An optional JSON file with the same keys, at `$RPG_FACTORY_MODEL_POLICY` or
-  `<persistent state dir>/model-policy.json`, may narrow `scope` and replace `profiles`. The result is checked again
-  and an out-of-scope profile is an error. It is not committed; it lets one person limit their own spend. It can
-  never widen the scope.
+- **Personal routing file.** An optional file in the dev-flow routing format (`backend`, `lead.handoffAt`, `prices`,
+  `efforts`, `steps`; keys starting with `$` are comments), at `$RPG_FACTORY_ROUTING` or
+  `<persistent state dir>/routing.json`, is translated into the policy before the override: its `steps` replace those
+  routes, `efforts` narrow the scope per model and `backend` (`orca` or `cli`) sets the runner. An unknown key, a
+  model outside the registry scope or a bad effort fails with the file and key named; `routing check --file <file>`
+  validates one before it is put in place.
+- **Personal override.** An optional JSON file, at `$RPG_FACTORY_MODEL_POLICY` or
+  `<persistent state dir>/model-policy.json`, may narrow `scope` and replace `routes` (also `lead` and `prices`); a
+  `profiles` key is an unknown-key error. The result is checked again and an out-of-scope chain entry is an error.
+  Neither personal file is committed; they let one person limit their own spend and never widen the scope.
 - **Plan scope widening.** An optional plan field `model_scope_widen` (`docs/schemas/pipeline-plan.schema.json`) lets
   one plan use a model outside `models.scope`. It is a list of entries
   `{agent, model, efforts, basis, reason}`: `agent` is a pipeline agent, `efforts` a non-empty list, `basis` is
   `owner-approved` (`reason` holds the owner's word and its date) or `necessary` (`reason` says why no in-scope model
   can do the work), and `reason` is never empty. The policy order is the registry, then the personal override (narrow
   only), then the plan's widening; the widening applies to that plan alone and never to another plan.
-  - A widened model is used only when passed explicitly (`dispatch --model` and `--effort`); `profiles` do not
+  - A widened model is used only when passed explicitly (`dispatch --model` and `--effort`); the routes do not
     change. `subplan` validation uses the widened scope too. Without an entry a model outside the scope still exits 2.
   - `validate` fails on a malformed entry, an unknown agent, an unknown basis or an empty reason, and prints a NOTE for
     an entry whose model and efforts are already in scope. It prints `Model scope widening: ...` per entry, `status`

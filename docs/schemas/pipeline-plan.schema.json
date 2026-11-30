@@ -206,7 +206,7 @@
               "standard",
               "heavy"
             ],
-            "description": "Model grade of the task (registry pipeline.models.rubric). Default: derived from its tier (XS and S light, M standard, L or contract/generated paths heavy). Its implement sessions run with the grade's profile; a heavy task's review runs with the heavy profile."
+            "description": "Model grade of the task (registry pipeline.models.rubric). Default: derived from its tier (XS and S light, M standard, L or contract/generated paths heavy). It picks the step routes: implement mechanical (light), impl (standard) or impl-risk (heavy), qa or qa-risk (heavy), fix rounds fix-N or fix-N-risk (heavy); review runs step review."
           },
           "tier": {
             "enum": [
@@ -220,6 +220,13 @@
           "grade_reason": {
             "type": "string",
             "description": "One line: why this grade (the rubric sentence it matches)."
+          },
+          "step": {
+            "enum": [
+              "ui-draft",
+              "ui-review"
+            ],
+            "description": "Optional UI step route (registry pipeline.models.routes). ui-draft: implement runs step ui-draft and review/verify ui-review; ui-review: only review/verify run ui-review. dispatch --step wins over it; a fix round's step wins over ui-draft."
           }
         },
         "additionalProperties": false
