@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # asset-gen engine (scripts/assetgen/): list/show/resolve with core + game layers (override, extends, per-field
 # source, param precedence, purpose constraints over style hints), strict render of every core purpose
-# (templates/assetgen/purposes/*.json) against golden workflows (tests/fixtures/assetgen/golden/<purpose>.json
+# (templates/assetgen/purposes/*.json) against golden workflows, with graph-lint of every default template and rendered
+# run requiring 2 PASS, 0 WARN and 0 FAIL (tests/fixtures/assetgen/golden/<purpose>.json
 # for the default template, <purpose>--<template>.json for a variant; extra render params from the optional
 # tests/fixtures/assetgen/cases/<purpose>.json and a variant's cases/<purpose>--<template>.json; every variant's
 # workflow.ui.json converts back too; every core template declaring anchor_target gets its style-lock anchors there,
@@ -23,7 +24,7 @@
 # templates WARN; a style-locked render of a grouped template lays its anchors into References; the gen-run
 # quality check gen-run-workflow-style: WARN, never FAIL, no row without workflow.ui.json),
 # review-cmd output (prints, never runs Codex; absolute paths from any cwd, true pixel sizes,
-# the 2x2 tile preview of tileable purposes and --no-write), the four vfx purposes (listed as core, show handoff domain vfx,
+# the 2x2 tile preview of tileable purposes and --no-write), the five vfx purposes (listed as core, show handoff domain vfx,
 # resolve with realistic-pbr, golden renders, png-flipbook-grid, png-black-background and tileable axis x QA on small
 # fixtures, malformed data), embed (workflow tEXt chunk in the outputs), publish
 # (against an in-process fake ComfyUI: POST, HTTP error, connection refused), PNG QA on fixture PNGs generated here
@@ -134,7 +135,7 @@
 # it reaches through them. A new verb or a new helper reached by a group needs its names here.
 # case-map: list-show scripts/assetgen/*.py templates/assetgen/purposes/* templates/assetgen/styles/* templates/assetgen/workflows/* scripts/assetgen/data/precedence.json scripts/assetgen/data/hardware.json scripts/assetgen/data/known-nodes.json scripts/assetgen/data/template-profiles.json tests/fixtures/assetgen/agserver.py
 # case-map: resolve scripts/assetgen/*.py templates/assetgen/purposes/* templates/assetgen/styles/* templates/assetgen/workflows/* scripts/assetgen/data/precedence.json scripts/assetgen/data/hardware.json scripts/assetgen/data/known-nodes.json scripts/assetgen/data/template-profiles.json tests/fixtures/assetgen/agserver.py
-# case-map: render-golden scripts/assetgen/*.py templates/assetgen/purposes/* templates/assetgen/styles/* templates/assetgen/workflows/* scripts/assetgen/data/precedence.json scripts/assetgen/data/hardware.json scripts/assetgen/data/known-nodes.json scripts/assetgen/data/template-profiles.json tests/fixtures/assetgen/golden/* tests/fixtures/assetgen/cases/* tests/fixtures/assetgen/agserver.py tests/fixtures/assetgen/loops.py tests/fixtures/assetgen/ui2api.py
+# case-map: render-golden scripts/assetgen/*.py templates/assetgen/purposes/*.json templates/assetgen/styles/* templates/assetgen/workflows/*.json scripts/assetgen/data/precedence.json scripts/assetgen/data/hardware.json scripts/assetgen/data/known-nodes.json scripts/assetgen/data/template-profiles.json tests/fixtures/assetgen/golden/*.json tests/fixtures/assetgen/cases/*.json tests/fixtures/assetgen/agserver.py tests/fixtures/assetgen/loops.py tests/fixtures/assetgen/ui2api.py
 # case-map: ui-workflow scripts/assetgen/*.py templates/assetgen/purposes/* templates/assetgen/styles/* templates/assetgen/workflows/* scripts/assetgen/data/precedence.json scripts/assetgen/data/hardware.json scripts/assetgen/data/known-nodes.json scripts/assetgen/data/template-profiles.json tests/fixtures/assetgen/cases/* tests/fixtures/assetgen/agserver.py tests/fixtures/assetgen/loops.py tests/fixtures/assetgen/ui2api.py
 # case-map: ui-layout scripts/assetgen/*.py templates/assetgen/purposes/* templates/assetgen/styles/* templates/assetgen/workflows/* scripts/assetgen/data/precedence.json scripts/assetgen/data/hardware.json scripts/assetgen/data/known-nodes.json scripts/assetgen/data/template-profiles.json tests/fixtures/assetgen/local/* tests/fixtures/assetgen/ui-layout.json tests/fixtures/assetgen/agserver.py tests/fixtures/assetgen/ui2api.py
 # case-map: filename-prefix scripts/assetgen/*.py templates/assetgen/purposes/* templates/assetgen/styles/* templates/assetgen/workflows/* scripts/assetgen/data/precedence.json scripts/assetgen/data/hardware.json scripts/assetgen/data/known-nodes.json scripts/assetgen/data/template-profiles.json tests/fixtures/assetgen/agserver.py
@@ -677,11 +678,13 @@ missing=$(for k in purpose style template; do
   for i in $ids_; do grep -qxF "$k:$i" <<<"$listed" || printf '%s ' "$k:$i"; done
 done)
 [ $rc -eq 0 ] && [ -n "$CORE_PURPOSES" ] && [ -n "$CORE_STYLES" ] && [ -z "$missing" ] && ok "every core purpose, style and template id is listed" || no "not listed as core: $missing"
-vfx_missing=$(for vp in vfx-flipbook vfx-noise-tileable vfx-trail vfx-sprite; do grep -qxF "purpose:$vp" <<<"$listed" || printf '%s ' "$vp"; done)
-[ -z "$vfx_missing" ] && ok "the four vfx purposes are listed as core" || no "vfx purposes not listed as core: $vfx_missing"
-for vp in vfx-flipbook vfx-noise-tileable vfx-trail vfx-sprite; do
+vfx_missing=$(for vp in vfx-flipbook vfx-noise-tileable vfx-trail vfx-sprite vfx-albedo-variation; do grep -qxF "purpose:$vp" <<<"$listed" || printf '%s ' "$vp"; done)
+[ -z "$vfx_missing" ] && ok "the five vfx purposes are listed as core (noise retained for existing runs)" || no "vfx purposes not listed as core: $vfx_missing"
+for vp in vfx-flipbook vfx-noise-tileable vfx-trail vfx-sprite vfx-albedo-variation; do
+  vfx_template=staged-vfx
+  [ "$vp" != vfx-albedo-variation ] || vfx_template=staged-edit
   AG show "$vp" --json > "$TMP/s.json" 2>"$TMP/err"; rc=$?
-  [ $rc -eq 0 ] && [ "$(jq -r '.data.handoff_domain + "|" + .data.default_family + "|" + .data.default_template + "|" + .data.params.background' "$TMP/s.json")" = "vfx|vfx|image-generate|opaque" ]     && ok "show $vp: handoff domain vfx, family vfx, template image-generate, opaque background" || no "show $vp rc=$rc: $(head -c 300 "$TMP/s.json")" "$(cat "$TMP/err")"
+  [ $rc -eq 0 ] && [ "$(jq -r '.data.handoff_domain + "|" + .data.default_family + "|" + .data.default_template + "|" + .data.params.background' "$TMP/s.json")" = "vfx|vfx|$vfx_template|opaque" ]     && ok "show $vp: handoff domain vfx, family vfx, template $vfx_template, opaque background" || no "show $vp rc=$rc: $(head -c 300 "$TMP/s.json")" "$(cat "$TMP/err")"
 done
 AG list --authoring "$AUTH" --json > "$TMP/l.json"
 lay() { jq -r --arg k "$1" --arg i "$2" '.entries[] | select(.kind == $k and .id == $i) | .layer' "$TMP/l.json"; }
@@ -780,6 +783,7 @@ mkdir -p "$GOLD"
 # One interpreter (tests/fixtures/assetgen/loops.py golden) checks the cases files, then resolves and renders every core
 # purpose and variant (mkrun + render with the cases params, the files the later groups read) and compares each workflow.json
 # with golden/<name>.json (keys sorted) and for a left-over {{ placeholder; every result line is reported here.
+# Each core purpose's default template and rendered run also require graph-lint 2 PASS, 0 WARN and 0 FAIL.
 if $update_golden; then golden_update=1; else golden_update=0; fi
 if python3 -B "$ROOT/tests/fixtures/assetgen/loops.py" golden "$ROOT" "$RUNS" "$GOLD" "$golden_update" "$TMP/golden-results" 2>"$TMP/err"; then
   report_loop "$TMP/golden-results"
@@ -2003,6 +2007,15 @@ qarun qa-black-edge-001 vfx-sprite glow-edge.png
   && ok "vfx-sprite: one bright right edge fails png-black-background although the pooled border mean is under 16" || no "black edge rc=$rc" "$(rsn png-black-background)"
 qarun qa-black-icon-001 vfx-sprite icon-ok.png
 [ $rc -eq 1 ] && [ "$(st png-alpha)" = FAIL ] && ok "vfx-sprite: a transparent image fails alpha forbidden (opaque background)" || no "vfx-sprite alpha rc=$rc $(st png-alpha)"
+qarun qa-albedo-ok-001 vfx-albedo-variation glow-ok.png
+[ $rc -eq 0 ] && [ "$(st png-black-background)/$(st png-alpha)/$(st png-not-blank)/$(st png-size)" = "PASS/PASS/PASS/PASS" ] \
+  && ok "vfx-albedo-variation: colour art on black passes sprite QA" || no "albedo ok rc=$rc" "$(jq -c .results "$TMP/q.json")"
+qarun qa-albedo-grey-001 vfx-albedo-variation glow-grey.png
+[ $rc -eq 1 ] && [ "$(st png-black-background)" = FAIL ] \
+  && ok "vfx-albedo-variation: a grey border fails black-background QA" || no "albedo grey rc=$rc $(st png-black-background)"
+qarun qa-albedo-alpha-001 vfx-albedo-variation icon-ok.png
+[ $rc -eq 1 ] && [ "$(st png-alpha)" = FAIL ] \
+  && ok "vfx-albedo-variation: transparency fails opaque-background QA" || no "albedo alpha rc=$rc $(st png-alpha)"
 qarun qa-trail-ok-001 vfx-trail trail-ok.png
 [ $rc -eq 0 ] && [ "$(jq -r .state "$TMP/q.json")" = PASS ] && [ "$(st png-tileable)/$(st png-black-background)/$(st png-size)" = "PASS/PASS/PASS" ] \
   && rsn png-tileable | grep -qF "on the x axis" && rsn png-black-background | grep -qF "top 0.0, bottom 0.0" && ! rsn png-black-background | grep -q "left" \
@@ -2021,7 +2034,7 @@ qarun qa-noise-001 vfx-noise-tileable tile-ok.png
   && ok "vfx-noise-tileable: a wrapping pattern passes the both-axes seam check" || no "noise ok rc=$rc" "$(jq -c .results "$TMP/q.json")"
 qarun qa-noise-bad-001 vfx-noise-tileable tile-bad.png
 [ $rc -eq 1 ] && [ "$(st png-tileable)" = FAIL ] && ok "vfx-noise-tileable: a horizontal gradient fails the seam check" || no "noise bad rc=$rc $(st png-tileable)"
-for vp in vfx-flipbook vfx-sprite vfx-trail; do
+for vp in vfx-flipbook vfx-sprite vfx-trail vfx-albedo-variation; do
   qarun "qa-vfx-small-$vp-001" "$vp" icon-small.png
   [ $rc -eq 1 ] && [ "$(st png-size)" = FAIL ] && ok "$vp: 256x256 fails png-size (floors)" || no "$vp small rc=$rc $(st png-size)"
 done

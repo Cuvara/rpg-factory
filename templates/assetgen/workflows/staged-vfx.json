@@ -1,0 +1,31 @@
+{
+ "schema": "rpg-factory.comfy-template/1",
+ "title": "Staged VFX art",
+ "description": "Raw opaque VFX art with a reviewed prompt and a grouped frontend layout. Import tools perform channel packing and resizing after approval.",
+ "params": {
+  "prompt": {"type": "string", "required": true, "description": "Final reviewed prompt (filled from --prompt-file)."},
+  "model": {"type": "string", "default": "cx/gpt-5.6-sol-image", "description": "Image model id served through the NineRouterImage node."},
+  "size": {"type": "enum", "options": ["auto", "1024x1024", "1536x1024", "1024x1536"], "default": "1024x1024", "description": "Requested size; the gateway may return another size (QA checks per purpose)."},
+  "quality": {"type": "enum", "options": ["auto", "low", "medium", "high"], "default": "high", "description": "Image quality."},
+  "background": {"type": "enum", "options": ["auto", "opaque", "transparent"], "default": "opaque", "description": "Background mode."},
+  "filename_prefix": {"type": "string", "default": "assetgen/run", "description": "SaveImage filename prefix in the ComfyUI output folder."}
+ },
+ "output_node": "3",
+ "workflow": {
+  "1": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": "{{prompt}}"}, "_meta": {"title": "Prompt (Claude, Codex review <state>)"}},
+  "2": {"class_type": "NineRouterImage", "inputs": {"user_prompt": ["1", 0], "model": "{{model}}", "size": "{{size}}", "quality": "{{quality}}", "background": "{{background}}"}, "_meta": {"title": "Generate VFX art"}},
+  "3": {"class_type": "SaveImage", "inputs": {"filename_prefix": "{{filename_prefix}}-vfx", "images": ["2", 0]}, "_meta": {"title": "Save raw VFX art"}}
+ },
+ "ui": {
+  "groups": [
+   {"title": "Prompt", "color": "pale_blue", "nodes": ["1"]},
+   {"title": "Generate", "color": "green", "nodes": ["2"]},
+   {"title": "Output", "color": "purple", "nodes": ["3"]}
+  ],
+  "notes": [
+   {"text": "Render fills the reviewed prompt from prompt.md and wires it straight into the image node. The purpose defines the shape, flipbook or trail framing and black background.", "group": "Prompt"},
+   {"text": "The one image node generates art only. New noise, erosion, height, normal and flow data maps come from UnityVFX procedural generators. Credentials are read by the node at run time.", "group": "Generate"},
+   {"text": "Save the raw image with the run prefix and -vfx suffix. Alpha extraction, channel packing and resizing belong to the consuming import tool after approval.", "group": "Output"}
+  ]
+ }
+}

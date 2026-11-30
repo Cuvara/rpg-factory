@@ -1,0 +1,53 @@
+{
+ "1": {
+  "_meta": {
+   "title": "Reference image"
+  },
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "approved-vfx-shape.png"
+  }
+ },
+ "2": {
+  "_meta": {
+   "title": "Edit image"
+  },
+  "class_type": "NineRouterImage",
+  "inputs": {
+   "background": "opaque",
+   "model": "cx/gpt-5.6-sol-image",
+   "quality": "high",
+   "reference_images": [
+    "1",
+    0
+   ],
+   "size": "1024x1024",
+   "user_prompt": [
+    "4",
+    0
+   ]
+  }
+ },
+ "3": {
+  "_meta": {
+   "title": "Save edited image"
+  },
+  "class_type": "SaveImage",
+  "inputs": {
+   "filename_prefix": "assetgen/golden-vfx-albedo-variation-001-edit",
+   "images": [
+    "2",
+    0
+   ]
+  }
+ },
+ "4": {
+  "_meta": {
+   "title": "Prompt (Claude, Codex review NOT_RUN)"
+  },
+  "class_type": "PrimitiveStringMultiline",
+  "inputs": {
+   "value": "Test prompt for vfx-albedo-variation: one subject, centered."
+  }
+ }
+}
