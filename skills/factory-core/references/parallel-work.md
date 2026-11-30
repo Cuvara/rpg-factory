@@ -92,6 +92,13 @@ lessons of this repo behind it, each with its reason.
   above `--suite-warn`, default 40): read it before starting the session.
 - **On Windows Git Bash `python3` can be the Microsoft Store stub:** `tests/run-all.sh --affected` now exits 2
   instead of silently running every suite (seen in the finalize-verb verify).
+- **Spell a Windows workspace path with its drive letter (`C:/Workspaces/...`) in commands, briefs and messages for
+  other sessions:** native Windows programs (git.exe, Windows Python, anything the PowerShell tool runs) read a Git
+  Bash drive path `/c/...` literally and fail (`git -C /c/Workspaces/...` answers `cannot change to`). Git Bash
+  converts that spelling only when it is a whole argument or environment value passed from Git Bash with path
+  conversion on, and `MSYS_NO_PATHCONV=1` or `MSYS2_ARG_CONV_EXCL` turns that off. Reason: backlog
+  path-audit-followups - one worker's `git -C /c/Workspaces/...` failed while `C:/Workspaces/...` worked.
+  `workspace.default_workspace` now converts the env value too (plan small-lows, task gitc-drive).
 - **A stacked verify waits for the dependency's review PASS:** verifying earlier tests code that may still change, so
   dispatch exits 2 until the PASS SHA is in HEAD.
 - **Merge, never rebase, the dependency branch:** a rebase rewrites the dependent's own commits, so the SHAs that its
