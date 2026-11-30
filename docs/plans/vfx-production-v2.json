@@ -89,14 +89,16 @@
         "docs/schemas/vfx-critique.schema.json",
         "docs/schemas/kinds/vfx-asset.schema.json",
         "docs/schemas/kinds/vfx-style.schema.json",
-        "docs/schemas/vfx-capture.schema.json"
+        "docs/schemas/vfx-capture.schema.json",
+        "tests/vfx-workflow.test.sh"
       ],
       "exclusions": [],
       "deps": [],
       "checks": [
         "tests/vfx-production.test.sh",
         "tests/artifacts.test.sh",
-        "tests/registry-fragments.test.sh"
+        "tests/registry-fragments.test.sh",
+        "tests/vfx-workflow.test.sh"
       ],
       "acceptance": [
         "a critique graded by its builder or with an ungraded A/B row FAILs check vfx-critique",
