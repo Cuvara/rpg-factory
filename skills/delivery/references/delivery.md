@@ -326,11 +326,12 @@ A no-worktree repo (registry `worktrees: false` or a configured no-worktree mark
 One verify session reviews the whole task diff: a prose subtask written by the verifier's model is covered, and a code subtask written by the verifier's model is listed by the gate as `SAME_MODEL (single verify)`, never blocking.
 
 1. **Tier.** `factory-pipeline.py tier -- --repo <key> --paths <files>` prints XS, S, M or L.
-   XS (every owned path prose, within `pipeline.tiers.XS`): the run lead writes a one-task plan with tier XS, itself
-   edits and commits the files (explicit paths) on the `topic` branch, runs `dispatch --phase review --sha <sha>`
-   (implementer: its own model), then the QA tiers XS row; no task lead, task worktree or implement session.
-   S: the run lead writes a one-task `plan.json` and dispatches its task lead (step 3); steps 4-8 follow.
-   M: the run lead writes `plan.json`. L: a read-only planner worker writes it (`planner --request <text>`).
+   XS (every owned path prose, within `pipeline.tiers.XS`; `validate` refuses other XS tasks): a plan tier XS has
+   one task, a task tier XS may sit in any plan. The run lead edits and commits only its owned paths (explicit paths)
+   on the `topic` branch, runs `dispatch --phase review --sha <sha>` (implementer: its own model), then the QA tiers
+   XS row; no task lead, task worktree or implement session; no dependent stacks on it.
+   S: a one-task `plan.json` whose task lead the run lead dispatches (step 3); steps 4-8 follow.
+   M: the run lead writes `plan.json`; L: a read-only planner worker (`planner --request <text>`).
 2. **Plan.** `validate plan.json` must print OK.
 3. **Task lead.** Per ready task the run lead runs
    `dispatch plan.json --task <id> --phase lead --report-to <run lead run id> --runner orca` (the section 5
@@ -338,10 +339,10 @@ One verify session reviews the whole task diff: a prose subtask written by the v
    "Child worktrees"), dispatches each with `--phase implement --subtask <sid>`, then reviews and commits it.
 4. **Verify (cross-model review, then QA, one session).** On the stable candidate the task lead runs
    `dispatch ... --phase verify --sha <sha>` once (section 6) and records `verdict --phase verify`; a FAIL gets a scoped fix in a fresh session and one fresh
-   `--phase verify` on the new candidate. `--phase review` or `--phase qa` alone: integration QA (step 6), tier XS.
-   `--phase implement` in the shared placement starts a sub-session that does not commit, in every repo; with
+   `--phase verify`. `--phase review` or `--phase qa` alone: integration QA (step 6), tier XS.
+   `--phase implement` in the shared placement starts a sub-session that never commits; with
    `--placement child` (or a `child` subtask) the session commits on its own child branch only. Without the paired model a fresh same-model session
-   verifies, carrying `SAME_MODEL (fallback: <model> unavailable)`, which the dispatch records for the SHA and the gate accepts (other
+   verifies, carrying `SAME_MODEL (fallback: <model> unavailable)`, recorded for the SHA and accepted by the gate (other
    forms: `docs/pipeline-cli.md`, "Fallback reviews"). Then the report (section 3).
 5. **Integrate** (section 7) in wave order into the `topic` branch with `git merge --no-ff <task branch>`; a
    fast-forward or squash leaves earlier reviews STALE (`docs/pipeline-cli.md`, "gate").
@@ -355,8 +356,8 @@ One verify session reviews the whole task diff: a prose subtask written by the v
    request"); merging stays with the user.
 9. **Cleanup.** Section 8.
 
-**QA tiers.** No identical tree is tested twice and a task never runs the whole suite: each role runs the one command
-`dispatch --phase verify` (or `--phase qa`) prints. Settings `qa_tiers` name only each tier's level (task `affected`). A
+**QA tiers.** No tree is tested twice and no task runs the whole suite: each role runs the one command
+`dispatch --phase verify|qa` prints. Settings `qa_tiers` name only each tier's level (task `affected`). A
 repo with `tests/run-all.sh` gets the table's commands; one without it its task checks (a registry repo: plus the
 run-checks fast tier). Re-verify flags: `docs/pipeline-cli.md`, "verdict".
 
@@ -367,24 +368,23 @@ run-checks fast tier). Re-verify flags: `docs/pipeline-cli.md`, "verdict".
 | Verify, once per candidate | the diff review first (a blocking finding is a FAIL and no test runs); then `tests/run-all.sh --affected --base <review base> --within <check suites> -j 1`: only the suites the task's checks name (those `--list-suites` lists), each limited to the cases the change reaches (all its cases when unsure); a named suite the change does not reach still runs; other suites it reaches are printed as left to CI. Other checks are extra commands; never a full run | one fresh verify session (section 6) | minutes |
 | Re-verify after a FAIL | review of the fix delta only; then only the failed suites recorded with `verdict --phase verify --state FAIL --failed-at qa --failed-suites`, plus `--affected --base <previous FAIL candidate>` with the same `--within` scope; a review-only FAIL (`--failed-at review`) ran no test, so the original base and checks stay | one fresh verify session on the fix candidate | as verify |
 | Tier S or prose-only task (every owned path a .md file, under changelog.d/ or a skills/ directory) | the task tier command, after the review PASS; no QA session | the task lead: `verdict --phase qa --state PASS --by <lead> --note 'tier S: lead ran task suites'`; a task lead's own QA verdict counts for tier S only | as verify |
-| Tier XS (step 1) | the task tier command, after the cross-model review PASS; no QA session | the run lead: `verdict --phase qa --state PASS --by <lead model> --note 'tier XS: lead ran task suites'` | as verify |
+| Tier XS (step 1) | the task tier command, after the cross-model review PASS; no QA session; replaces integration QA only in a one-task plan | the run lead: `verdict --phase qa --state PASS --by <lead model> --note 'tier XS: lead ran task suites'` | as verify |
 | Integration QA, once per batch before the PR | `tests/run-all.sh --workspace-only --base <plan base>` (what CI cannot run: only the live-workspace suites and checks the change reaches; all of them without a base and in `--release`; suite reuse; exit 6, nothing the change reaches, is NOT_RUN, never a pass: then rerun it without `--base` and grade that run); after the PR opens, `gh pr checks <pr> --watch`: CI green (ci-ok) is the merge gate (pipeline settings `qa_tiers` integration `ci+workspace`) | the run lead's integration QA session | CI in the background; the next task starts |
 | Release | `tests/run-all.sh --release` and `tests/dogfood.sh --installed` | the release session | release only |
 
 - **Test-run slots.** A targeted run (`--affected`, `--within` or `--only-suites`) takes one of a few machine-wide slots,
-  waiting while all are busy; a full run keeps its own lock (section 4). The slot
-  belongs to the run, not the session: stop a QA worker's test run before abandoning it.
-- **Pre-flight and cases.** Read the suite count and case list `dispatch --phase verify|qa` prints. Frozen suite
+  waiting while all are busy; a full run keeps its own lock (section 4). The slot belongs to the run, not the session: stop a QA worker's test run before abandoning it.
+- **Pre-flight and cases.** Read the suite count and case list `dispatch` prints. Frozen suite
   copies go under a temp dir, never into its folder.
 - **CI is the merge gate and the breadth gate.** CI runs every affected suite on Linux and Windows per PR
   (`scripts/ci-plan.py`, one matrix job per suite, `--no-workspace --no-claude`) and every suite through
-  `workflow_dispatch` with `full=true`; `ci-ok` is the single required check and must be green before merging. The
+  `workflow_dispatch` with `full=true`; `ci-ok`, the single required check, must be green before merging. The
   suites outside a task's checks are left to it. No full local run before a PR.
 - **Tier S.** `dispatch` marks a task tier S when the plan or task says so or every owned path is prose
   (`docs/pipeline-cli.md`, "dispatch"). The gate accepts a lead's own QA verdict only for the tier its note starts
   with (`tier S`, `tier XS`), a fresh QA session's PASS for every tier ("Token rule").
 - **Plans.** A task's `checks` name the suites that test the changed behaviour (the plan author picks them) and run
-  in the verify session, which may add a suite it finds missing and says so in its report; no check or acceptance criterion requires a full run. `validate` warns on a full run or a check that makes an
+  in the verify session, which may add a missing suite and reports it; no check or acceptance criterion requires a full run. `validate` warns on a full run or a check that makes an
   implementer run a suite (`docs/pipeline-cli.md`, "validate").
 - This plugin repo's run-all lock, suite reuse and selection rules: `tests/README.md`.
 
