@@ -48,14 +48,18 @@
         "tests/model-policy.test.py",
         "tests/fixtures/model-policy/",
         "tests/run-all.sh",
-        "changelog.d/routing-chains-core.md"
+        "changelog.d/routing-chains-core.md",
+        "docs/registry.schema.json",
+        "tests/check-registry.test.sh",
+        "scripts/check-registry.sh"
       ],
       "exclusions": [],
       "deps": [],
       "checks": [
         "tests/model-policy.test.py",
         "tests/subagent-policy.test.py",
-        "tests/skills-lint.sh"
+        "tests/skills-lint.sh",
+        "tests/check-registry.test.sh"
       ],
       "acceptance": [
         "registry and pipeline defaults carry routes, lead.handoff_at, prices and token_weights, and check() rejects a broken chain",
@@ -71,7 +75,7 @@
       "kind": "code",
       "grade": "heavy",
       "grade_reason": "dispatch, plan_models and the gate's cross-model rule change together",
-      "objective": "Wire the step routes of task routes-core (scripts/lib/model_policy.py resolve_step and the role -> step table) into scripts/factory-pipeline.py: session_model, plan_models, the lead prompt and the integration QA dispatch resolve through resolve_step with the available agents (scripts/lib/pipeline_route.py available) and avoid = the implementer's agent for review and qa, replacing review_pairing for routed roles; the printed `model: <task> <role> -> ...` lines name agent, model, effort, step and why. Keep --agent, --model and --effort as explicit overrides inside scope. Add `--step <name>` to dispatch (and an optional task `step` field in docs/schemas/pipeline-plan.schema.json) for ui-draft and ui-review. Fix rounds: dispatch --phase implement after a FAIL verdict of the task or subtask uses fix-1, after two FAILs fix-2 (heavy: the -risk steps); `--fix-round N` overrides the count; after a third FAIL dispatch refuses with BLOCKED (two fix rounds spent: report to the run lead) and status shows it. New verb `routing check [--file F]` (validates registry plus overrides, or one routing file in the dev-flow format; exit 0 OK, 1 with each problem) and `routing show [--plan P]` (each step's resolved entry with availability and the skipped entries). The gate's SAME_MODEL handling stays as it is. Cases in tests/pipeline.test.sh; docs/pipeline-cli.md (dispatch, routing, fix rounds). Changelog fragment changelog.d/routing-chains-dispatch.md. Read the current code first. CI runs on Linux and Windows: no test may depend on host tools or the home directory of this machine. The machine is short on memory: run one test command at a time with -j 1; stop your own test run before you report.",
+      "objective": "Wire the step routes of task routes-core (scripts/lib/model_policy.py resolve_step and the role -> step table) into scripts/factory-pipeline.py: session_model, plan_models, the lead prompt and the integration QA dispatch resolve through resolve_step with the available agents (scripts/lib/pipeline_route.py available) and avoid = the implementer's agent for review and qa, replacing review_pairing for routed roles; the printed `model: <task> <role> -> ...` lines name agent, model, effort, step and why. Keep --agent, --model and --effort as explicit overrides inside scope. Add `--step <name>` to dispatch (and an optional task `step` field in docs/schemas/pipeline-plan.schema.json) for ui-draft and ui-review. Fix rounds: dispatch --phase implement after a FAIL verdict of the task or subtask uses fix-1, after two FAILs fix-2 (heavy: the -risk steps); `--fix-round N` overrides the count; after a third FAIL dispatch refuses with BLOCKED (two fix rounds spent: report to the run lead) and status shows it. New verb `routing check [--file F]` (validates registry plus overrides, or one routing file in the dev-flow format; exit 0 OK, 1 with each problem) and `routing show [--plan P]` (each step's resolved entry with availability and the skipped entries). The gate's SAME_MODEL handling stays as it is. Cases in tests/pipeline.test.sh; docs/pipeline-cli.md (dispatch, routing, fix rounds). Changelog fragment changelog.d/routing-chains-dispatch.md. Read the current code first. CI runs on Linux and Windows: no test may depend on host tools or the home directory of this machine. The machine is short on memory: run one test command at a time with -j 1; stop your own test run before you report. Note from routes-core: tests/pipeline.test.sh model-policy cases that write overrides with a `profiles` key now hit an unknown-key PolicyError; move them to `routes`.",
       "paths": [
         "scripts/factory-pipeline.py",
         "scripts/lib/pipeline_route.py",
