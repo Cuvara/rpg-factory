@@ -52,3 +52,79 @@ Start from the skeleton, replace its placeholder purpose, derive palette, ramps 
 direction (cite it in `upstream`), and set budgets for every target platform the game ships. Values not yet approved
 stay labelled proposals in `notes`; the profile goes to review only when `show` resolves it and
 `artifact-quality.py --domain vfx` reports no FAIL.
+
+## Style bible
+
+The rules a profile and every effect against it follow, so quality does not depend on one author's taste. Adapted
+from scenario-labs/skills `skills/game-engines/unreal/scenario-unreal-vfx/references/expert-notes.md` (MIT, commit
+`0a105d2`, Copyright (c) 2026 Scenario Inc.; copyright line, commit and file hash in
+[THIRD-PARTY.md](../../../THIRD-PARTY.md)). That file digests talks; the ids in brackets are its own: Keyser #1 to #5
+(Jason Keyser, Artistic Principles of VFX), Firsova (Sonia Firsova, Composition) and Shishido (Jonathan Shishido,
+Crafting VFX in TFT), each with `[hh:mm:ss]`. Only engine-neutral principles are taken; the Unreal numbers do not
+transfer. **[added]** marks this plugin's mapping onto the profile, not the source's words.
+
+Each rule says what carries it in the profile and whether a lint row (`scripts/vfx/vfx_lint_rules.py`) can FAIL it.
+**Review** means the reviewer checks it on the capture's fixed-time frames and no row sees it: report such a rule as
+reviewed or not reviewed, never as a PASS of the lint.
+
+- **Style pillars.** Three concrete, observable pillars for the game, not "stylized" or "realistic" (Keyser #1
+  [00:04:44]-[00:05:54]); each is a sentence a reviewer answers yes or no on a frame.
+  Carried by `purpose` (the game) and one `notes` entry per pillar. Review.
+- **Palette traceability.** Every colour of an effect traces to a named colour of its element: the recipe tags
+  `element:<name>`, the profile lists that element's `colors` and `ramp`. Give an element several hues when many
+  elements or skins exist (Keyser #4 [00:01:39]-[00:04:25]); of a complementary pair keep one side weaker or they
+  vibrate (Keyser #4 [00:07:34]-[00:09:10]).
+  Carried by `palette.elements.<name>.colors`, `ramp`, `hue_tolerance_degrees`. Graded by the `palette` row for hue
+  only; saturation, value and the weaker-side rule are review. The row skips achromatic colours, so a pure white
+  passes it.
+- **Value bands.** VFX use the widest value range of the game but never 0 % or 100 %: near white, never white, and
+  white is reserved for UI (Keyser #3 slide [00:02:19], [00:06:29]). Never a fully saturated 255 colour (Keyser #4
+  [00:06:29]).
+  Carried by the `#RRGGBB` values of `palette` colours: none is `#FFFFFF`, `#000000` or a 255 channel at full
+  saturation **[added]**. Review (no row grades it).
+- **Brightness budget per tier.** Brightness is a budget set by importance and inverse frequency: idle, basic,
+  defensive, damaging, game changer, ultimate (Keyser #1 [00:12:03]-[00:14:47]); flair also depends on how many
+  copies share the screen, right for 200 copies is too quiet for one hero (Keyser #1 [00:16:25]).
+  Carried by `hdr_intensity.primary`, `secondary`, `ambient` and the recipe tag `tier:<name>`. **[added]** Idle is
+  `ambient`, basic and defensive are `secondary`, damaging and above are `primary`, and the band maxima descend
+  `primary` > `secondary` > `ambient`. Graded by the `hdr-intensity` row for HDR colours (log2 of the largest channel,
+  above 1); LDR colours and the copy count on screen are review.
+- **Contrast where the gameplay is.** Highest contrast at the missile head and the area rim (Keyser #3 [00:08:13],
+  [00:10:06]); the primary shape sits on the gameplay boundary, and a tapered visual over a square hitbox is a bug in
+  the visual (Keyser #1 [00:09:11]-[00:11:55]); a bright, contrasty trail reads as a damage zone (Keyser #3
+  [00:11:27]).
+  Carried by the `capture.camera` `gameplay` frames and the spec's radius and hitbox. Review.
+- **Saturated fringe, near-white core.** The most saturated colour sits in the glow and fringe and the core is near
+  white (Keyser #4 [00:12:46]-[00:14:27]); a dark saturated halo supports the core (Keyser #4 [00:19:55]); good values
+  can hide bad saturation, so check saturation under a correct grayscale (Keyser #4 [00:15:36]); fire runs hot core,
+  orange, red, smoky brown (Keyser #4 [00:10:35]).
+  Carried by `palette.elements.<name>.ramp`, ordered core to edge: the first entry lightest and least saturated, the
+  last most saturated, and the core takes the highest intensity of its tier band **[added]**. The `palette` row grades
+  the hue of each colour; ramp order, fringe saturation and the grayscale read are review.
+- **Dissipation shorter than build-up.** Anticipation, overload at the awaited moment, time to process; dissipation is
+  shorter than build-up (Keyser #5 [00:00:57]-[00:02:06], [00:18:07]). Explosions peak at the first instant,
+  "intensity is not size" (Keyser #5 [00:14:34]); sharp first, soft after (Keyser #2 [00:08:10]); get in and out, a
+  lingering effect says "still doing damage?" (Keyser #1 [00:15:21]). Firsova's long slow tail around the main beat
+  (Firsova [00:11:51]-[00:12:25]) is a contrast of speed: keep the tail slow inside the dissipation share, not longer
+  than the build-up **[added]**.
+  Carried by `timing`. **[added]** Build-up is anticipation plus impact. With only the three profile phases their
+  shares sum to 1, so `dissipation.max` of 0.5 or less forces dissipation to be no longer than the build-up; the
+  template caps it at 0.5. Graded by `timing-sum` and `timing-ratios`. An extra phase makes `timing-ratios` WARN and
+  voids the guarantee: the reviewer then reads the phase seconds.
+- **60 / 30 / 10.** Colour in 60 / 30 / 10 with the accent near the focal point (Firsova [00:14:39]-[00:16:24]); few
+  big, more medium, many small, the ratio held over time (Firsova [00:04:31]-[00:05:05]); maximum value contrast only
+  at the point of interest (Firsova [00:12:25]).
+  Carried by one `notes` entry per element naming its dominant (60), secondary (30) and accent (10) palette colour
+  **[added]**. Review.
+- **Blow-out fix.** A blow-out to white comes from stacked additive duplicates: remove the duplicates, then fake
+  saturation with an alpha-blended saturated layer behind the additive core (Shishido [00:17:12]-[00:18:14]). Fade by
+  opacity from mid-life, never by shrinking, or single cards pop (Shishido [00:11:24], [00:39:23]); build-up stops
+  spawning exactly at the hit and consequences spawn after causes (Shishido [00:30:00], [00:37:02]).
+  Carried by `outputs.blend_modes`, which must allow `Additive` and the alpha layer's mode (`AlphaPremultiplied`), and
+  by `hdr_intensity`, which caps the core. Graded by `blend-mode` (a disallowed mode) and `hdr-intensity` (an over-band
+  core); duplicates, popcorning and spawn order are review on the fixed-time frames.
+
+Writing a profile: fill `purpose`, `palette`, `hdr_intensity`, `timing` and `outputs` so each rule has its carrier, and
+put the review-only rules in `notes` (the skeleton has one line per rule). Reviewing an effect: grade the review rules
+on the capture frames and say which were not reviewed. A review rule becomes a lint row only when the schema carries
+its field.

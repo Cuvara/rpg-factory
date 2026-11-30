@@ -74,7 +74,7 @@
       },
       "dissipation": {
         "min": 0.35,
-        "max": 0.8
+        "max": 0.5
       },
       "sum_tolerance_seconds": 0.05
     },
@@ -112,7 +112,16 @@
       "lighting": "dusk",
       "seed": 1234
     },
-    "notes": []
+    "notes": [
+      "Style bible: see skills/vfx/references/style-profile.md section Style bible (scenario-labs/skills expert notes, MIT, commit 0a105d2; THIRD-PARTY.md). Replace each TBD line below with the project's value, or delete the line; a profile goes to review with no TBD left.",
+      "Pillars: TBD three concrete, observable pillars of the game's effect look, one sentence each that a reviewer answers yes or no on a frame (not 'stylized' or 'realistic').",
+      "Value bands: TBD no palette colour is #FFFFFF or #000000 or a 255 channel at full saturation; near white, never white; white is reserved for UI.",
+      "Brightness tiers: TBD name the effects of each tier: ambient (idle), secondary (basic, defensive), primary (damaging, game changer, ultimate); keep the bands descending primary, secondary, ambient and the frequent effects dimmer.",
+      "Core and fringe: TBD per element the ramp runs core (lightest, least saturated, highest intensity of its tier) to edge (most saturated); name the dark saturated halo colour if the element has one.",
+      "60/30/10: TBD per element name the dominant (60), secondary (30) and accent (10) palette colour; the accent sits near the focal point.",
+      "Timing: dissipation is capped at 0.5 of the duration so, with only the three profile phases, it is never longer than anticipation plus impact; an extra phase is read by the reviewer.",
+      "Blow-out: TBD no stacked additive duplicates; saturation comes from an alpha-blended layer behind the additive core, which is why outputs.blend_modes allows Additive and AlphaPremultiplied."
+    ]
   }
 }
 ---
