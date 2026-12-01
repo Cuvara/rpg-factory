@@ -9,3 +9,5 @@
 ### Fixed
 
 - **artifact-quality.** The lifecycle check grades transitions by the registry `artifact_lifecycles`: `review` to `approved` no longer FAILs as illegal.
+- **artifact-quality.** The lifecycle check no longer WARNs `deprecated-state review -> proposed` for a kind whose registry lifecycle defines `review` (`artifact-lint.py` still does). The `proposed` requirements (acceptance criteria) still apply to a `review` artifact when the lifecycle defines no `review` requirements.
+- **approval.py repin.** Every edited text is computed before the first write, so a refusal on any FILE writes nothing. It indexes and rewrites `.md` documents with `---json` front matter only.

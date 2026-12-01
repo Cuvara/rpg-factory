@@ -1092,6 +1092,14 @@ rm -f "$RP/vfx/style/vfx-style-copy.md" "$RP/vfx/directions/direction-unknown.md
 [ "$rc1 $e1 $c1 $rc2 $e2 $rc3 $e3 $c3" = "1 0 0 1 0 1 0 0" ] \
   && ok "repin: an unknown upstream id, a file without front JSON and a duplicate id exit 1 with a clear message; nothing is written" \
   || no "repin refusals: $rc1 $e1 $c1 $rc2 $e2 $rc3 $e3 $c3 $(head -c 300 "$TMP/err")"
+# a refusal on the second FILE writes nothing, not even the first FILE's edit (every text is computed before the first write)
+cp "$TMP/direction-stale.md" "$RDIR"; cp "$RF/direction-unknown.md" "$RP/vfx/directions/direction-unknown.md"
+rpn --authoring "$RP" "$RDIR" "$RP/vfx/directions/direction-unknown.md"; rc=$?; grep -q "upstream id VFX-ghost-999 resolves to no document" "$TMP/err"; e=$?
+cmp -s "$TMP/direction-stale.md" "$RDIR"; c=$?; cmp -s "$RF/direction-unknown.md" "$RP/vfx/directions/direction-unknown.md"; c2=$?
+[ "$rc $e $c $c2" = "1 0 0 0" ] \
+  && ok "repin: when the second FILE is refused the first stays unchanged (nothing is written)" \
+  || no "repin partial write: $rc $e $c $c2 $(head -c 300 "$TMP/err")"
+rm -f "$RP/vfx/directions/direction-unknown.md"; cp "$TMP/direction-repinned.md" "$RDIR"
 rpn; rc=$?
 [ $rc -eq 2 ] && ok "repin: no FILE is a usage error (exit 2)" || no "repin without FILE: exit $rc"
 

@@ -391,8 +391,8 @@ without_review={"domains":{"fixture":{"artifact_kinds":["spec"]}},"artifact_life
 (q/'with.json').write_text(json.dumps(with_review)); (q/'without.json').write_text(json.dumps(without_review))
 (q/'repo').mkdir(exist_ok=True); run('init','-q','-b','main'); run('config','user.name','Fixture'); run('config','user.email','fixture@example.test')
 art=q/'repo'/'spec.artifact.json'
-def commit(status, msg):
-    art.write_text(json.dumps({"id":"FX-quality-001","kind":"spec","domain":"fixture","status":status,"title":"Quality fixture","upstream":[],"acceptance":[{"id":"AC1","text":"Works","verify":"review"}],"trace":[]}))
+def commit(status, msg, acceptance=({"id":"AC1","text":"Works","verify":"review"},)):
+    art.write_text(json.dumps({"id":"FX-quality-001","kind":"spec","domain":"fixture","status":status,"title":"Quality fixture","upstream":[],"acceptance":list(acceptance),"trace":[]}))
     run('add','spec.artifact.json'); run('commit','-qm',msg)
 commit('draft','draft'); commit('review','review')
 r=rows('with.json')
@@ -414,6 +414,16 @@ run('checkout','-q','--orphan','legacy'); run('rm','-rfq','.'); commit('draft','
 r=rows('without.json')
 case('quality: a kind without review keeps the review -> proposed WARN', any(x['state']=='WARN' and x['reasons']==['deprecated-state review -> proposed'] for x in r), r)
 case('quality: a kind without review grades draft -> review as draft -> proposed (no FAIL)', not [x for x in r if x['state']=='FAIL'], r)
+# a review artifact keeps the proposed requirements when the lifecycle defines none for review: acceptance is required
+req_review=json.loads(json.dumps(with_review)); req_review['artifact_lifecycles']['spec']['requirements']={"proposed":{"acceptance":True}}
+(q/'req.json').write_text(json.dumps(req_review))
+run('checkout','-q','--orphan','req-empty'); run('rm','-rfq','.'); commit('draft','draft4'); commit('review','review without acceptance',acceptance=())
+r=rows('req.json')
+case('quality: a review artifact without acceptance FAILs for a kind that defines review', any(x['state']=='FAIL' and 'acceptance criteria required' in x['reasons'] for x in r), r)
+case('quality: a review artifact without acceptance has no illegal transition', not [x for x in r if any('illegal transition' in y for y in x['reasons'])], r)
+run('checkout','-q','--orphan','req-full'); run('rm','-rfq','.'); commit('draft','draft5'); commit('review','review with acceptance')
+r=rows('req.json')
+case('quality: a review artifact with acceptance passes the lifecycle row', len(r)==1 and r[0]['state']=='PASS' and r[0]['reasons']==[], r)
 PY
 )
 while IFS= read -r q_line; do

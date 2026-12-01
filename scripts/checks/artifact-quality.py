@@ -104,7 +104,10 @@ def main():
         if before:
             old='proposed' if before=='review' and not has_review else before
             if state not in transitions.get(old,[]): reason.append('illegal transition '+str(before)+' -> '+str(raw_status))
-        requirements=life.get('requirements',{}).get(state,{})
+        # a review artifact keeps the proposed requirements (schema_complete, acceptance) when the lifecycle defines none for review
+        all_requirements=life.get('requirements',{})
+        req_state=state if state in all_requirements else ('proposed' if raw_status=='review' else state)
+        requirements=all_requirements.get(req_state,{})
         if requirements.get('schema_complete') and errors: reason.append('complete artifact schema required')
         if requirements.get('acceptance') and not obj.get('acceptance'): reason.append('acceptance criteria required')
         if requirements.get('independent_review'):

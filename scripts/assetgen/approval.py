@@ -57,8 +57,11 @@ repin(files, authoring=None) -> [{"file", "upstream", "old", "new"}, ...] (one p
   ids of the authoring root, skipping .git and approvals/; the blob id as approve-record computes it). Only the old rev
   strings inside the upstream entries change (every other byte, line ending and key order stays); it never touches a
   status and never writes an approval record. An upstream id that resolves to no document or to more than one, and a
-  FILE without front JSON, are refused before any file is written. Files are rewritten in the order given: name an
-  upstream document before the documents that pin it, or run repin once per level. A second run changes nothing.
+  FILE without front JSON, are refused before any file is written, and so is an edit that cannot be made exactly (every
+  edited text is computed before the first write). Only `.md` documents with ---json front matter are indexed and
+  rewritten; a `.artifact.json` or `.asset.json` upstream resolves to no document. Files are processed in the order
+  given: name an upstream document before the documents that pin it, or run repin once per level. A second run
+  changes nothing.
 keep_status(old_front, new_front) -> the status a re-run manifest writes: approved stays approved while nothing the
   approval binds changed (bound_changes is empty); any other earlier status stays while the outputs are the same;
   else (and without an earlier run.md) proposed.
@@ -618,7 +621,10 @@ def repin(files, authoring=None):
         _, front = read_front_doc(path, rel(path))
         for uid, _ in upstream_entries(front, rel(path)):
             resolve(uid, rel(path))
-    changes = []
+    # compute every edited text first (resolution, front JSON and repin_text checks for every FILE) and write only after
+    # the last FILE passed: a refusal on any FILE writes nothing. `pending` holds the edited bytes of the FILEs done so
+    # far, so a document that pins an upstream named earlier in FILE... is pinned to that upstream's edited blob.
+    changes, pending = [], {}
     for path in paths:
         shown = rel(path)
         text, front = read_front_doc(path, shown)
@@ -626,17 +632,23 @@ def repin(files, authoring=None):
         revs, moved = [], []
         for uid, old in pins:
             target = resolve(uid, shown)
-            with open(target, "rb") as f:
-                new = blob_rev(root, rel(target), f.read())
+            data = pending.get(os.path.realpath(target))
+            if data is None:
+                with open(target, "rb") as f:
+                    data = f.read()
+            new = blob_rev(root, rel(target), data)
             revs.append((old, new))
             if new != old:
                 moved.append({"file": shown, "upstream": uid, "old": old, "new": new})
         if not moved:
             continue
-        edited = repin_text(text, front, revs, shown)
-        with open(path, "wb") as f:
-            f.write(edited.encode("utf-8"))
+        pending[os.path.realpath(path)] = repin_text(text, front, revs, shown).encode("utf-8")
         changes.extend(moved)
+    for path in paths:
+        data = pending.pop(os.path.realpath(path), None)
+        if data is not None:
+            with open(path, "wb") as f:
+                f.write(data)
     return changes
 
 
@@ -678,8 +690,10 @@ to the current git blob id of the document with that id (only those rev strings 
 Upstream pins are exact blob ids that include the status line, so approving an upstream changes its blob. Approve
 top-down, each step its own commit: approve the profile, re-pin the directions, approve them, re-pin the specs,
 approve them, re-pin the assets. Name an upstream document before the documents that pin it, or run one level at a
-time. Prints one line per changed pin (file, upstream id, old -> new) or "unchanged". Exit 0 done (or unchanged),
-1 refused (an upstream id with no document or more than one, a FILE without front JSON; nothing written), 2 usage."""
+time. Only .md documents with ---json front matter are indexed and rewritten (not .artifact.json or .asset.json
+files). Prints one line per changed pin (file, upstream id, old -> new) or "unchanged". Exit 0 done (or unchanged),
+1 refused (an upstream id with no document or more than one, a FILE without front JSON, an ambiguous rev edit;
+nothing written), 2 usage."""
 
 
 def main(argv=None):
