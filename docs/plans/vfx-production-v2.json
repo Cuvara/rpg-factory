@@ -240,7 +240,8 @@
         "vfx/specs/",
         "assetgen/runs/",
         "approvals/",
-        "vfx/references/"
+        "vfx/references/",
+        "vfx/style/"
       ],
       "exclusions": [],
       "deps": [
