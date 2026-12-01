@@ -434,6 +434,141 @@ wplan; rc=$?
   && ok "look-target: explicit board restricts phases; procedural data-map provenance replaces gen-runs" \
   || no "look-target explicit/procedural: rc=$rc $(steps)"
 
+# -- texture source ladder: the spec's 'Textures to make' table resolved through scripts/vfx/data/texture-sources.json
+# spec_table <status or ""> <Markdown table lines>: rewrite the work spec's body with a '## Textures to make' table.
+spec_table() {
+  py - "$W/done/authoring/vfx/specs/fire-bolt.md" "$1" "$2" <<'PY'
+import json, re, sys
+path, status, table = sys.argv[1:]
+text = open(path, encoding='utf-8').read()
+obj = json.loads(re.search(r'---json\s*\n(.*?)\n---', text, re.S).group(1))
+if status:
+    obj['status'] = status
+open(path, 'w', encoding='utf-8').write('---json\n' + json.dumps(obj, indent=1) + '\n---\n\n## Textures to make\n\n' + table + '\n')
+PY
+}
+HEAD='| Texture id | Kind | Source | Generator | Reason |
+|---|---|---|---|---|'
+rows() { q '[.context.texture_rows[] | .id + "=" + .state] | join(",")'; }
+row() { q ".context.texture_rows[] | select(.id == \"$1\") | $2"; }
+evid() { q '.steps[1].evidence | join("\n")'; }
+
+reset_work
+spec_table approved "$HEAD
+| tex.noise | noise | | Textures/Noise.texspec.json | |
+| tex.edge | ring | procedural | | |
+| tex.sixway | sixway | | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = TODO ] && [ "$(q '.context.texture_rows | length')" = 3 ] \
+  && [ "$(rows)" = "tex.noise=TODO,tex.edge=TODO,tex.sixway=TODO" ] \
+  && [ "$(row tex.noise .source)/$(row tex.noise .class)" = procedural/data ] \
+  && [ "$(row tex.noise .command)" = "python Tools~/texgen/texgen.py build Textures/Noise.texspec.json (run in UnityVFX)" ] \
+  && [ "$(row tex.edge .generator)" = texgen ] && [ "$(row tex.sixway .generator)" = editor-procedural:sixway ] \
+  && [ "$(q '[.context.texture_rows[] | select(.state == "NEEDS_APPROVAL")] | length')" = 0 ] \
+  && evid | grep -q 'texture tex.noise: kind noise (data), source procedural, make with: python Tools~/texgen/texgen.py build Textures/Noise.texspec.json' \
+  && ok "textures: data and shape rows resolve to their texgen command or editor generator; unmade procedural rows hold the step at TODO and never need approval" \
+  || no "textures procedural rows: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
+
+reset_work
+spec_table approved "$HEAD
+| tex.noise | noise | gen-run | vfx-sprite | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = FAIL ] && [ "$(row tex.noise .state)" = FAIL ] \
+  && evid | grep -q 'source gen-run is not allowed for noise (class data: allowed procedural); a data map is never made by a gen-run' \
+  && ok "textures: a data kind with source gen-run is FAIL" || no "textures data gen-run: rc=$rc $(steps) $(q '.steps[1].evidence')"
+
+reset_work
+spec_table draft "$HEAD
+| tex.x | plasma-swirl | procedural | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = FAIL ] && evid | grep -q "unknown kind 'plasma-swirl'" \
+  && ok "textures: an unknown kind is FAIL even in a draft spec" || no "textures unknown kind: rc=$rc $(steps) $(q '.steps[1].evidence')"
+
+reset_work
+spec_table approved "$HEAD
+| tex.n | noise | procedural | made-by-hand.png | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = FAIL ] && evid | grep -q "unknown generator 'made-by-hand.png'" \
+  && ok "textures: a procedural row with an unknown generator is FAIL" || no "textures unknown generator: rc=$rc $(steps) $(q '.steps[1].evidence')"
+
+reset_work
+spec_table approved "$HEAD
+| tex.glow | glow | gen-run | vfx-sprite | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = FAIL ] && [ "$(row tex.glow .state)" = FAIL ] \
+  && evid | grep -q 'glow is a shape kind: a gen-run needs a recorded reason' \
+  && ok "textures: a shape gen-run without a reason is FAIL once the spec is past draft" || no "textures shape no reason: rc=$rc $(steps) $(q '.steps[1].evidence')"
+spec_table draft "$HEAD
+| tex.glow | glow | gen-run | vfx-sprite | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && [ "$(row tex.glow .state)" = NEEDS_APPROVAL ] \
+  && evid | grep -q 'warning: glow is a shape kind' \
+  && ok "textures: the same row in a draft spec is a warning in evidence and the state stays" || no "textures shape draft: rc=$rc $(steps) $(q '.steps[1].evidence')"
+spec_table approved "$HEAD
+| tex.glow | glow | gen-run | vfx-sprite | texgen glow candidate failed the side-by-side row of the contact frame: flat disc, no bloom |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(row tex.glow .state)" = NEEDS_APPROVAL ] && [ "$(row tex.glow .purpose)" = vfx-sprite ] \
+  && [ "$(row tex.glow .generator)" = asset-gen:vfx-sprite ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] \
+  && ok "textures: a shape gen-run with a reason resolves to its asset-gen purpose and NEEDS_APPROVAL" \
+  || no "textures shape reason: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
+
+reset_work
+spec_table approved "$HEAD
+| tex.flame | flame | | | |
+| tex.tint | albedo-variation | | | |
+| tex.smoke | smoke-flipbook | gen-run | | |
+| tex.bake | fire-flipbook | procedural | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = FAIL ] && [ "$(row tex.flame .purpose)" = vfx-sprite ] && [ "$(row tex.smoke .purpose)" = vfx-flipbook ] \
+  && [ "$(row tex.tint .purpose)" = vfx-albedo-variation ] && [ "$(row tex.flame .state)" = NEEDS_APPROVAL ] \
+  && [ "$(row tex.tint .source)" = gen-run ] && [ "$(row tex.bake .state)" = FAIL ] \
+  && evid | grep -q 'texture tex.flame: kind flame (organic), source gen-run, asset-gen purpose vfx-sprite' \
+  && evid | grep -q 'procedural fire-flipbook names no generator and the kind has no default (candidate: texgen-v2 heat-field sheet' \
+  && ok "textures: organic and albedo rows default to their gen-run purpose and NEEDS_APPROVAL; a procedural organic row must name a generator" \
+  || no "textures organic rows: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
+# Without the failing row, an unmade procedural row holds the step at TODO (make it before asking for approval); the gen
+# row stays NEEDS_APPROVAL, and alone it holds the step there: the owner approves the gen-run, procedural rows never do.
+spec_table approved "$HEAD
+| tex.flame | flame | gen-run | | |
+| tex.noise | noise | | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = TODO ] && [ "$(row tex.noise .state)" = TODO ] && [ "$(row tex.flame .state)" = NEEDS_APPROVAL ] \
+  && ok "textures: an unmade procedural row keeps the step TODO while the gen row stays NEEDS_APPROVAL" || no "textures unmade procedural: rc=$rc $(steps) $(rows)"
+spec_table approved "$HEAD
+| tex.flame | flame | gen-run | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && [ "$(row tex.flame .state)" = NEEDS_APPROVAL ] \
+  && ok "textures: NEEDS_APPROVAL comes from the gen row alone" || no "textures approval only gen: rc=$rc $(steps) $(rows)"
+# A procedural row is DONE once spec.textures holds a texture with its id whose file and provenance bind; the step follows.
+spec_table approved "$HEAD
+| tex.noise | noise | | | |"
+py - "$W/done" <<'PY'
+import hashlib, json, pathlib, re, sys
+base = pathlib.Path(sys.argv[1]); path = base / 'authoring/vfx/specs/fire-bolt.md'
+text = path.read_text(encoding='utf-8')
+head = re.search(r'---json\s*\n(.*?)\n---', text, re.S)
+obj = json.loads(head.group(1))
+texture = base / 'project/Effects/FireBolt/noise.png'
+texture.write_bytes(b'synthetic procedural data-map fixture')
+digest = hashlib.sha256(texture.read_bytes()).hexdigest()
+texture.with_suffix('.provenance.json').write_text(json.dumps({'generator': 'fixture', 'version': '1', 'params': {}, 'sha256': digest}))
+obj['spec']['textures'] = [{'id': 'tex.noise', 'source': 'procedural', 'path': 'Effects/FireBolt/noise.png', 'sha256': digest, 'provenance': 'Effects/FireBolt/noise.provenance.json'}]
+path.write_text('---json\n' + json.dumps(obj, indent=1) + '\n---' + text[head.end():], encoding='utf-8')
+PY
+wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(row tex.noise .state)" = DONE ] && [ "$(q '.steps[1].state')" = DONE ] \
+  && ok "textures: a procedural row bound by its texture and provenance is DONE and so is the step" \
+  || no "textures bound procedural row: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
+# A gen row that cites an approved gen-run (AGEN id in the row) is DONE.
+spec_table approved "$HEAD
+| tex.flame | flame | gen-run | vfx-sprite | AGEN-fire-bolt-glow-001 |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(row tex.flame .gen_run)" = AGEN-fire-bolt-glow-001 ] && [ "$(row tex.flame .state)" = DONE ] && [ "$(q '.steps[1].state')" = DONE ] \
+  && ok "textures: a gen row that cites an approved gen-run is DONE" || no "textures cited gen-run: rc=$rc $(steps) $(rows)"
+
+reset_work
+spec_table approved '| Texture id | Engine file | Source | Purpose |
+|---|---|---|---|
+| tex.old | Old.png | procedural (texgen) | mask |'; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = DONE ] && [ "$(q '.context.texture_rows | length')" = 0 ] \
+  && evid | grep -q "texture table has no Kind column: see skills/vfx/references/production-loop.md section 'Texture sources'" \
+  && ok "textures: a table without a Kind column keeps the old grading and is noted in evidence" \
+  || no "textures no kind column: rc=$rc $(steps) $(q '.steps[1].evidence')"
+
+plan --json --effect fire-bolt --root "$P/style-only/authoring" --project "$P/style-only/project"; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = TODO ] \
+  && q '.steps[1].evidence | join("\n")' | grep -q "no texture sources: the ladder is procedural first (texgen build <texspec> or editor-procedural:<kind>), gen-runs only for organic and albedo kinds or a shape kind with a recorded reason (see skills/vfx/references/production-loop.md section 'Texture sources')" \
+  && ok "textures: 'no texture sources' names the ladder and its section" || no "textures no sources text: rc=$rc $(q '.steps[1].evidence')"
+
 # -- nothing was written by the planner
 snapshot > "$TMP/after.txt"
 cmp -s "$TMP/before.txt" "$TMP/after.txt" && ok "planner left fixtures, scripts and state unchanged" \

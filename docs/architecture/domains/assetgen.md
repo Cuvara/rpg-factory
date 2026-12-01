@@ -211,7 +211,7 @@ A purpose may declare these fields:
 The core effect purposes (handoff domain `vfx`, default family `vfx`, template `image-generate`, opaque pure-black `#000000` background, bright subject for additive blending) are:
 
 - `vfx-flipbook`: a 1024x1024 sheet, a 4 x 4 grid of equal frames in reading order with dark gutters.
-- `vfx-noise-tileable`: grayscale noise, tileable on both axes. It fills the frame, so it has no black-background check.
+- `vfx-noise-tileable`: legacy, kept so existing gen-runs resolve. Noise is a data kind and new noise is procedural per the ladder (`skills/vfx/references/production-loop.md`, section "Texture sources"). Grayscale noise, tileable on both axes; it fills the frame, so it has no black-background check.
 - `vfx-trail`: a 1536x1024 landscape strip, tileable on the x axis only, with dark top and bottom edges.
 - `vfx-sprite`: one centred glow, flare, puff or debris shape with dark margins.
 

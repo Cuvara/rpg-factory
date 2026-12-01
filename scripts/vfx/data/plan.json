@@ -183,5 +183,29 @@
   "tier-parity",
   "golden-histogram"
  ],
- "review_gate": "vfx-visual-review"
+ "review_gate": "vfx-visual-review",
+ "texture_routing": {
+  "note": "How the look-target step resolves the spec's 'Textures to make' table through the texture source ladder (file: the kind table next to this file, rule in prose: ladder_ref). heading starts the Markdown heading above the table; columns map a logical column to its accepted header names (lower case, order free); a table with no kind column is only noted. source_patterns are regexes matched against the lower-cased Source cell (exactly one must match, or the cell equals the key). empty_cells are cell texts read as empty. A gen row of a kind with no purpose takes default_purpose. The spec is 'past draft' when its status is not draft_status.",
+  "file": "texture-sources.json",
+  "heading": "Textures to make",
+  "ladder_ref": "skills/vfx/references/production-loop.md section 'Texture sources'",
+  "columns": {
+   "id": ["texture id", "id", "texture"],
+   "kind": ["kind"],
+   "source": ["source"],
+   "generator": ["generator"],
+   "reason": ["reason"]
+  },
+  "source_patterns": {
+   "procedural": "procedural|texgen|algorithm",
+   "gen-run": "gen[- _]?run|\\bai\\b|asset-gen|comfy"
+  },
+  "empty_cells": ["", "-", "--", "–", "—", "n/a", "none"],
+  "draft_status": "draft",
+  "texgen_command": "python Tools~/texgen/texgen.py build {texspec} (run in UnityVFX)",
+  "texspec_placeholder": "<texspec>",
+  "editor_command": "python Tools~/vfxcli.py procedural (kind {kind}; editor-procedural:{kind}, run in UnityVFX)",
+  "default_purpose": "vfx-sprite",
+  "no_sources_text": "no texture sources: the ladder is procedural first (texgen build <texspec> or editor-procedural:<kind>), gen-runs only for organic and albedo kinds or a shape kind with a recorded reason (see skills/vfx/references/production-loop.md section 'Texture sources'); cite approved AGEN-<run id> gen-runs or procedural textures with provenance"
+ }
 }

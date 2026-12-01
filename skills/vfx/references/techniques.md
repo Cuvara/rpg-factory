@@ -367,22 +367,23 @@ these are the craft rules behind them.
 ### Texture technique
 
 Sources: AT "The idea" and `scripts/vfx_tex.py` (commit `17071e4`, MIT; described, never copied as code to run), VM
-`references/texgen.md` (commit `4beee0f`, MIT; described, never copied as code to run) and VI (MIT). Generate art
-through `rpg-factory:asset-gen`; the procedural shapes below are the technique to ask for, or to bake once as a
-deterministic starter.
+`references/texgen.md` (commit `4beee0f`, MIT; described, never copied as code to run) and VI (MIT). Which source makes
+each texture (procedural, or a gen-run through `rpg-factory:asset-gen`) is decided by the kind table and the ladder in
+[production-loop.md](production-loop.md), section "Texture sources"; the table below says what each texture makes, not
+who makes it.
 
 - A small texture set covers a great deal; what makes a quad read as fire, smoke or a spark is what it does over its life
-  (AT "The idea"). Asset-gen purpose in brackets:
+  (AT "The idea"). Kind of the table in brackets:
 
   | Texture | Makes |
   |---|---|
-  | soft glow, radial falloff (`vfx-sprite`) | flashes, blooms, cores, soft sparks, embers |
-  | streak / spark (`vfx-sprite`, `vfx-trail`) | sparks and debris trails stretched along velocity, speed lines |
-  | ring (`vfx-sprite`) | shockwaves, charge rings, ground decals |
-  | smoke puffs, 4-8 variations in one atlas (`vfx-flipbook`) | smoke, dust, steam, clouds with a random frame per particle |
-  | flame or wisp shapes in an atlas (`vfx-flipbook`) | fire, magic, energy |
-  | tiling noise (`vfx-noise-tileable`) | beams, auras, trails, heat, erosion masks when scrolled |
-  | hard chips or shards (`vfx-sprite`) | debris, sparks with a silhouette |
+  | soft glow, radial falloff (`glow`, `mote`) | flashes, blooms, cores, soft sparks, embers |
+  | streak / spark (`streak`, `spark`, `trail-band`) | sparks and debris trails stretched along velocity, speed lines |
+  | ring (`ring`) | shockwaves, charge rings, ground decals |
+  | smoke puffs, 4-8 variations in one atlas (`smoke-puff`, `smoke-flipbook`) | smoke, dust, steam, clouds with a random frame per particle |
+  | flame or wisp shapes in an atlas (`flame`, `fire-flipbook`) | fire, magic, energy |
+  | tiling noise (`noise`, always procedural) | beams, auras, trails, heat, erosion masks when scrolled |
+  | hard chips or shards (`debris`) | debris, sparks with a silhouette |
 
 - Channel layout: a shape is white RGB with the shape in alpha, so the particle colour tints it and both additive and
   alpha blends work; tiling noise is greyscale in RGB; a band (soft line across V) is the mask of a strip or beam; art
@@ -407,9 +408,10 @@ deterministic starter.
   recipes", assets)
 - Prefer procedural or baked maps where AI generation cannot produce the data (normal, height, six-way lightmaps);
   AI generation alone produced the failing crack texture. (RN "Technique recipes", assets)
-- Use AI gen-runs through `rpg-factory:asset-gen` where it can produce the data: albedo variation, noise, erosion
-  masks (purposes `vfx-noise-tileable`, `vfx-sprite`, `vfx-flipbook`, `vfx-trail`). (RN "Technique recipes", assets; SP
-  production-loop step 2)
+- Noise, erosion masks and every other data map are procedural, never AI (the ladder, production-loop.md section
+  "Texture sources"). AI gen-runs through `rpg-factory:asset-gen` serve organic art and albedo variation (purposes
+  `vfx-sprite`, `vfx-flipbook`, `vfx-trail`, `vfx-albedo-variation`), and a shape kind only with a recorded reason.
+  (RN "Technique recipes", assets; SP production-loop step 2)
 - The fastest texture is one you do not make: licensed or in-house first; size each texture by its largest screen
   coverage; keep masks as separate grayscale images unless the shader contract is fixed. (SC Truempler)
 

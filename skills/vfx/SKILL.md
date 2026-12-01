@@ -49,11 +49,12 @@ recipes, textures in the package and captures stay in paths owned by Engineering
       `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_style.py show --style <profile>`. No approved profile: author it
       from `templates/vfx/vfx-style.md` and stop until a person approves it.
    2. **`look-target` (owner touchpoint 1).** Store the reference board (frames for anticipation, contact, spread and
-      decay in authoring `vfx/references/<ref-id>/`, status `draft` until approved) and make the art textures through
-      `rpg-factory:asset-gen` with a vfx purpose and the profile's `assetgen_style` (purposes in the loop reference).
-      Art only (shapes, flipbooks, albedo variation); data maps (masks, gradients, distortion) never go through AI:
-      they are procedural, with provenance. Show the owner the board and the textures together: one approval. **Stop
-      at gates `assetgen-approval` and `vfx-reference-approval`.** After the owner's explicit yes the run lead records
+      decay in authoring `vfx/references/<ref-id>/`, status `draft` until approved) and resolve each texture row of the
+      spec through the ladder (loop reference, section "Texture sources"): procedural first (`texgen build <texspec>`
+      or `editor-procedural:<kind>`); `rpg-factory:asset-gen` with a vfx purpose and the profile's `assetgen_style`
+      only for organic or albedo kinds, or a shape kind with a recorded reason. Data maps (noise, masks, erosion,
+      gradients, distortion) never go through AI. Show the owner the board and the textures together: one approval.
+      **Stop at gates `assetgen-approval` (gen-runs only) and `vfx-reference-approval`.** After the owner's explicit yes the run lead records
       both (Rules); then cite each gen-run ID in the spec's `sources` (`assetgen-to-vfx`). Invoke `rpg-factory:comfyui`
       to inspect a run's template, params and returned size.
    3. **`compose`.** Hand the approved spec, profile, references and gen-run IDs (output paths and SHA-256) through
@@ -103,8 +104,9 @@ recipes, textures in the package and captures stay in paths owned by Engineering
   turn illustrative values into binding gameplay facts.
 - Phase durations must sum to total duration within tolerance. Curve times are normalized, sorted, and numeric. Every
   target platform declares all four budget limits; a spec that names a profile stays inside its budget and timing bands.
-- Every art texture traces to an approved gen-run that recorded its output hash; never use an unapproved image. A
-  data map is procedural with provenance and never comes from AI.
+- Every texture has one source from the ladder (loop reference, section "Texture sources"): procedural provenance
+  (generator, parameters, output hash) or an approved gen-run that recorded its output hash. Never use an unapproved
+  image; a data map never comes from AI.
 - A record, an approval commit or a signature is never left to the owner to type: after the owner's explicit yes in
   chat the run lead runs `approve-record` and the SSH-signed commit with the owner's key (per kind: loop reference,
   "Approval after the owner's yes"). Without that yes nothing is approved, and no agent approves on its own.
@@ -138,7 +140,7 @@ in a new draft revision; resolve blockers and stale upstream references before r
 - [ ] The spec names the approved style profile; its budgets and phase shares sit inside the profile's bands.
 - [ ] Trigger IDs and source revisions resolve to approved upstream intent.
 - [ ] Timing, normalized curves, emitter limits, materials, and platform constraints match the gameplay purpose.
-- [ ] Every texture cites an approved gen-run; its transform and game texture hash are recorded.
+- [ ] Every texture follows the ladder: an approved gen-run, or procedural provenance; its transform and game texture hash are recorded.
 - [ ] Capture evidence, the lint result (no FAIL, no missing performance or golden row) and the profile revision agree
   with each other and with the record.
 - [ ] The independent critique (`grader_session` differs from `builder_session`, `grader_model` and `independence` recorded) covers every line, each grade cites its deciding frame or number, no A or B line is FAIL, and the stored references and golden anchors were compared.

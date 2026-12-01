@@ -23,8 +23,10 @@ approves on its own.
   - Reference board: stored frames for each phase (`anticipation`, `contact`, `spread`, `decay`) in the authoring
     repo `vfx/references/<ref-id>/` (`rpg-factory.vfx-reference/1`, status `draft` until approved). A direction with no
     reference frame is NEEDS_CONTEXT.
-  - Textures: one approved gen-run per **art** texture, made by `rpg-factory:asset-gen` with a vfx purpose and the
-    profile's `assetgen_style`:
+  - Textures: one source per spec texture row, resolved through the kind table (section "Texture sources" below):
+    procedural first (`texgen build <texspec>` or `editor-procedural:<kind>`); a gen-run only for the kinds and
+    reasons the ladder allows. A gen-run is made by `rpg-factory:asset-gen` with a vfx purpose and the profile's
+    `assetgen_style`:
 
 | Purpose | Use |
 |---|---|
@@ -33,10 +35,10 @@ approves on its own.
 | `vfx-trail` | landscape strip, tileable on the x axis only |
 | `vfx-albedo-variation` | colour variation of an existing albedo or debris surface |
 
-  - Data maps (noise, masks, gradients, distortion fields, exact-value ramps) never go through AI: the engine leg
-    makes them procedurally and records provenance (source, parameters and SHA-256). A texture is one or the other.
+  - Data maps (noise, masks, erosion, gradients, distortion fields, exact-value ramps) never go through AI: they are
+    procedural and record provenance (generator, parameters and SHA-256). A texture is one or the other.
   - `vfx-noise-tileable` is legacy only: it stays so that existing gen-runs still resolve. It is not a new-run
-    choice; never start a run with it (noise is a data map).
+    choice; never start a run with it (noise is a data kind, always procedural).
 - All AI purposes render on an opaque pure-black background. Alpha extraction, channel packing and the power-of-two
   resize are not asset-gen's job: the engine leg applies them with com.cuvara.vfx `import-texture`, which records the
   source and output SHA-256.
@@ -45,6 +47,79 @@ approves on its own.
   references to `approved` in one signed commit. Then cite each `AGEN-<run id>` in the `sources` of the effect's
   `vfx-spec` (handoff `assetgen-to-vfx`).
 - Golden anchors (authoring `vfx/golden/<effect>/`) are the approved look the later steps compare with.
+
+## Texture sources
+
+The one copy of the rule that decides which source makes a VFX texture. The data is
+`scripts/vfx/data/texture-sources.json` (schema `rpg-factory.vfx-texture-sources/1`): the kind list, the class of each
+kind and its default generator or purpose. Read the kinds from that file; this section does not repeat the list.
+`vfx_plan.py` resolves every spec row through the table and the `vfx-asset-textures` check enforces it. Simple textures
+are made by algorithm, organic art by ComfyUI; the table decides, not the session. All textures are luminance; colour
+comes from the profile ramp.
+
+### The four classes
+
+| Class | Allowed sources | Gen-run |
+|---|---|---|
+| data | procedural | FAIL |
+| shape | procedural, then gen-run | needs a reason |
+| organic | gen-run, procedural | allowed |
+| albedo | gen-run | required (purpose `vfx-albedo-variation`, staged edit, colour only) |
+
+The kinds of each class live only in `scripts/vfx/data/texture-sources.json` (`kinds.<name>.class`): read the file, never
+copy the list into prose.
+
+- **Reason rule (shape):** a gen-run for a shape kind records `reason` in the `vfx-asset` `textures[]` entry. The reason
+  names the procedural candidate (the texgen hint or texspec) and the critic line or side-by-side row it failed.
+  Without it the check is FAIL, and WARN in lenient states.
+- **Divergent drafts (organic with a procedural candidate):** `fire-flipbook` and `smoke-puff` carry a
+  `procedural_candidate` (the texgen heat-field sheet, task texgen-v2 item 9b). The loop's 2-3 divergent drafts include
+  that sheet next to the gen-run and the critic picks. A gen-run stays allowed without a reason.
+- **Default per kind:** each kind names a `texgen` hint (a `texgen-v2:` prefix marks a shape texgen 1.1.0 cannot make
+  yet), an `editor` kind (`editor-procedural:<kind>`, a bake in the Editor) or an asset-gen `purpose`.
+- **Legacy:** an entry without `kind` is a WARN that names this ladder in every state. Old records (ChainLightning,
+  GroundSlamImpact) stay valid.
+
+### How a spec row declares it
+
+The spec body table "Textures to make" has the columns `Texture id | Kind | Source | Generator | Reason`:
+
+- `Kind`: a kind of the table. `Source`: `procedural` or `gen-run`.
+- `Generator`: a texspec path built with `python Tools~/texgen/texgen.py build <spec>` in UnityVFX,
+  `editor-procedural:<kind>`, or an asset-gen purpose (`vfx-sprite`, `vfx-flipbook`, `vfx-trail`,
+  `vfx-albedo-variation`) for a gen-run.
+- `Reason`: required for a shape gen-run (the rule above), empty otherwise.
+
+The `vfx-asset` `textures[]` entry carries `kind` and, for a shape gen-run, `reason`. A procedural entry carries its
+generator and provenance: `texgen` with a version, or `editor-procedural:<kind>`. Other generator strings are FAIL.
+`vfx-noise-tileable` is legacy: noise is a data kind, made by texgen; the purpose stays only so old gen-runs resolve.
+
+### Known generators and rebuild
+
+| Generator | Provenance writes | Rebuild |
+|---|---|---|
+| texgen | `Tools~/texgen/texgen.py` (or `texgen`) with a version, and a `texspec` path | re-runs `texgen.py build <texspec> --out <out>`, compares SHA-256 |
+| editor-procedural | `editor-procedural:<kind>`, the kind must be in the table and equal the entry's own `kind` | no rebuild (Editor bake; the SHA-256 is the evidence) |
+
+Rebuild is opt-in: `RPG_FACTORY_VFX_REBUILD=1` makes the check re-run texgen from the texspec named in the provenance and
+compare SHA-256; a mismatch is FAIL. `RPG_FACTORY_TEXGEN` overrides the path of `texgen.py`. The table's `rebuild`
+object holds the exact command.
+
+### Worked examples (pilot specs, read only)
+
+| Texture | Kind | Source today | Note |
+|---|---|---|---|
+| heal mote | mote | procedural (texgen glow) | the approved gen-run is replaced |
+| sword spark, sword hit-flash, heal pool, sword ribbon streak, fireball trail | spark, glint, soft-disc, trail-band, streak | procedural after small texgen-v2 extensions | the approved gen-runs are grandfathered (see below) |
+| fireball head, fireball flash | flame, painted-shape | gen-run (organic; no reason needed) | genuinely organic |
+| fireball flipbook | fire-flipbook | gen-run next to the heat-sheet draft | the critic picks |
+| fireball six-way | sixway | `editor-procedural:sixway` | not texgen |
+| heal RingBand and Column masks | mask | texspec built by texgen-v2 | not AI |
+
+The pilot gen-runs that predate the ladder keep `reason: owner-approved before the ladder (2026-12-01)`. They are
+grandfathered by owner decision 2026-12-01 item 4 and are not a model for new records: a new shape gen-run needs the full
+reason form (the procedural candidate it lost to and the critic line or side-by-side row it failed, for example
+`texgen spark candidate failed critic row A3 (flat core, no bloom) in the side-by-side of the contact frame`).
 
 ## 3. Compose (`compose`, engine leg)
 

@@ -280,8 +280,10 @@
           "enum": [
             "gameplay",
             "close",
-            "side"
-          ]
+            "side",
+            "client"
+          ],
+          "description": "capture camera; client is the IndieRPGMMOAdventure gameplay camera: follow offset (0, 10, -8) looking at the target, perspective, vertical FOV 60, near 0.3, far 1000"
         },
         "lighting": {
           "enum": [
