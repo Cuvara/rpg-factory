@@ -119,6 +119,46 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Maximum dissipation duration divided by build-up duration (anticipation + impact). At most 1 enforces the intended dissipation <= build-up relation. Actual phase durations, including any extra phases, require review; schema cannot compare sibling duration values."
+        },
+        "loop": {
+          "type": "object",
+          "required": [
+            "phases",
+            "onset_seconds",
+            "period_seconds",
+            "fade_out_seconds",
+            "max_fade_out_to_build_up_ratio"
+          ],
+          "additionalProperties": false,
+          "description": "Loop timing (style profile rev 3 rule 'Loop timing'): a looping effect, whose recipe meta.phases are exactly onset, sustain, fade-out in this order, is graded by these seconds bands instead of the one-shot share bands above (anticipation, impact, dissipation), which stay the grade of a one-shot effect. The sustain phase seconds are one loop period. The schema fixes the shape, not the sibling inequalities: the lint rule timing-loop compares the recipe phases with the bands and with the ratio.",
+          "properties": {
+            "phases": {
+              "type": "array",
+              "const": [
+                "onset",
+                "sustain",
+                "fade-out"
+              ],
+              "description": "Phase names of a looping recipe, in this order; a recipe or spec with exactly these phases is a loop."
+            },
+            "onset_seconds": {
+              "$ref": "#/$defs/seconds_band",
+              "description": "Fade-in: seconds of the onset phase."
+            },
+            "period_seconds": {
+              "$ref": "#/$defs/seconds_band",
+              "description": "Loop period: seconds of the sustain phase (one period). The minimum is above 0."
+            },
+            "fade_out_seconds": {
+              "$ref": "#/$defs/seconds_band",
+              "description": "Seconds of the fade-out phase."
+            },
+            "max_fade_out_to_build_up_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Maximum fade-out seconds divided by the build-up (onset seconds + one sustain period)."
+            }
+          }
         }
       }
     },
@@ -425,11 +465,19 @@
         "ramp": {
           "type": "array",
           "minItems": 2,
-          "description": "colour names of this element in over-life order (birth to death)",
+          "description": "colour names of this element in ramp_order order: over-life (birth to death, the default) or luminance (ascending luma, see ramp_order)",
           "items": {
             "type": "string",
             "minLength": 1
           }
+        },
+        "ramp_order": {
+          "enum": [
+            "over-life",
+            "luminance"
+          ],
+          "default": "over-life",
+          "description": "What the order of ramp means. over-life (default when absent): the ramp reads birth to death. luminance: the ramp is a gradient map for a texture used as luminance only, listing the colours by strictly ascending Rec. 709 luma Y' of the sRGB hex; the over-life order is the ramp read backwards. A luminance ramp that is not strictly ascending in luma FAILs (vfx_style.py)."
         },
         "saturation_order": {
           "type": "array",
@@ -515,6 +563,25 @@
         "max"
       ],
       "additionalProperties": false,
+      "properties": {
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "seconds_band": {
+      "type": "object",
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "description": "A band in seconds, min <= max (the schema cannot compare siblings; vfx_style.py checks it).",
       "properties": {
         "min": {
           "type": "number",

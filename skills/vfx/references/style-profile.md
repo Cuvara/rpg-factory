@@ -10,7 +10,8 @@ Schema: `docs/schemas/kinds/vfx-style.schema.json`; skeleton: `templates/vfx/vfx
 - One live profile per authoring repo, with `binding_values: true`; a second live profile, or one that does not
   resolve, fails `vfx-style-profile`. Replace a profile through a new revision, not a sibling file.
 - It is binding, so it needs a person's approval record before any effect counts as graded against it
-  (vfx-plan step `style` stays NEEDS_APPROVAL until then). Agents never write that record.
+  (vfx-plan step `style` stays NEEDS_APPROVAL until then). No agent approves on its own: after the owner's explicit
+  yes in chat the run lead runs `approve-record` and makes the SSH-signed commit with the owner's key.
 - `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_style.py show --style <profile>` prints the resolved profile
   (`rpg-factory.vfx-style/1`) with defaults filled in. It is the same reader the lint and the quality check use, so a
   profile that `show` rejects fails every downstream step. Exit 3 means the file is missing or not a profile.
@@ -24,9 +25,9 @@ Schema: `docs/schemas/kinds/vfx-style.schema.json`; skeleton: `templates/vfx/vfx
 | `purpose` | the game, art direction and effects the profile covers | none (review) |
 | `assetgen_style` | asset-gen style id the effect textures are generated with | none (asset-gen step) |
 | `vfx_graph` | VFX Graph `major.minor` every recipe and capture targets | `vfx-graph-version` |
-| `palette` | `hue_tolerance_degrees`, `elements.<name>.colors` (`#RRGGBB`) and `ramp` (colour names in birth-to-death order) | `palette` |
+| `palette` | `hue_tolerance_degrees`, `elements.<name>.colors` (`#RRGGBB`), `ramp` (colour names) and `ramp_order` (`over-life` default, or `luminance`) | `palette` |
 | `hdr_intensity` | `primary`, `secondary`, `ambient` bands (`min`/`max`, log2 of the largest channel) | `hdr-intensity` |
-| `timing` | `anticipation`, `impact`, `dissipation` share bands of the duration; `sum_tolerance_seconds` | `timing-sum`, `timing-ratios` |
+| `timing` | `anticipation`, `impact`, `dissipation` share bands of the duration; `sum_tolerance_seconds`; optional `loop` (seconds bands, below) | `timing-sum`, `timing-ratios` (one-shot), `timing-loop` (loop) |
 | `textures` | `max_size`, `flipbook_grids`, `channel_packing`, `color_space`, `linear_textures` | `texture-size`, `texture-flipbook-grid`, `texture-color-space` |
 | `outputs` | allowed output context `types`, `blend_modes`, `shaders` (globs) | `output-type`, `blend-mode`, `shader` |
 | `budgets` | per platform id: `max_alive_particles`, `max_systems`, `max_texture_memory_bytes` | `budget-capacity`, `budget-alive`, `budget-systems`, `budget-texture-memory` |
@@ -51,6 +52,34 @@ channels (Rec.709 coefficients, not linearized), the measure of the golden histo
 The remaining lint rows (`recipe-schema`, `recipe-hash`, `spec-match`) check the recipe and its spec, not a profile
 field. Each row is PASS, FAIL, WARN or NOT_AVAILABLE (its optional input is absent); the row ids come from
 `scripts/vfx/vfx_lint_rules.py`.
+
+### Loop timing (`timing.loop`)
+
+A looping effect (an aura, a heal field) has no impact or dissipation share, so the one-shot share bands do not apply.
+`timing.loop` (optional object) binds seconds bands instead: `phases` (always `onset`, `sustain`, `fade-out`, in this
+order), `onset_seconds`, `period_seconds` and `fade_out_seconds` (each `{min, max}`, `min <= max`, `min >= 0`, period
+`min > 0`) and `max_fade_out_to_build_up_ratio` (build-up is the onset plus one sustain period). Rev 3 of the project
+profile: onset 0.2-0.6, period 1.5-4.0, fade-out 0.3-1.2, ratio 1.0.
+
+- A recipe (`meta.phases`) or a spec (`spec.phases`) is a loop when its phase names are exactly `onset`, `sustain`,
+  `fade-out` in this order; the `sustain` seconds are one period. Any other phase set is graded as a one-shot.
+- Lint row `timing-loop` grades a loop recipe against the bands and the ratio; `timing-ratios` no longer grades it
+  (it never passed a loop). A loop recipe with a profile that has no `timing.loop` is FAIL (the row names the missing field).
+- A loop spec carries a top-level `loop` object (`onset_seconds`, `period_seconds`, `fade_out_seconds`,
+  `steady_brightness` 0..1, all four required). `vfx-spec-style` grades its bands, requires the phase seconds to equal
+  the `loop` values within `timing.sum_tolerance_seconds` (default 0.02) and does not apply the share bands.
+
+### Ramp order (`ramp_order`)
+
+An element's `ramp` lists colour names. `ramp_order` (optional) says how to read them: `over-life` (default) is
+birth-to-death; `luminance` is a gradient map for a luminance-only texture, listed by strictly ascending Rec. 709 luma
+Y' of the sRGB hex (the over-life order is that list read backwards). A `luminance` element whose ramp is not strictly
+ascending is a profile FAIL (`vfx-style-profile`).
+
+A `vfx-asset` texture (gen-run or procedural entry) has optional `use` (`color` default, or `luminance`) and
+`gradient` (`{element, ramp_order}`, both required). A texture with `use: luminance` is coloured from a profile ramp, so
+it must name `gradient`: the element must exist in the profile palette and `gradient.ramp_order` must equal that
+element's `ramp_order` (absent = `over-life`). `vfx-asset-textures` FAILs a missing or mismatched gradient.
 
 ## How an effect meets the profile
 

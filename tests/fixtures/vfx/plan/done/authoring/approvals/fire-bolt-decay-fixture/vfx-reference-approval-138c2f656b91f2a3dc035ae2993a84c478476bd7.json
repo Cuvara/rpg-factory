@@ -1,0 +1,9 @@
+{
+  "artifact": "fire-bolt-decay-fixture",
+  "gate": "vfx-reference-approval",
+  "scope": "vfx",
+  "rev": "138c2f656b91f2a3dc035ae2993a84c478476bd7",
+  "date": "2026-11-30",
+  "by": "Fixture Person",
+  "note": "Synthetic reference approval fixture; not a production approval."
+}

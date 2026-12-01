@@ -41,6 +41,10 @@ Profile fields of these rows (all optional; docs/schemas/kinds/vfx-style.schema.
 max}, value_structure.min_core_to_fringe_ratio, white_reserved {max_near_white_fraction,
 max_outside_core_fraction}, value_bands [{name, min, max}], brightness_area.<tier>.max,
 perf_budgets.<platform>.<quality tier> {max_gpu_ms_p95, max_overdraw_p99}, golden {max_histogram_distance, dir}.
+The timing rows split by the kind of the recipe: a one-shot recipe is graded by timing-ratios (shares of anticipation,
+impact, dissipation), a loop recipe (meta.phases exactly onset, sustain, fade-out) by timing-loop against the profile's
+timing.loop (seconds bands of the onset, the period = the sustain seconds and the fade-out, and the largest fade-out to
+onset + period ratio). The row of the other kind is NOT_AVAILABLE with the reason; timing-sum grades both.
 <tier> is an importance tier (TIERS), <quality tier> a quality tier (QUALITY_TIERS).
 Golden anchor: a folder <golden dir>/<anchor id>/ of an approved effect (authoring vfx/golden/, its anchor.json
 rpg-factory.vfx-golden-anchor/1 names the capture) whose histogram.json (rpg-factory.vfx-luma-histogram/1) holds
@@ -57,6 +61,7 @@ import re
 RECIPE_SCHEMA = "cuvara.vfx-recipe/1"
 RECIPE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 PHASES = ("anticipation", "impact", "dissipation")
+LOOP_PHASES = ("onset", "sustain", "fade-out")  # a recipe or spec with exactly these phases, in this order, is a loop
 TIERS = ("primary", "secondary", "ambient")
 QUALITY_TIERS = ("High", "Medium", "Low")  # highest first; the tier names of com.cuvara.vfx effect files and VfxQuality
 GOLDEN_SCHEMA = "rpg-factory.vfx-luma-histogram/1"
@@ -399,7 +404,15 @@ def rule_timing_sum(ctx):
                "phase seconds sum to %s, meta.duration_seconds %s (tolerance %s s)" % (fmt(total), fmt(duration), fmt(tol)))
 
 
+def is_loop_recipe(recipe):
+    """True when meta.phases name exactly onset, sustain, fade-out in this order: a looping effect."""
+    phases = meta(recipe).get("phases")
+    return isinstance(phases, list) and [p.get("name") if isinstance(p, dict) else None for p in phases] == list(LOOP_PHASES)
+
+
 def rule_timing_ratios(ctx):
+    if is_loop_recipe(ctx["recipe"]):
+        return row("timing-ratios", "NOT_AVAILABLE", "loop recipe (phases %s): graded by timing-loop, not by the one-shot shares" % ", ".join(LOOP_PHASES))
     duration, sums, errs = phase_seconds(ctx["recipe"])
     if errs:
         return row("timing-ratios", "FAIL", errs)
@@ -417,6 +430,36 @@ def rule_timing_ratios(ctx):
         ev.append("phases not in the profile, not graded: %s" % ", ".join(extra))
         state = "WARN" if state == "PASS" else state
     return row("timing-ratios", state, ev)
+
+
+def rule_timing_loop(ctx):
+    """A loop recipe against timing.loop: onset, period (the sustain seconds) and fade-out each inside their seconds band,
+    and fade-out <= max_fade_out_to_build_up_ratio x (onset + period)."""
+    if not is_loop_recipe(ctx["recipe"]):
+        return row("timing-loop", "NOT_AVAILABLE", "one-shot recipe (phases are not exactly %s): graded by timing-ratios" % ", ".join(LOOP_PHASES))
+    loop = ctx["profile"]["timing"].get("loop")
+    if loop is None:
+        return row("timing-loop", "FAIL", "loop recipe (phases %s) but the profile has no timing.loop: add the loop bands "
+                                          "(onset_seconds, period_seconds, fade_out_seconds, max_fade_out_to_build_up_ratio)" % ", ".join(LOOP_PHASES))
+    duration, sums, errs = phase_seconds(ctx["recipe"])
+    if errs:
+        return row("timing-loop", "FAIL", errs)
+    onset, period, fade = sums["onset"], sums["sustain"], sums["fade-out"]
+    ev, state = [], "PASS"
+    for label, seconds, key in (("onset", onset, "onset_seconds"), ("sustain (one period)", period, "period_seconds"),
+                                ("fade-out", fade, "fade_out_seconds")):
+        band = loop[key]
+        inside = in_band(seconds, band)
+        ev.append("%s %s s, band %s..%s s%s" % (label, fmt(seconds), fmt(band["min"]), fmt(band["max"]), "" if inside else ": outside the band"))
+        if not inside:
+            state = "FAIL"
+    build_up, ratio = onset + period, loop["max_fade_out_to_build_up_ratio"]
+    ok = fade <= ratio * build_up + 1e-9
+    ev.append("fade-out %s s %s %s x build-up (onset + period = %s s) = %s s" % (
+        fmt(fade), "<=" if ok else ">", fmt(ratio), fmt(build_up), fmt(ratio * build_up)))
+    if not ok:
+        state = "FAIL"
+    return row("timing-loop", state, ev)
 
 
 def effect_tier(ctx):
@@ -1056,6 +1099,7 @@ RULES = [
     ("vfx-graph-version", rule_vfx_graph),
     ("timing-sum", rule_timing_sum),
     ("timing-ratios", rule_timing_ratios),
+    ("timing-loop", rule_timing_loop),
     ("hdr-intensity", rule_hdr),
     ("palette", rule_palette),
     ("texture-size", rule_texture_size),

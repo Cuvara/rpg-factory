@@ -8,7 +8,11 @@ Usage: vfx_style.py show --style <profile>
 <profile> is a vfx-style artifact (docs/schemas/kinds/vfx-style.schema.json): a .md file with a ---json front
 matter, a .json artifact (its spec is the profile) or a .json spec body. show prints rpg-factory.vfx-style/1
 {schema, source, artifact, profile}: the profile with its defaults filled in (timing.sum_tolerance_seconds 0.01,
-textures.linear_textures [], textures.channel_packing {}). lint reads the com.cuvara.vfx recipe
+textures.linear_textures [], textures.channel_packing {}, each palette element's ramp_order "over-life"), including
+the optional timing.loop bands (onset, period, fade-out seconds and the fade-out to build-up ratio, graded by the
+timing-loop row) and each element's ramp_order (over-life: the ramp is birth to death; luminance: the ramp lists the
+colours by strictly ascending Rec. 709 luma, and a ramp that is not ascending is a profile error, exit 3).
+lint reads the com.cuvara.vfx recipe
 (<Name>.vfxrecipe.json, cuvara.vfx-recipe/1) and optionally the inspect result (cuvara.vfx-inspect/1), the capture
 statistics (stats.json, cuvara.vfx-capture/1, or the final capture verb result), the effect's vfx-spec artifact
 and the golden anchors (--golden: a folder of <anchor id>/histogram.json, rpg-factory.vfx-luma-histogram/1, or
@@ -20,13 +24,14 @@ bytes this run read (null without --stats). The two digests are the one place th
 and its capture: scripts/vfx/vfx_plan.py and the vfx-asset-style-lint check read them, and a stats.json overwritten at
 the same path after the lint no longer matches. rows holds one row {id, state: PASS|FAIL|WARN|NOT_AVAILABLE,
 evidence: [text]} per rule (scripts/vfx/vfx_lint_rules.py):
-recipe-schema, vfx-graph-version, timing-sum, timing-ratios, hdr-intensity, palette, texture-size,
+recipe-schema, vfx-graph-version, timing-sum, timing-ratios, timing-loop, hdr-intensity, palette, texture-size,
 texture-flipbook-grid, texture-color-space, output-type, blend-mode, shader, budget-capacity, budget-systems,
 budget-texture-memory, budget-alive, capture-conditions, recipe-hash, spec-match, and the capture v2 rows
 layer-count, value-structure, white-reserved, palette-values, brightness-area, budget-gpu-ms, budget-overdraw,
 tier-parity, golden-histogram. A rule is NOT_AVAILABLE when its optional input (an input file, a capture v2
-field or the profile field it grades against) is absent. The effect names its element and tier in recipe
-meta.tags (element:<name>, tier:primary|secondary|ambient). Present capture-v2 measurements are validated before
+field or the profile field it grades against) is absent, or when the recipe is of the other timing kind: timing-ratios
+grades a one-shot recipe only and timing-loop a loop recipe (phases exactly onset, sustain, fade-out) only. The
+effect names its element and tier in recipe meta.tags (element:<name>, tier:primary|secondary|ambient). Present capture-v2 measurements are validated before
 grading: non-negative GPU/overdraw costs and draw counts, and fractions/luminances in [0, 1]. An invalid
 measurement FAILs its row with the field and range, even when the profile sets no threshold for it.
 Exit 0 = no FAIL, 1 = a FAIL, 3 = the style or recipe (or another named input) missing, unreadable or not of its
@@ -119,6 +124,42 @@ def number_problem(name, value, low, high=None):
     if not is_number(value) or value < low or (high is not None and value > high):
         return "%s (a number >= %s)" % (name, low) if high is None else "%s (a number in %s..%s)" % (name, low, high)
     return None
+
+
+LOOP_BANDS = ("onset_seconds", "period_seconds", "fade_out_seconds")
+
+
+def loop_problems(loop):
+    """The shape problems of timing.loop: phases, three seconds bands (min <= max, period min > 0), the ratio."""
+    if not isinstance(loop, dict):
+        return ["timing.loop (not an object)"]
+    out = []
+    if loop.get("phases") != list(rules.LOOP_PHASES):
+        out.append("timing.loop.phases (exactly %s)" % ", ".join(rules.LOOP_PHASES))
+    for name in LOOP_BANDS:
+        if name not in loop:
+            out.append("timing.loop.%s" % name)
+            continue
+        out += band_problems("timing.loop.%s" % name, loop[name], None)
+    period = loop.get("period_seconds")
+    if isinstance(period, dict) and is_number(period.get("min")) and period["min"] <= 0:
+        out.append("timing.loop.period_seconds.min (a number > 0)")
+    p = number_problem("timing.loop.max_fade_out_to_build_up_ratio", loop.get("max_fade_out_to_build_up_ratio"), 0)
+    return out + ([p] if p else [])
+
+
+def ramp_order_problems(name, el):
+    """The problems of an element's ramp_order: an unknown value, or a luminance ramp not strictly ascending in luma."""
+    order = el.get("ramp_order", "over-life")
+    if order not in ("over-life", "luminance"):
+        return ["palette.elements.%s.ramp_order (over-life or luminance, got %r)" % (name, order)]
+    if order != "luminance":
+        return []
+    lumas = [(c, el["colors"][c], rules.luma(rules.hex_rgb(el["colors"][c]))) for c in el["ramp"]]
+    if all(a[2] < b[2] for a, b in zip(lumas, lumas[1:])):
+        return []
+    return ["palette.elements.%s.ramp (ramp_order luminance needs strictly ascending Rec. 709 luma Y', got %s)"
+            % (name, ", ".join("%s %s Y'=%.3f" % x for x in lumas))]
 
 
 def capture_v2_problems(body):
@@ -230,6 +271,8 @@ def resolve_profile(path):
         if isinstance(body.get(key), dict):
             missing += [problem for name in names if name in body[key]
                         for problem in band_problems("%s.%s" % (key, name), body[key][name], upper)]
+    if isinstance(body.get("timing"), dict) and "loop" in body["timing"]:
+        missing += loop_problems(body["timing"]["loop"])
     if "vfx_graph" in body and rules.major_minor(body["vfx_graph"]) is None:
         missing.append("vfx_graph (%r is not a major.minor version)" % (body["vfx_graph"],))
     if isinstance(body.get("palette"), dict) and isinstance(body["palette"].get("elements"), dict):
@@ -245,6 +288,8 @@ def resolve_profile(path):
             unknown = [c for c in ramp if c not in el["colors"]]
             if unknown:
                 missing.append("palette.elements.%s.ramp (names not in its colors: %s)" % (name, ", ".join(unknown)))
+                continue
+            missing += ramp_order_problems(name, el)
     budgets = body.get("budgets")
     if "budgets" in body and (not isinstance(budgets, dict) or not budgets):
         missing.append("budgets (one platform at least)")
@@ -258,6 +303,8 @@ def resolve_profile(path):
     profile["timing"].setdefault("sum_tolerance_seconds", rules.DEFAULT_SUM_TOLERANCE)
     profile["textures"].setdefault("linear_textures", [])
     profile["textures"].setdefault("channel_packing", {})
+    for el in profile["palette"]["elements"].values():
+        el.setdefault("ramp_order", "over-life")
     return profile, info
 
 

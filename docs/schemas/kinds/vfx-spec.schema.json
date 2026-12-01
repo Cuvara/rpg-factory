@@ -238,6 +238,40 @@
       "type": "string",
       "minLength": 1,
       "description": "id of the vfx-style profile artifact the effect is graded against (for example VFX-style-001)"
+    },
+    "loop": {
+      "type": "object",
+      "required": [
+        "onset_seconds",
+        "period_seconds",
+        "fade_out_seconds",
+        "steady_brightness"
+      ],
+      "additionalProperties": false,
+      "description": "Loop timing of a looping effect, required when the phases are exactly onset, sustain, fade-out (in this order); those phase duration_seconds must equal onset_seconds, period_seconds and fade_out_seconds within the profile's timing.sum_tolerance_seconds (default 0.02), and the profile's timing.loop bands grade them. A one-shot effect omits it.",
+      "properties": {
+        "onset_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "fade-in: seconds from the start to the steady state"
+        },
+        "period_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "one loop period: the seconds of the sustain phase"
+        },
+        "fade_out_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "seconds from the stop of the effect to nothing visible"
+        },
+        "steady_brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "normalised brightness multiplier during the sustain phase (1 = the profile's brightest allowed level for the effect's tier)"
+        }
+      }
     }
   },
   "additionalProperties": false

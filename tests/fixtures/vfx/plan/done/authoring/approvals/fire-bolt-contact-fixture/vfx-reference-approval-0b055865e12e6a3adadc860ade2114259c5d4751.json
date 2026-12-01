@@ -1,0 +1,9 @@
+{
+  "artifact": "fire-bolt-contact-fixture",
+  "gate": "vfx-reference-approval",
+  "scope": "vfx",
+  "rev": "0b055865e12e6a3adadc860ade2114259c5d4751",
+  "date": "2026-11-30",
+  "by": "Fixture Person",
+  "note": "Synthetic reference approval fixture; not a production approval."
+}

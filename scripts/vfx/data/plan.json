@@ -123,7 +123,7 @@
    "title": "Reference board and texture sources approved",
    "lead_domain": "vfx",
    "lead_skill": "vfx",
-   "action": "show the owner the reference board (stored frames for anticipation, contact, spread and decay) and the texture sources together; use rpg-factory:asset-gen for art gen-runs and provenance for procedural data maps. After the owner's explicit yes in chat, the run lead runs scripts/assetgen/assetgen.py approve-record --run <run dir> --by <principal> for each gen-run, sets the refs to approved and commits them together with git commit -S signed with the owner's key (no agent Co-Authored-By trailer); no agent approves on its own"
+   "action": "show the owner the reference board (stored frames for anticipation, contact, spread and decay) and the texture sources together; use rpg-factory:asset-gen for art gen-runs and provenance for procedural data maps. After the owner's explicit yes in chat, the run lead runs scripts/assetgen/assetgen.py approve-record --run <run dir> --by <principal> for each gen-run and scripts/assetgen/approval.py approve-record --reference <ref.json> --by <principal> for each approved ref.json (sets its status to approved, writes approvals/<ref id>/vfx-reference-approval-<rev>.json) and commits them together with git commit -S signed with the owner's key (no agent Co-Authored-By trailer); no agent approves on its own"
   },
   {
    "id": "compose",
