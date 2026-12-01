@@ -1,0 +1,191 @@
+{
+  "schema": "rpg-factory.vfx-texture-sources/1",
+  "description": "Texture source ladder of the VFX production loop: which source may make each kind of effect texture. Simple textures are made by algorithm, organic art by ComfyUI (asset-gen), decided by this table and graded by the vfx-asset-textures check, never by session judgement. This file is the single canonical kind list; UnityVFX Tools~/texgen/kinds.json uses the same kind names. Kind names are kebab-case and stable. All textures are luminance; colour comes from the style profile ramp. The rule in prose: skills/vfx/references/textures.md.",
+  "classes": {
+    "data": {
+      "description": "Data maps the shader samples as numbers (noise, masks, erosion, ramps, height, normal, distortion, flow, six-way light, cracks). An algorithm makes them exactly and repeatably; a gen-run cannot.",
+      "sources": ["procedural"],
+      "gen_run": "fail"
+    },
+    "shape": {
+      "description": "Simple shapes an algorithm can draw (glows, motes, rings, streaks, sparks, arcs, glints, bands, bursts). Procedural first; a gen-run needs a recorded reason that names the procedural candidate and the critic or side-by-side row it failed.",
+      "sources": ["procedural", "gen-run"],
+      "gen_run": "reason"
+    },
+    "organic": {
+      "description": "Painted or physical-looking art an algorithm draws poorly (flames, smoke, painted shapes, debris, flipbooks). A gen-run through asset-gen is the default and needs no reason; procedural stays allowed. A kind with a procedural_candidate lists procedural first: the loop's divergent drafts include the candidate next to the gen-run and the critic picks.",
+      "sources": ["gen-run", "procedural"],
+      "gen_run": "allowed"
+    },
+    "albedo": {
+      "description": "Colour variation of a surface texture, a staged edit of a reference image (colour only). Only a gen-run makes it.",
+      "sources": ["gen-run"],
+      "gen_run": "required"
+    }
+  },
+  "generators": [
+    {
+      "id": "texgen",
+      "match": ["texgen", "Tools~/texgen/texgen.py"],
+      "needs_version": true
+    },
+    {
+      "id": "editor-procedural",
+      "prefix": "editor-procedural:"
+    }
+  ],
+  "rebuild": {
+    "env": "RPG_FACTORY_VFX_REBUILD",
+    "texgen_env": "RPG_FACTORY_TEXGEN",
+    "texgen_path": "Tools~/texgen/texgen.py",
+    "command": ["build", "{texspec}", "--out", "{out}"],
+    "provenance_fields": ["texspec"]
+  },
+  "kinds": {
+    "noise": {
+      "class": "data",
+      "description": "Tileable noise (fBm, ridged, cellular) scrolled for beams, auras, heat and erosion drive.",
+      "texgen": "texgen noise: fBm with seed, octaves and tile; texspec for ridged or warped variants"
+    },
+    "mask": {
+      "class": "data",
+      "description": "Alpha or luminance mask with a defined silhouette: ring band across V, column falloff, arc mask, soft line.",
+      "texgen": "texgen-v2: mask from a texspec that composes bands, falloffs and a tileable breakup (heal RingBand and Column masks)"
+    },
+    "erosion": {
+      "class": "data",
+      "description": "Erosion map read against a rising threshold so a shape eats away instead of fading.",
+      "texgen": "texgen erosion: cell or fBm field with a smooth gradient, seed and tile"
+    },
+    "ramp": {
+      "class": "data",
+      "description": "1D lookup ramp (gradient map) for colour over age or intensity.",
+      "texgen": "texgen ramp: stops from the profile palette"
+    },
+    "height": {
+      "class": "data",
+      "description": "Height map for parallax, crack depth and normal derivation.",
+      "texgen": "texgen height: fBm or cell height with seed"
+    },
+    "normal": {
+      "class": "data",
+      "description": "Tangent-space normal map derived from a height field.",
+      "texgen": "texgen normal: derived from a height spec"
+    },
+    "distortion": {
+      "class": "data",
+      "description": "Screen-space distortion offset map or mesh bake for shockwaves and heat haze.",
+      "editor": "editor-procedural:distortion",
+      "texgen": "texgen noise with a tileable vector pair when a texture is enough"
+    },
+    "flow": {
+      "class": "data",
+      "description": "Flow or curl map that moves another texture along a direction field.",
+      "texgen": "texgen-v2: flow from a curl of a noise field"
+    },
+    "sixway": {
+      "class": "data",
+      "description": "Six-way lightmap baked from smoke or fire volume lighting; bakes light, not colour.",
+      "editor": "editor-procedural:sixway"
+    },
+    "crack": {
+      "class": "data",
+      "description": "Crack albedo, height and normal set for ground impacts, never a glowing line drawn by a model.",
+      "editor": "editor-procedural:crack"
+    },
+    "glow": {
+      "class": "shape",
+      "description": "Soft radial falloff for flashes, blooms, cores and pools.",
+      "texgen": "texgen glow: radius, falloff and size"
+    },
+    "mote": {
+      "class": "shape",
+      "description": "Small round soft glow with a slightly brighter centre; sparks, embers and motes.",
+      "texgen": "texgen glow: small radius, tight falloff"
+    },
+    "soft-disc": {
+      "class": "shape",
+      "description": "Flat disc with a soft edge for pools, decals and discs.",
+      "texgen": "texgen glow: wide plateau, short edge falloff"
+    },
+    "ring": {
+      "class": "shape",
+      "description": "Thin or thick ring for shockwaves, charge rings and ground decals.",
+      "texgen": "texgen ring: radius, width and falloff"
+    },
+    "streak": {
+      "class": "shape",
+      "description": "Symmetric streak or speed line stretched along velocity.",
+      "texgen": "texgen streak: length and width falloff"
+    },
+    "spark": {
+      "class": "shape",
+      "description": "Asymmetric spark with a bright head and a tapering tail.",
+      "texgen": "texgen-v2: streak with asymmetric taper (bright head, long tail)"
+    },
+    "slash-arc": {
+      "class": "shape",
+      "description": "Curved slash arc with a sharp leading edge.",
+      "texgen": "texgen slash: arc angle, width and edge sharpness"
+    },
+    "glint": {
+      "class": "shape",
+      "description": "Star or ray glint for a hit flash or a gem shine.",
+      "texgen": "texgen-v2: star or ray glint from crossed streaks over a glow"
+    },
+    "trail-band": {
+      "class": "shape",
+      "description": "Strip or ribbon band tiled along U with a soft centre line.",
+      "texgen": "texgen-v2: sprite or band tiled along one axis with a soft line mask"
+    },
+    "lumpy-burst": {
+      "class": "shape",
+      "description": "Irregular burst whose radius is modulated by noise; impact flash and blast head without painted detail.",
+      "texgen": "texgen-v2: glow with noise-modulated radius"
+    },
+    "dissolve-sheet": {
+      "class": "shape",
+      "description": "Sheet of frames of one shape that thins and erodes over its cells.",
+      "texgen": "texgen-v2: sheet from a shape and an erosion over the frames"
+    },
+    "flame": {
+      "class": "organic",
+      "description": "Flame or wisp shape with painted licks.",
+      "purpose": "vfx-sprite"
+    },
+    "smoke-puff": {
+      "class": "organic",
+      "description": "Smoke puff that swells and thins.",
+      "purpose": "vfx-sprite",
+      "procedural_candidate": "texgen-v2 heat-field sheet (item 9b): a smoke puff that swells and thins, 'texgen sheet --loop'",
+      "sources": ["procedural", "gen-run"]
+    },
+    "painted-shape": {
+      "class": "organic",
+      "description": "Hand-painted looking shape: runes, leaves, stylised silhouettes.",
+      "purpose": "vfx-sprite"
+    },
+    "debris": {
+      "class": "organic",
+      "description": "Hard chips, shards and rock fragments with a silhouette.",
+      "purpose": "vfx-sprite"
+    },
+    "fire-flipbook": {
+      "class": "organic",
+      "description": "Flipbook sheet of a fire puff that cools to smoke.",
+      "purpose": "vfx-flipbook",
+      "procedural_candidate": "texgen-v2 heat-field sheet (item 9b): 'texgen sheet --loop', a fire puff cooling to smoke",
+      "sources": ["procedural", "gen-run"]
+    },
+    "smoke-flipbook": {
+      "class": "organic",
+      "description": "Flipbook sheet of a smoke puff that grows, thins and dissipates.",
+      "purpose": "vfx-flipbook"
+    },
+    "albedo-variation": {
+      "class": "albedo",
+      "description": "Colour variation of a surface texture, a staged edit of a reference image.",
+      "purpose": "vfx-albedo-variation"
+    }
+  }
+}
