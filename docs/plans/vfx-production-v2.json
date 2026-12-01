@@ -231,7 +231,13 @@
         "registry.json",
         "skills/vfx/references/style-profile.md",
         "docs/schemas/kinds/vfx-asset.schema.json",
-        "registry/domains/design.json"
+        "registry/domains/design.json",
+        "scripts/assetgen/approval.py",
+        "scripts/vfx/data/plan.json",
+        "skills/vfx/references/production-loop.md",
+        "skills/vfx/SKILL.md",
+        "docs/architecture/domains/design.md",
+        "docs/architecture/multi-discipline-factory.md"
       ],
       "exclusions": [],
       "deps": [
@@ -243,7 +249,8 @@
       ],
       "acceptance": [
         "a looping recipe with a valid timing.loop passes the loop row and is not graded by timing-ratios; a broken loop FAILs",
-        "a luminance texture without a ramp-order FAILs; with one it passes"
+        "a luminance texture without a ramp-order FAILs; with one it passes",
+        "approve-record --reference writes a signed-ready vfx-reference-approval record for an approved reference board (approver principal checked) and vfx_plan look-target reaches DONE with it"
       ]
     },
     {
