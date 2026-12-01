@@ -507,7 +507,8 @@
         "Effects/",
         "Runtime/",
         "Tests/",
-        "Tools~/capture_metrics.py"
+        "Tools~/capture_metrics.py",
+        "Tools~/vfxcompose/"
       ],
       "exclusions": [],
       "deps": [
