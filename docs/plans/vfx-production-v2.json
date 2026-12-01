@@ -729,7 +729,7 @@
       "reason": "client project settings and one gameplay hook; PR only",
       "grade": "heavy",
       "grade_reason": "changes the shipping client's render pipeline and Android graphics API",
-      "objective": "Follow rpg-factory:client-integration and rpg-factory:unity-client-tech. HUMAN STOP FIRST: ask the run lead to confirm with the owner before touching the client checkout (the owner's editor may have it open; never open or drive the user's client editor). Then on a branch: add com.unity.visualeffectgraph and com.cuvara.vfx (git URL pin once the owner tags UnityVFX, else the embedded clone at Packages/com.cuvara.vfx with its .gitignore line), Android Vulkan only (remove the GLES3 fallback), URP assets with the Decal renderer feature, Opaque and Depth Texture, VFXManager shaders, one gameplay hook through VfxEventBridge behind a test, CHANGELOG and CLAUDE.md notes. Check vfx-client-ready (renderer needs of every effect vs the client URP assets). Open a PR into develop; never merge.",
+      "objective": "Follow rpg-factory:client-integration and rpg-factory:unity-client-tech. Owner decision 2026-12-02: work in a separate git worktree of the client that the run lead creates from develop (C:/Workspaces/UnityIndie/IndieRPGMMOAdventure-vfx-client-ready, branch feat/vfx/client-ready, --no-track); open your own Unity editor only on that worktree; never touch the main client checkout or the owner's client editor. The first open imports Library (slow): budget for it. In that worktree: add com.unity.visualeffectgraph and com.cuvara.vfx (git URL pin once the owner tags UnityVFX, else the embedded clone at Packages/com.cuvara.vfx with its .gitignore line), Android Vulkan only (remove the GLES3 fallback), URP assets with the Decal renderer feature, Opaque and Depth Texture, VFXManager shaders, one gameplay hook through VfxEventBridge behind a test, CHANGELOG and CLAUDE.md notes. Check vfx-client-ready (renderer needs of every effect vs the client URP assets). Open a PR into develop; never merge.",
       "paths": [
         "Packages/manifest.json",
         "Packages/packages-lock.json",
@@ -743,6 +743,7 @@
       ],
       "exclusions": [],
       "deps": [
+        "review-kit",
         "runtime"
       ],
       "checks": [
