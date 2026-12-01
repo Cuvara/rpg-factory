@@ -90,7 +90,9 @@ def main():
     for aid in selected:
         rel,obj=artifacts[aid]
         life=lint.lifecycle(reg,obj.get('kind')); state=obj.get('status'); errors=lint.validate(obj,reg,schema)
-        if state=='review':
+        # the registry lifecycle decides: a kind that defines review keeps it as is; the review -> proposed alias applies only to kinds without review
+        raw_status=state; has_review='review' in life.get('states',[]) or 'review' in life.get('transitions',{})
+        if state=='review' and not has_review:
             add(aid,obj,rel,'lifecycle','WARN',['deprecated-state review -> proposed']); state='proposed'
         if errors: add(aid,obj,rel,'schema','FAIL',errors)
         else: add(aid,obj,rel,'schema','PASS')
@@ -98,12 +100,10 @@ def main():
         committed=git_statuses(root,rel)
         history=[x for i,x in enumerate(committed) if i==0 or x!=committed[i-1]]  # repeated statuses are edits, not transitions
         transitions=life.get('transitions',{})
-        before=history[-2] if len(history)>1 and history[-1]==state else (history[-1] if history and history[-1]!=state else None)
+        before=history[-2] if len(history)>1 and history[-1]==raw_status else (history[-1] if history and history[-1]!=raw_status else None)
         if before:
-            old='proposed' if before=='review' else before; new='proposed' if state=='review' else state
-            allowed=transitions.get(old,[])
-            if before=='review' and 'proposed' in transitions: allowed=transitions.get('proposed',[])
-            if new not in allowed: reason.append('illegal transition '+str(before)+' -> '+str(state))
+            old='proposed' if before=='review' and not has_review else before
+            if state not in transitions.get(old,[]): reason.append('illegal transition '+str(before)+' -> '+str(raw_status))
         requirements=life.get('requirements',{}).get(state,{})
         if requirements.get('schema_complete') and errors: reason.append('complete artifact schema required')
         if requirements.get('acceptance') and not obj.get('acceptance'): reason.append('acceptance criteria required')
