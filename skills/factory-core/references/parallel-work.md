@@ -54,6 +54,11 @@ The QA tiers table of delivery.md carries this repo's commands (registry `pipeli
 (`policy:single-verify`) is there too. The runner rules behind them are in `tests/README.md`: the run-all lock, suite
 reuse, `--affected` and `--within` selection, test-run slots and case selection. The shape for this repo:
 
+- **A task that adds a test suite owns its registration:** its owned paths include `tests/run-all.sh`,
+  `tests/affected.py` and `tests/ci-windows-suites.txt`. Reason: a new suite is not run, selected or run on Windows CI
+  until it is listed in these three files, and a task without these paths needs a plan edit mid-task (delivery.md
+  section 2, "Owned paths cover the whole behaviour").
+
 - **Task QA is scoped:** `tests/run-all.sh --affected --base <review base> --within <check suites> -j 1` runs only the
   task's check suites, each limited to the cases the change reaches (all cases when unsure; a named suite the change
   does not reach still runs). A suite the change reaches outside the list prints `left to CI: N suites (...)` and is

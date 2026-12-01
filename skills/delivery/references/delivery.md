@@ -62,6 +62,9 @@ done. A session reports out-of-scope work to its task lead, and the task lead to
 - With Orca, `orca worktree ps` and `orca orchestration run-list` show other coordinators' runs and worktrees: never
   bind to them, message their workers or edit their trees.
 - Tasks and subtasks writing the same file, generated path or contract end run in sequence.
+- **Owned paths cover the whole behaviour.** For every behaviour the objective changes, a task owns its producer,
+  the check that grades it and that check's tests and fixtures. Reason: task flow needed four plan edits, the last
+  one for `vfx_style.py` and the vfx check, because each missing path blocked the task lead mid-task.
 
 ## 3. Task spec (every dispatch)
 
@@ -190,6 +193,14 @@ review of the earlier task at the integration HEAD, whose verdict note names the
 - Integration QA is the run lead's: in the existing checkout of the integration branch, or a child of it at the
   integration HEAD (section 4), never in a task worktree; with no such checkout the dispatch is an error and no
   worktree is created.
+- **Time-box the tier run.** When the tier run prints no new result for 30 minutes, or runs over twice its expected
+  time, the verify session stops the run by its own PID, frees its test slot and reports QA NOT_RUN. The report names
+  the last output line, the PID and the wait time. Reason: one QA tier run stalled for 11 h and held a test slot with no
+  progress. In task pipeline-fixes, a stall like this was a real defect: a test here-document above 64 KiB hung Git Bash.
+- **The task lead runs the targeted cases after each code subtask.** Implementer sessions run no suites. After the task
+  lead commits a code subtask, it runs only the cases of the changed behaviour (`<suite> --case <name>`), never the tier
+  command. Reason: with no run between commits, stale fixtures piled up unseen. vfx-workflow stayed red for several
+  commits until the fourth verify.
 - A fix redoes only the old SHA's findings and results.
 - Verdicts: PASS, FAIL, NOT_RUN or BLOCKED; NOT_RUN is never a pass.
 - The leads read the verify report and do not re-run its checks; the run lead keeps only the integration QA on the
@@ -265,6 +276,10 @@ A task is done when integrated with its review and QA recorded; the run, when th
   names the previous lead report, the newest subtask reports and the uncommitted paths of the task worktree. The
   replacement never resets, cleans, stashes or discards those paths: it attributes each path to a subtask, reviews it
   and commits it with explicit paths, or hands it to a fresh implementation session.
+- **Task leads save context.** A task lead hands the reading of long diffs, logs and test output to its workers or
+  read-only scouts and keeps only their conclusions. It records a report after each step (`report --subtask` after
+  each subtask, `report` after each verdict). Reason: task leads module-library, flow and texgen reached the 200k
+  context handoff within hours; a report after each step lets the replacement lead start at the last step.
 - **Handoff.** After a wave, or when its `Context:` line shows HANDOFF, the run lead ends its session with the wave
   settled; the next resumes from `status plan.json`. Task leads: section 10.
 
