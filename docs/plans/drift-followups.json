@@ -95,5 +95,11 @@
         "scripts/README.md names --notes-file"
       ]
     }
+  ],
+  "known_failing": [
+    {
+      "check": "registry paths exist in workspace",
+      "reason": "Six game-authoring paths (vfx/style/, assetgen/runs/, ui/requirements/) exist on its main but not on the checked-out user branch feat/design/economy, which predates them; user state, not changed by this plan. The base 6d0bc76 fails with the same six lines (tests/run-all.sh --workspace-only, 2026-12-01)."
+    }
   ]
 }
