@@ -10,7 +10,12 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        vfx-verification-evidence; vfx-spec-style when spec.style names a profile: the profile
                        resolves, each platform budget the profile also budgets stays within it (max_particles <=
                        max_alive_particles, particle systems <= max_systems; a platform the profile does not budget is
-                       a WARN) and each anticipation/impact/dissipation phase share stays inside the profile's band
+                       a WARN) and each anticipation/impact/dissipation phase share stays inside the profile's band;
+                       a LOOP spec (phases exactly onset, sustain, fade-out) is graded on spec.loop instead: it agrees
+                       with the phase seconds (sum_tolerance_seconds), onset, period and fade-out sit inside the
+                       profile's timing.loop bands, fade-out is at most max_fade_out_to_build_up_ratio x (onset +
+                       period) and steady_brightness is 0..1; a loop spec without spec.loop, or against a profile
+                       without timing.loop, is FAIL
   vfx-asset            vfx-asset-budget; vfx-asset-capture (capture evidence well formed and, when its stats.json is
                        found under a Captures/ folder of a registered repo root, equal to it; a .vfx asset without
                        capture evidence is HUMAN_REQUIRED); vfx-asset-style-lint (the lint is bound to the profile's
@@ -23,10 +28,13 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        procedural: its file, the entry sha256 and its provenance JSON (generator, version, params,
                        sha256) agree; missing approval or a texture file not found is a WARN while the asset is draft,
                        rejected, blocked, superseded or deprecated and a FAIL past draft; an output hash the gen-run
-                       does not record, a hash mismatch or a missing provenance always FAILS); vfx-critique (the
+                       does not record, a hash mismatch or a missing provenance always FAILS; a texture with use
+                       luminance names gradient {element, ramp_order}: the element is in the profile palette and
+                       ramp_order is that element's ramp_order, absent = over-life, else FAIL); vfx-critique (the
                        rpg-factory.vfx-critique/1 record spec.critique names, found by path and sha256 next to the
                        capture's stats.json or under a repo root, is schema-valid, graded by a session other than its
-                       builder, every A and B row graded with evidence and no row FAIL; no spec.critique is a WARN
+                       builder, naming grader_model and independence (CROSS_MODEL or SAME_MODEL, as vfx_plan.py
+                       requires), every A and B row graded with evidence and no row FAIL; no spec.critique is a WARN
                        at draft and a FAIL past draft, a critique not found is NOT_AVAILABLE); the look, readability,
                        overdraw and frame time are always HUMAN_REQUIRED (gate vfx-visual-review: a person judges them
                        in Play mode; the record is written only after that person's explicit yes)
@@ -279,8 +287,55 @@ def style_profile_check(artifact, ctx):
     return _grade("vfx-style-profile", fails)
 
 
+LOOP_PHASES = ("onset", "sustain", "fade-out")
+
+
+def _loop_spec_fails(spec, phases, profile, profile_id):
+    """Fails of a LOOP spec (phases exactly onset, sustain, fade-out): spec.loop agrees with the phase seconds and
+    sits inside the profile's timing.loop bands; a loop is graded on these, never on the one-shot phase shares."""
+    band = (profile.get("timing") or {}).get("loop")
+    if not isinstance(band, dict):
+        return ["the spec is a loop (phases onset, sustain, fade-out) but profile %s has no timing.loop: a loop is graded "
+                "on its loop bands, add timing.loop to the profile" % profile_id]
+    loop = spec.get("loop")
+    if not isinstance(loop, dict):
+        return ["the spec is a loop (phases onset, sustain, fade-out) but has no spec.loop {onset_seconds, period_seconds, "
+                "fade_out_seconds, steady_brightness}"]
+    fails = []
+    for key in ("onset_seconds", "period_seconds", "fade_out_seconds", "steady_brightness"):
+        if not _valid_number(loop.get(key)):
+            fails.append("spec.loop.%s must be a finite non-negative number" % key)
+    if fails:
+        return fails
+    if not loop["period_seconds"] > 0:
+        fails.append("spec.loop.period_seconds must be above 0")
+    if not loop["steady_brightness"] <= 1:
+        fails.append("spec.loop.steady_brightness %.4g must be inside 0..1" % loop["steady_brightness"])
+    tolerance = (profile.get("timing") or {}).get("sum_tolerance_seconds")
+    tolerance = tolerance if _valid_number(tolerance) else 0.02
+    for phase, key in zip(LOOP_PHASES, ("onset_seconds", "period_seconds", "fade_out_seconds")):
+        seconds = sum(d for n, d in phases if n == phase)
+        if abs(seconds - loop[key]) > tolerance + 1e-9:
+            fails.append("phase %s is %.4g s but spec.loop.%s is %.4g s (tolerance %.4g s)"
+                         % (phase, seconds, key, loop[key], tolerance))
+        limits = band.get(key)
+        if not (isinstance(limits, dict) and _valid_number(limits.get("min")) and _valid_number(limits.get("max"))):
+            fails.append("profile %s timing.loop.%s must be a {min, max} band" % (profile_id, key))
+        elif not limits["min"] - 1e-9 <= loop[key] <= limits["max"] + 1e-9:
+            fails.append("loop %s %.4g s is outside profile %s band %s..%s"
+                         % (key, loop[key], profile_id, limits["min"], limits["max"]))
+    ratio = band.get("max_fade_out_to_build_up_ratio")
+    if not _valid_number(ratio):
+        fails.append("profile %s timing.loop.max_fade_out_to_build_up_ratio must be a non-negative number" % profile_id)
+    elif loop["fade_out_seconds"] > ratio * (loop["onset_seconds"] + loop["period_seconds"]) + 1e-9:
+        fails.append("loop fade-out %.4g s exceeds %.4g x build-up (onset + period = %.4g s) of profile %s"
+                     % (loop["fade_out_seconds"], ratio, loop["onset_seconds"] + loop["period_seconds"], profile_id))
+    return fails
+
+
 def spec_style_check(spec, ctx, maximum):
-    """vfx-spec-style: the spec's budgets and phase shares within the bands of the profile it names."""
+    """vfx-spec-style: the spec's budgets and phase shares within the bands of the profile it names; a loop spec (phases
+    onset, sustain, fade-out) is graded on spec.loop against the profile's timing.loop instead of the shares."""
     profile_id = spec.get("style")
     _, profile, fails = _profile(ctx, str(profile_id))
     warns = []
@@ -306,7 +361,9 @@ def spec_style_check(spec, ctx, maximum):
         phases = [(p["name"], float(p["duration_seconds"])) for p in spec.get("phases", [])]
     except (TypeError, ValueError, KeyError):
         declared, phases = 0.0, []
-    if declared > 0 and math.isfinite(declared):
+    if [n for n, _ in phases] == list(LOOP_PHASES):
+        fails += _loop_spec_fails(spec, phases, profile, profile_id)
+    elif declared > 0 and math.isfinite(declared):
         for name in ("anticipation", "impact", "dissipation"):
             seconds = sum(d for n, d in phases if n == name)
             if not any(n == name for n, _ in phases):
@@ -581,10 +638,24 @@ def _critique_rows(record, frames):
     return fails, warns
 
 
+def _critic_metadata_fails(record):
+    """Fails of a critique record that does not name its grader model or one of the schema's independence values
+    (the same rule as scripts/vfx/vfx_plan.py grade_critic)."""
+    fails = []
+    model = record.get("grader_model")
+    if not (isinstance(model, str) and model.strip()):
+        fails.append("the critique has no grader_model: record the model identifier of the grading session")
+    allowed = (_schema_doc(CRITIQUE_SCHEMA).get("properties", {}).get("independence") or {}).get("enum") or []
+    independence = record.get("independence")
+    if not allowed or independence not in allowed:
+        fails.append("the critique has no valid independence: record %s (got %r)" % (" or ".join(allowed) or "the schema's values", independence))
+    return fails
+
+
 def critique_check(artifact, spec, ctx):
     """vfx-critique: the critique record spec.critique names is the file with its sha256, valid against
-    rpg-factory.vfx-critique/1, graded by a session other than the builder, with every A and B row graded on
-    evidence and no row FAIL."""
+    rpg-factory.vfx-critique/1, graded by a session other than the builder, naming its grader_model and its
+    independence, with every A and B row graded on evidence and no row FAIL."""
     critique = spec.get("critique")
     lenient = artifact.get("status") in LENIENT
     if critique is None:
@@ -652,6 +723,7 @@ def critique_check(artifact, spec, ctx):
             frames.add(sheet["file"])
     row_fails, warns = _critique_rows(record, frames)
     fails.extend(row_fails)
+    fails.extend(_critic_metadata_fails(record))
     unavailable = [] if stats_path is not None else ["the capture's stats.json is not available to verify critique.stats_hash"]
     return _grade("vfx-critique", fails, warns, unavailable)
 
@@ -705,6 +777,33 @@ def _procedural_texture(label, tex, bases):
     return fails, todo
 
 
+def _gradient_fails(label, tex, profile):
+    """(fails, todo) of a texture's use: a luminance texture is coloured from a profile ramp and names it as
+    gradient {element, ramp_order}; the element exists in the profile palette and the order is the element's
+    ramp_order (absent = over-life)."""
+    use = tex.get("use", "color")
+    if use not in ("color", "luminance"):
+        return ["%s: use must be color or luminance" % label], []
+    if use != "luminance":
+        return [], []
+    gradient = tex.get("gradient")
+    if not isinstance(gradient, dict) or not all(isinstance(gradient.get(k), str) and gradient[k] for k in ("element", "ramp_order")):
+        return ["%s: a luminance texture is coloured from a profile ramp: name gradient {element, ramp_order}" % label], []
+    if gradient["ramp_order"] not in ("over-life", "luminance"):
+        return ["%s: gradient.ramp_order must be over-life or luminance" % label], []
+    if profile is None:
+        return [], ["%s: no resolved style profile to check gradient element %s against" % (label, gradient["element"])]
+    elements = (profile.get("palette") or {}).get("elements")
+    element = elements.get(gradient["element"]) if isinstance(elements, dict) else None
+    if not isinstance(element, dict):
+        return ["%s: gradient.element %s is not an element of the profile palette" % (label, gradient["element"])], []
+    wanted = element.get("ramp_order", "over-life")
+    if gradient["ramp_order"] != wanted:
+        return ["%s: gradient.ramp_order %s differs from ramp_order %s of profile palette element %s: the ramp is read in "
+                "the order the profile declares" % (label, gradient["ramp_order"], wanted, gradient["element"])], []
+    return [], []
+
+
 def textures_check(artifact, spec, ctx):
     """vfx-asset-textures: every game texture traces to an approved gen-run that recorded its output hash, or is
     procedural with a provenance JSON that holds the texture file's SHA-256."""
@@ -723,6 +822,11 @@ def textures_check(artifact, spec, ctx):
         if not isinstance(tex, dict):
             fails.append("textures[%d] must be an object" % i)
             continue
+        tex_label = ("textures[%d] (procedural %s)" % (i, tex.get("id") or tex.get("path")) if tex.get("source") == "procedural"
+                     else "textures[%d] (%s)" % (i, tex.get("transform") or "no transform"))
+        g_fails, g_todo = _gradient_fails(tex_label, tex, profile)
+        fails += g_fails
+        todo += g_todo
         if tex.get("source") == "procedural":
             if bases is None:
                 stats_path = _capture_stats(spec, ctx)
@@ -735,7 +839,7 @@ def textures_check(artifact, spec, ctx):
             fails.append("textures[%d]: source must be gen-run or procedural" % i)
             continue
         run_id, output = tex.get("gen_run_id"), tex.get("output_hash")
-        label = "textures[%d] (%s)" % (i, tex.get("transform") or "no transform")
+        label = tex_label
         if not _is_sha256(output) or not _is_sha256(tex.get("game_texture_hash")):
             fails.append(label + ": output_hash and game_texture_hash must be lowercase SHA-256 values")
             continue

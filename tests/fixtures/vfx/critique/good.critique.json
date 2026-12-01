@@ -3,6 +3,8 @@
   "effect": "fire-bolt",
   "grader_session": "critic-session-7f2a",
   "builder_session": "builder-session-41c9",
+  "grader_model": "critic-model-fixture",
+  "independence": "CROSS_MODEL",
   "references": [
     "vfx/golden/fire-bolt/anchor-impact.png",
     "VFX-direction-001"

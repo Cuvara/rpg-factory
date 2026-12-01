@@ -88,7 +88,7 @@ PY
 # (authoring repo + effect project with its capture and the vfx_style.py lint result next to it).
 cp -r "$ROOT/tests/fixtures/vfx/plan/done" "$T/st"
 python3 -B - "$ROOT" "$T/st" <<'PY'
-import hashlib,importlib.util,json,pathlib,re,sys
+import hashlib,importlib.util,json,os,pathlib,re,sys
 root=pathlib.Path(sys.argv[1]); st=pathlib.Path(sys.argv[2]); sys.path.insert(0,str(root/'scripts/checks'))
 from domains._api import Context
 ps=importlib.util.spec_from_file_location('vfx_quality_style',root/'scripts/checks/domains/vfx.py'); plugin=importlib.util.module_from_spec(ps); ps.loader.exec_module(plugin)
@@ -387,6 +387,106 @@ asset_g=golden_asset(gres); gdir.rename(project/'Golden-moved')
 expect('lint with its golden folder missing is not a PASS',state(asset_g,'vfx-asset-style-lint',gctx()),'NOT_AVAILABLE')
 assert any('golden anchors folder project/Golden not found' in x for x in reasons(asset_g,'vfx-asset-style-lint',gctx())),reasons(asset_g,'vfx-asset-style-lint',gctx())
 (project/'Golden-moved').rename(gdir)
+# vfx-critique names its grader_model and independence (the rule of vfx_plan.py grade_critic).
+expect('critique good names grader_model and independence',state(critiqued('good.critique.json'),'vfx-critique'),'PASS')
+for fx,needle in (('no-grader-model.critique.json','no grader_model'),('no-independence.critique.json','no valid independence')):
+    expect('critique fixture '+fx,state(critiqued(fx),'vfx-critique'),'FAIL')
+    assert any(needle in x for x in reasons(critiqued(fx),'vfx-critique')),(fx,reasons(critiqued(fx),'vfx-critique'))
+    expect('critique fixture '+fx+' at draft',state(critiqued(fx,status='draft'),'vfx-critique'),'FAIL')
+src=json.loads((crit/'good.critique.json').read_text(encoding='utf-8')); src['grader_model']='  '
+expect('critique with a blank grader_model',state(critiqued('blank-model.critique.json',src=src),'vfx-critique'),'FAIL')
+# loop specs (profile timing.loop, spec.loop): graded on the loop bands, never on the one-shot phase shares.
+LOOP_BANDS={'phases':['onset','sustain','fade-out'],'onset_seconds':{'min':0.2,'max':0.6},'period_seconds':{'min':1.5,'max':4.0},
+            'fade_out_seconds':{'min':0.3,'max':1.2},'max_fade_out_to_build_up_ratio':1.0}
+def loop_style(sid,ratio=1.0,ramp_order=None):
+    st_=clone(style); st_['id']=sid; st_['spec']['timing']['loop']=dict(LOOP_BANDS,max_fade_out_to_build_up_ratio=ratio)
+    if ramp_order:
+        st_['spec']['palette']['elements']['fire'].update(ramp=['edge','body','core'],ramp_order=ramp_order)
+    rel='vfx/style/%s.md'%sid.lower(); dump(auth/rel,st_); return (rel,st_)
+loop_ctx=lambda *items: ctx_for(list(items),drop=['VFX-style-001'])
+lstyle=loop_style('VFX-style-005'); lctx=loop_ctx(lstyle)
+def loop_spec(sid='VFX-style-005',onset=0.4,period=2.0,fade=0.6,brightness=0.7,loop=True):
+    a=clone(sspec); a['id']='VFX-spec-loop'; a['spec']['style']=sid; a['spec']['duration_seconds']=onset+period+fade
+    a['spec']['phases']=[{'name':'onset','duration_seconds':onset},{'name':'sustain','duration_seconds':period},{'name':'fade-out','duration_seconds':fade}]
+    if loop: a['spec']['loop']={'onset_seconds':onset,'period_seconds':period,'fade_out_seconds':fade,'steady_brightness':brightness}
+    return a
+expect('loop spec in the bands',state(loop_spec(),'vfx-spec-style',lctx),'PASS')
+expect('loop spec at the band edges',state(loop_spec(onset=0.2,period=4.0,fade=1.2),'vfx-spec-style',lctx),'PASS')
+for label,kw,needle in (('onset below its band',dict(onset=0.1),'onset_seconds 0.1'),('onset above its band',dict(onset=0.8),'onset_seconds 0.8'),
+                        ('period below its band',dict(period=1.0),'period_seconds 1'),('period above its band',dict(period=5.0),'period_seconds 5'),
+                        ('fade-out below its band',dict(fade=0.1),'fade_out_seconds 0.1'),('fade-out above its band',dict(fade=1.5),'fade_out_seconds 1.5'),
+                        ('steady_brightness above 1',dict(brightness=1.5),'steady_brightness')):
+    expect('loop spec: '+label,state(loop_spec(**kw),'vfx-spec-style',lctx),'FAIL')
+    assert any(needle in x for x in reasons(loop_spec(**kw),'vfx-spec-style',lctx)),(label,reasons(loop_spec(**kw),'vfx-spec-style',lctx))
+bad=loop_spec(loop=False); expect('loop spec without spec.loop',state(bad,'vfx-spec-style',lctx),'FAIL')
+assert any('no spec.loop' in x for x in reasons(bad,'vfx-spec-style',lctx)),reasons(bad,'vfx-spec-style',lctx)
+bad=loop_spec(); bad['spec']['phases'][1]['duration_seconds']=2.5; expect('loop spec phases disagree with spec.loop',state(bad,'vfx-spec-style',lctx),'FAIL')
+assert any('phase sustain is 2.5 s but spec.loop.period_seconds is 2 s' in x for x in reasons(bad,'vfx-spec-style',lctx)),reasons(bad,'vfx-spec-style',lctx)
+bad=loop_spec(); bad['spec']['phases'][1]['duration_seconds']=2.01; expect('loop spec phase within the sum tolerance',state(bad,'vfx-spec-style',lctx),'PASS')
+bad=loop_spec(); del bad['spec']['loop']['steady_brightness']; expect('loop spec without steady_brightness',state(bad,'vfx-spec-style',lctx),'FAIL')
+tight=loop_style('VFX-style-006',ratio=0.2)
+bad=loop_spec(sid='VFX-style-006',fade=1.0); expect('loop spec fade-out above the build-up ratio',state(bad,'vfx-spec-style',loop_ctx(tight)),'FAIL')
+assert any('build-up' in x for x in reasons(bad,'vfx-spec-style',loop_ctx(tight))),reasons(bad,'vfx-spec-style',loop_ctx(tight))
+bad=loop_spec('VFX-style-001'); expect('loop spec against a profile without timing.loop',state(bad,'vfx-spec-style'),'FAIL')
+assert any('no timing.loop' in x for x in reasons(bad,'vfx-spec-style')),reasons(bad,'vfx-spec-style')
+# a one-shot spec is graded as before, also against a profile that has timing.loop.
+one=clone(sspec); one['spec']['style']='VFX-style-005'
+expect('one-shot spec against a loop-capable profile',state(one,'vfx-spec-style',lctx),'PASS')
+bad=clone(one); bad['spec']['phases']=[{'name':'anticipation','duration_seconds':0.5},{'name':'impact','duration_seconds':0.2},{'name':'dissipation','duration_seconds':0.3}]
+expect('one-shot spec out of its shares against a loop-capable profile',state(bad,'vfx-spec-style',lctx),'FAIL')
+expect('one-shot spec unchanged by the loop rule',state(sspec,'vfx-spec-style'),'PASS')
+expect('loop spec valid against the vfx-spec schema',plugin._schema_errors(loop_spec()['spec'],'kinds/vfx-spec.schema.json'),[])
+# luminance textures name the ramp they are coloured from: gradient {element, ramp_order} equals the profile's.
+lum=loop_style('VFX-style-007',ramp_order='luminance'); lumctx=loop_ctx(lum)
+def luminous(profile_id,gradient=None,status=None,procedural_entry=True):
+    if procedural_entry: a=procedural(status=status,use='luminance',**({'gradient':gradient} if gradient else {}))
+    else:
+        a=clone(good); a['spec']['textures'][0]['use']='luminance'
+        if gradient: a['spec']['textures'][0]['gradient']=gradient
+    a['spec']['style']['profile_id']=profile_id
+    return a
+grad=lambda element='fire',order='luminance': {'element':element,'ramp_order':order}
+expect('luminance texture with a matching ramp order',state(luminous('VFX-style-007',grad()),'vfx-asset-textures',lumctx),'PASS')
+bad=luminous('VFX-style-007'); expect('luminance texture without a gradient',state(bad,'vfx-asset-textures',lumctx),'FAIL')
+assert any('name gradient {element, ramp_order}' in x and 'ember-noise' in x for x in reasons(bad,'vfx-asset-textures',lumctx)),reasons(bad,'vfx-asset-textures',lumctx)
+expect('luminance texture without a gradient at draft',state(luminous('VFX-style-007',status='draft'),'vfx-asset-textures',lumctx),'FAIL')
+bad=luminous('VFX-style-007',grad(order='over-life')); expect('luminance texture with a mismatched ramp order',state(bad,'vfx-asset-textures',lumctx),'FAIL')
+assert any('differs from ramp_order luminance' in x for x in reasons(bad,'vfx-asset-textures',lumctx)),reasons(bad,'vfx-asset-textures',lumctx)
+expect('luminance texture over-life ramp, profile without ramp_order',state(luminous('VFX-style-001',grad(order='over-life')),'vfx-asset-textures'),'PASS')
+expect('luminance texture luminance ramp, profile without ramp_order',state(luminous('VFX-style-001',grad(order='luminance')),'vfx-asset-textures'),'FAIL')
+bad=luminous('VFX-style-007',grad(element='water')); expect('luminance texture with an unknown palette element',state(bad,'vfx-asset-textures',lumctx),'FAIL')
+assert any('not an element of the profile palette' in x for x in reasons(bad,'vfx-asset-textures',lumctx))
+bad=luminous('VFX-style-007',{'element':'fire'}); expect('luminance texture with a gradient without ramp_order',state(bad,'vfx-asset-textures',lumctx),'FAIL')
+expect('gen-run luminance texture without a gradient',state(luminous('VFX-style-001',procedural_entry=False),'vfx-asset-textures'),'FAIL')
+expect('gen-run luminance texture with a gradient',state(luminous('VFX-style-001',grad(order='over-life'),procedural_entry=False),'vfx-asset-textures'),'PASS')
+bad=procedural(use='sepia'); expect('texture with an unknown use',state(bad,'vfx-asset-textures'),'FAIL')
+expect('colour texture needs no gradient',state(procedural(use='color'),'vfx-asset-textures'),'PASS')
+expect('luminance texture entry valid against the vfx-asset schema',plugin._schema_errors(luminous('VFX-style-007',grad())['spec'],'kinds/vfx-asset.schema.json'),[])
+expect('luminance gen-run entry valid against the vfx-asset schema',plugin._schema_errors(luminous('VFX-style-001',grad(order='over-life'),procedural_entry=False)['spec'],'kinds/vfx-asset.schema.json'),[])
+expect('gradient without ramp_order is not schema-valid',bool(plugin._schema_errors(luminous('VFX-style-007',{'element':'fire'})['spec'],'kinds/vfx-asset.schema.json')),True)
+for sid in ('vfx-style-005','vfx-style-006','vfx-style-007'): (auth/('vfx/style/%s.md'%sid)).unlink()
+# vfx_plan.py look-target: a ref.json with status approved counts only with an approval record of its current bytes.
+pc=st.parent/'plan-done'; shutil.copytree(root/'tests/fixtures/vfx/plan/done',pc); pauth=pc/'authoring'; pproject=pc/'project'
+def board(label):
+    out=subprocess.run([sys.executable,'-B',str(root/'scripts/vfx/vfx_plan.py'),'--json','--effect','fire-bolt','--root',str(pauth),'--project',str(pproject)],
+        capture_output=True,text=True,env=dict(os.environ,RPG_FACTORY_STATE_DIR=str(pc/'plan-state')))
+    assert out.returncode==0,(label,out.returncode,out.stderr)
+    plan=json.loads(out.stdout); step=next(x for x in plan['steps'] if x['id']=='look-target')
+    return step['state'],' '.join(step['evidence']),{e['id']:e['state'] for e in plan['context']['references']}
+expect('plan: approved refs with approval records',board('records')[0],'DONE')
+rec_dir=pauth/'approvals/fire-bolt-contact-fixture'; rec_bak=pc/'ref-record-bak'; shutil.move(str(rec_dir),str(rec_bak))
+got,evidence,refs=board('no record')
+expect('plan: ref.json approved without an approval record',(got,refs['fire-bolt-contact-fixture']),('NEEDS_APPROVAL','NEEDS_APPROVAL'))
+assert 'fire-bolt-contact-fixture: status approved, but no approval record under approvals/fire-bolt-contact-fixture/' in evidence,evidence
+expect('plan: the other refs keep their records',[v for k,v in refs.items() if k!='fire-bolt-contact-fixture'],['DONE']*3)
+shutil.move(str(rec_bak),str(rec_dir))
+ref_file=pauth/'vfx/references/fire-bolt-contact-fixture/ref.json'; ref_bytes=ref_file.read_bytes()
+ref_file.write_bytes(ref_bytes.replace(b'Synthetic planner fixture',b'Edited after approval'))
+got,evidence,refs=board('stale record')
+expect('plan: ref.json edited after its approval record',(got,refs['fire-bolt-contact-fixture']),('NEEDS_APPROVAL','NEEDS_APPROVAL'))
+assert 'names another revision' in evidence,evidence
+ref_file.write_bytes(ref_bytes)
+expect('plan: ref.json restored with its approval record',board('restored')[0],'DONE')
 print('VFX style and evidence checks: %d passed, 0 failed' % n)
 PY
 python3 -B "$ROOT/scripts/checks/artifact-lint.py" "$T/authoring" --registry "$ROOT/registry.json"

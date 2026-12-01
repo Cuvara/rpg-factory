@@ -7,8 +7,10 @@ Usage: vfx_plan.py [--json] [--effect ID] [--root AUTHORING] [--project DIR] [--
 The eight steps of an effect (rules and texts: data/plan.json):
   1 style     the project's vfx-style profile is present and approved (status approved or later and, when it carries
               binding_values, an approval record approvals/<id>/*.json for its current revision)
-  2 look-target approved reference frames for anticipation, contact, spread and decay, together with approved
-              gen-runs or procedural textures with provenance; one owner approval of the board and textures
+  2 look-target approved reference frames for anticipation, contact, spread and decay (a ref.json with status
+              approved counts only when an approval record approvals/<ref id>/*.json names its current bytes: status
+              approved without a record, or with a record of another revision, is NEEDS_APPROVAL), together with
+              approved gen-runs or procedural textures with provenance; one owner approval of the board and textures
   3 compose   <Name>.vfxeffect.json composed from modules into <Name>.vfxrecipe.json, then built to <Name>.vfx
   4 capture   stats.json under --captures (default <project>/Captures), bound to the current recipe SHA-256
   5 critic    critique.json bound to this capture's stats_hash, graded by a different session, with no FAIL rows
@@ -300,6 +302,7 @@ def combined_state(states):
 
 def reference_board(root, effect, spec_item, dirs, r, skip, evidence):
     """Resolve the spec/direction's stored board, falling back to references collected for this effect."""
+    adir = dirs["approvals"][0]
     top = os.path.join(root, dirs["references"][0])
     refs = {}
     for path in walk(top, skip):
@@ -339,7 +342,17 @@ def reference_board(root, effect, spec_item, dirs, r, skip, evidence):
             body = read_bytes(frame_path) if frame_path else None
             if body is not None and hashlib.sha256(body).hexdigest() == frame.get("sha256"):
                 valid_frames.append(frame["file"])
-        state = "DONE" if obj.get("status") == "approved" else "NEEDS_APPROVAL"
+        state = "NEEDS_APPROVAL"
+        if obj.get("status") == "approved":
+            # Same lookup as the other approved artifacts (approval_state): approvals/<ref id>/*.json whose rev is the
+            # git blob of this ref.json. A status written by hand is not an approval.
+            found, record, _ = approval_state(root, adir, aid, read_bytes(path) or b"")
+            if found == "ok":
+                state = "DONE"
+            elif found == "stale":
+                evidence.append(f"reference {aid}: status approved, but approval record {record} names another revision of its ref.json")
+            else:
+                evidence.append(f"reference {aid}: status approved, but no approval record under {adir}{aid}/ for its current ref.json")
         if obj.get("schema") != r["schemas"]["reference"] or not valid_frames or len(valid_frames) != len(frames):
             state = "IN_PROGRESS"
         else:

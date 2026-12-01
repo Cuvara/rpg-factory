@@ -1,0 +1,9 @@
+{
+  "artifact": "fire-bolt-spread-fixture",
+  "gate": "vfx-reference-approval",
+  "scope": "vfx",
+  "rev": "987060eadf99e41c8fc14d9a2186ea7d2d94c62c",
+  "date": "2026-11-30",
+  "by": "Fixture Person",
+  "note": "Synthetic reference approval fixture; not a production approval."
+}
