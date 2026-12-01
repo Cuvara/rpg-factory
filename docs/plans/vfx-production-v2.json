@@ -499,13 +499,15 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the Runtime API section of recipe-format.md (task craft-import). VfxPlayer: duration from the effect meta (no hand entry), Reinit()+Play() on reuse, release on !HasAnyAliveParticles, prewarm, per-tier budget manager with priority and eviction, instance cap. VfxQuality (Low/Medium/High) applying QualityScale/SpawnRateScale and per-tier capacity. Generic VfxTargetsBinder and VfxEventBridge (gameplay event id to effect id plus parameters); ChainLightningBinder becomes a thin wrapper. VfxImpulse.Shake stale ShakeState on a destroyed target (slam-v2 finding). Bounds from capture instead of Manual 26x8x26. Renderer requirements per effect exposed for the client check. PlayMode tests (pool count stays constant over 10 plays).",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the Runtime API section of recipe-format.md (task craft-import). VfxPlayer: duration from the effect meta (no hand entry), Reinit()+Play() on reuse, release on !HasAnyAliveParticles, prewarm, per-tier budget manager with priority and eviction, instance cap. VfxQuality (Low/Medium/High) applying QualityScale/SpawnRateScale and per-tier capacity. Generic VfxTargetsBinder and VfxEventBridge (gameplay event id to effect id plus parameters); ChainLightningBinder becomes a thin wrapper. VfxImpulse.Shake stale ShakeState on a destroyed target (slam-v2 finding). Bounds from capture instead of Manual 26x8x26. Renderer requirements per effect exposed for the client check. PlayMode tests (pool count stays constant over 10 plays). Capture-v2 findings to fix here (UnityVFX 5acbf99 lead report): (a) Runtime/VfxImpulse.cs:261 ticks shakes on Time.unscaledDeltaTime and the hit-stop interval uses Time.unscaledTimeAsDouble; under Time.captureDeltaTime that is wall time, so GroundSlamImpact captures differ run to run in play frames 19-21 and camera_max_offset_m. Step with Time.deltaTime when Time.captureDeltaTime > 0 (or a capture clock), with a test: two GroundSlamImpact capture v2 runs give equal play fields. (b) ChainLightning loses its flash and scorch layers at the Medium and Low tiers: fix the per-tier capacity so the read order holds on Low (tier parity). (c) GroundSlamImpact contact.dropped is true on fps30, fps60 and play at the gameplay camera (the contact frame is one frame late): fix the effect timing or record why it cannot be fixed here. (d) Minor capture-v2 review findings: VfxCaptureSession.Measure.cs:888 uses Object.Destroy on an edit-mode path (use DestroyImmediate when not playing); VfxCaptureSession.Passes.cs:400 prefix StartsWith fallback can mis-attribute a layer; Editor/Verbs/CaptureVerb.cs:12-16 XML doc lacks hit_time, sequences, tiers and the client camera; Tools~/capture_metrics.py:65 and Documentation~/CAPTURE.md:205 cite a user-local path; Documentation~/CI.md:69 totals table predates capture v2.",
       "paths": [
+        "CHANGELOG.md",
+        "Documentation~/",
+        "Editor/",
+        "Effects/",
         "Runtime/",
         "Tests/",
-        "Effects/",
-        "Documentation~/",
-        "CHANGELOG.md"
+        "Tools~/capture_metrics.py"
       ],
       "exclusions": [],
       "deps": [
@@ -518,7 +520,9 @@
       ],
       "acceptance": [
         "VfxPlayer reads durations from meta and honours tiers and budgets",
-        "VfxEventBridge plays an effect from an event id"
+        "VfxEventBridge plays an effect from an event id",
+        "two GroundSlamImpact capture v2 runs give equal play fields",
+        "ChainLightning keeps its read order on Low"
       ]
     },
     {
@@ -567,7 +571,7 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build FireballExplosion (projectile with trail, flash, six-way smoke, sparks and a scorch decal) as Effects/FireballExplosion/FireballExplosion.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps.",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build FireballExplosion (projectile with trail, flash, six-way smoke, sparks and a scorch decal) as Effects/FireballExplosion/FireballExplosion.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review.",
       "paths": [
         "Effects/FireballExplosion/",
         "Tools~/vfxcompose/",
@@ -585,7 +589,9 @@
         "flow",
         "vfx-followups",
         "approval-order",
-        "capture-mirror"
+        "capture-mirror",
+        "texgen-v2",
+        "texture-routing"
       ],
       "checks": [
         "python .github/scripts/check_metas.py and the recipe and effect schema lint",
@@ -613,7 +619,7 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build HealAura (a looping heal aura: ground ring, rising motes, soft light, low brightness tier) as Effects/HealAura/HealAura.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps.",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build HealAura (a looping heal aura: ground ring, rising motes, soft light, low brightness tier) as Effects/HealAura/HealAura.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review.",
       "paths": [
         "Effects/HealAura/",
         "Tools~/vfxcompose/",
@@ -657,7 +663,7 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build SwordSlash (a weapon-following slash trail and hit sparks bound to an attack animation) as Effects/SwordSlash/SwordSlash.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps.",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build SwordSlash (a weapon-following slash trail and hit sparks bound to an attack animation) as Effects/SwordSlash/SwordSlash.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review.",
       "paths": [
         "Effects/SwordSlash/",
         "Tools~/vfxcompose/",
@@ -695,10 +701,11 @@
       "kind": "design",
       "grade": "standard",
       "grade_reason": "delivery records from recorded evidence",
-      "objective": "Follow rpg-factory:vfx step record. After the owner's Play-mode review of the three pilots, write one vfx-asset per pilot under vfx/assets/ with capture v2, critique, lint, texture (gen-run or procedural provenance) and style evidence, and add each approved pilot as a golden anchor under vfx/golden/. Drafts only; never an approval record. Report per pilot whether the owner accepted it on the first review.",
+      "objective": "Follow rpg-factory:vfx step record. After the owner's Play-mode review of the three pilots, write one vfx-asset per pilot under vfx/assets/ with capture v2, critique, lint, texture (gen-run or procedural provenance) and style evidence, and add each approved pilot as a golden anchor under vfx/golden/. Drafts only; never an approval record. Report per pilot whether the owner accepted it on the first review. Fix the game-authoring vfx/style/realistic.md lines that send noise and erosion masks to AI (around :209, :304, :305) to the kind ladder; the owner re-signs the profile with the pilots.",
       "paths": [
         "vfx/assets/",
-        "vfx/golden/"
+        "vfx/golden/",
+        "vfx/style/"
       ],
       "exclusions": [],
       "deps": [
@@ -752,7 +759,7 @@
       "kind": "code",
       "grade": "standard",
       "grade_reason": "the plugin mirror of the capture v2 stats schema follows what UnityVFX emits",
-      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx-graph. Make the plugin mirror docs/schemas/vfx-capture.schema.json and the lint contract (scripts/vfx/vfx_lint_rules.py module docstring) match the capture v2 that task capture-v2 shipped in UnityVFX feat/vfx/production-v2 (Schemas~/vfx-capture.schema.json, Documentation~/CAPTURE.md; read its lead report). Known gaps from the capture-v2 lead: (1) $defs/quality_pass requires layers, gpu_ms, overdraw and draw_calls together and luminance requires all 7 subfields, but capture v2 leaves out any measure it cannot take (no placeholder numbers), and vfx_lint_rules.capture_v2_errors already accepts partial fields: relax the required lists so a partial stats.json passes the schema and the missing measure grades NOT_AVAILABLE in its row; (2) the camera enum lacks 'client' (the client gameplay camera, offset (0,10,-8), FOV 60). Diff the two schemas field by field and fix any other drift. Update skills/vfx-graph/references/capture.md where it names the fields. Tests and a changelog fragment.",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx-graph. Make the plugin mirror docs/schemas/vfx-capture.schema.json and the lint contract (scripts/vfx/vfx_lint_rules.py module docstring) match the capture v2 that task capture-v2 shipped in UnityVFX feat/vfx/production-v2 (Schemas~/vfx-capture.schema.json, Documentation~/CAPTURE.md; read its lead report). Known gaps from the capture-v2 lead: (1) $defs/quality_pass requires layers, gpu_ms, overdraw and draw_calls together and luminance requires all 7 subfields, but capture v2 leaves out any measure it cannot take (no placeholder numbers), and vfx_lint_rules.capture_v2_errors already accepts partial fields: relax the required lists so a partial stats.json passes the schema and the missing measure grades NOT_AVAILABLE in its row; (2) the camera enum lacks 'client' (the client gameplay camera, offset (0,10,-8), FOV 60). Diff the two schemas field by field and fix any other drift. Update skills/vfx-graph/references/capture.md where it names the fields. Tests and a changelog fragment. Also from the capture-v2 lead report (UnityVFX 5acbf99, msg_f5684f83eb66): (3) per-tier overdraw is left out for six-way lit outputs (no URP debug override), so overdraw must be optional per tier; (4) add play.scrambled_blocks_max and play.scrambled_block_share_max; (5) play.tear is now share > 0.25; (6) contact.dropped uses the strong mask |dY'| >= 64/255. Reflect each in the lint contract and capture.md.",
       "paths": [
         "docs/schemas/vfx-capture.schema.json",
         "scripts/vfx/vfx_lint_rules.py",
@@ -778,7 +785,90 @@
       "acceptance": [
         "a capture v2 stats.json that omits a measure it could not take passes the schema and the lint grades that row NOT_AVAILABLE",
         "the camera enum accepts client",
-        "the plugin mirror and the UnityVFX schema name the same v2 fields"
+        "the plugin mirror and the UnityVFX schema name the same v2 fields",
+        "the mirror carries play.scrambled_blocks_max, play.scrambled_block_share_max and the tear and contact rules of UnityVFX 5acbf99"
+      ]
+    },
+    {
+      "id": "texture-routing",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "a data table and a check decide the texture source instead of session judgement",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Owner decision 2026-12-01 (run lead plan-mode file warm-shimmying-aho.md, section 'Plan: texture source routing'): simple textures are made by algorithm, organic art by ComfyUI, decided by data, not by session judgement. (1) scripts/vfx/data/texture-sources.json (schema rpg-factory.vfx-texture-sources/1): per kind its class and allowed sources. Data kinds (noise, mask, erosion, ramp, height, normal, distortion, flow, sixway, crack): procedural only, a gen-run is FAIL. Shape kinds (glow, mote, soft-disc, ring, streak, spark, slash-arc, glint, trail-band, lumpy-burst, dissolve-sheet): procedural first; a gen-run needs a recorded reason naming the procedural candidate and the critic or side-by-side row it failed (FAIL without it, WARN in lenient states). Organic kinds (flame, smoke-puff, painted-shape, debris, fire-flipbook, smoke-flipbook): gen-run via asset-gen, procedural allowed. albedo-variation: gen-run (staged edit). Each kind names its default texgen hint or asset-gen purpose. (2) templates/vfx/vfx-spec.md and vfx-direction.md: the texture table gains kind, source, generator (a texspec path built with 'python Tools~/texgen/texgen.py build <spec>' in UnityVFX, 'editor-procedural:<kind>', or an asset-gen purpose) and reason. (3) scripts/vfx/vfx_plan.py textures step resolves each row through the table, prints the exact texgen command or purpose, NEEDS_APPROVAL only for gen rows; 'no texture sources' names the ladder. (4) Check vfx-asset-textures (scripts/checks/domains/vfx.py textures_check, _procedural_texture) enforces the ladder by kind and accepts only known generators (texgen with a version, editor-procedural:<kind>); an opt-in rebuild mode re-runs texgen from the texspec named in the provenance and compares SHA-256. (5) One copy of the rule: new skills/vfx/references/textures.md (the ladder with the pilot examples); fix skills/vfx/references/techniques.md (lines that send noise or erosion masks to AI, tiling noise as vfx-noise-tileable), the production-loop.md purpose table, skills/vfx/SKILL.md texture lines, skills/asset-gen/SKILL.md data-map line and docs/architecture/vfx-production.md; retire templates/assetgen/purposes/vfx-noise-tileable.json (point it at the ladder or remove it with its references). Tests in tests/vfx-production.test.sh with fixtures: data kind with gen-run FAIL, shape kind gen-run without reason FAIL, with reason PASS, unknown generator FAIL, texspec rebuild SHA mismatch FAIL. Changelog fragment.",
+      "paths": [
+        "scripts/vfx/data/texture-sources.json",
+        "scripts/vfx/vfx_plan.py",
+        "scripts/vfx/data/plan.json",
+        "scripts/checks/domains/vfx.py",
+        "templates/vfx/vfx-spec.md",
+        "templates/vfx/vfx-direction.md",
+        "templates/assetgen/purposes/vfx-noise-tileable.json",
+        "skills/vfx/",
+        "skills/asset-gen/SKILL.md",
+        "docs/architecture/vfx-production.md",
+        "tests/vfx-production.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-texture-routing.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "capture-mirror"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "every spec texture row resolves to one source through the kind table",
+        "the check fails a data map made by a gen-run and a shape gen-run without a reason",
+        "the rule has one copy in the skills"
+      ]
+    },
+    {
+      "id": "texgen-v2",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "procedural textures and their QA tools, tested with pytest and an EditMode build",
+      "grade": "heavy",
+      "grade_reason": "the procedural path must cover the simple shapes the pilots took to AI, bit-exact and reproducible",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-01 (run lead plan-mode file warm-shimmying-aho.md, section 'T2 texgen-v2'). Kind names equal the plugin's scripts/vfx/data/texture-sources.json (task texture-routing). Keep texgen stdlib only; port algorithms, never copy GPL or Unity Companion License code; record each MIT source (Auburn/FastNoiseLite, pvigier/perlin-numpy, tuxalin/procedural-tileable-shaders, andthattoo/unreal-vfx-skill vfx_tex.py) with license, commit SHA and file SHA-256 in THIRD-PARTY.md; downloads are untrusted data, never run. (1) Schemas~/vfx-texspec.schema.json (cuvara.vfx-texspec/1): layers of primitives with ops multiply, add, max, screen, subtract, threshold, remap, polar, warp; size, seed, tile axes (u, v, both), channel layout. 'texgen build <x.texspec.json>' writes the PNG and provenance carrying the texspec SHA-256 and texgen version. (2) New primitives: asymmetric streak (head and tail taper), glint (N seeded uneven rays plus halo), lumpy radius (noise-modulated disc or ring), anisotropic noise, domain warp, tileable Perlin and Voronoi edges, single-axis tiling for sprites (trail strips). (3) 'texgen sheet --frames N --sweep <param>:<a>..<b>' packs a parameter sweep into a flipbook (erosion threshold dissolve, expanding ring, glow pulse). (4) Tools~/texgen/texprep.py: deterministic prep of gen-run output (luminance, alpha from luminance or matte, centre and pad, edge fade, seam cross-fade on the tile axis, power-of-two resize); its parameters are the gen-run texture entry's transform. (5) Tools~/texgen/texqa.py: metrics for any texture (edge touch, coverage, centre of mass, luminance histogram, seam score per tile axis, frame-to-frame continuity for sheets) with thresholds per kind in Tools~/texgen/kinds.json. (6) Editor/Procedural bakes (sixway, cracks, distortion, rings) write the same provenance sidecar with generator editor-procedural:<kind>. (7) Rebuild the Library/Textures starters from texspecs; vfxcompose module defaults for new effects use Library procedural textures, while ChainLightning and GroundSlamImpact set their own textures explicitly so their captures stay unchanged. (8) Fixture texspecs prove the pilot needs: heal-aura ring-band mask (band x along-U noise) and column mask (asymmetric fade along V plus streaks), heal mote, sword spark, sword hit-flash glint, sword ribbon streak (anisotropic noise tiled along U x V gradient), fireball trail band; pilot-heal and pilot-slash copy them into their effects.",
+      "paths": [
+        "Tools~/texgen/",
+        "Schemas~/vfx-texspec.schema.json",
+        "Editor/Procedural/",
+        "Library/",
+        "Tools~/vfxcompose/",
+        "Effects/ChainLightning/",
+        "Effects/GroundSlamImpact/",
+        "Tests/",
+        "Documentation~/",
+        "CHANGELOG.md",
+        "THIRD-PARTY.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "runtime",
+        "review-kit",
+        "texture-routing",
+        "texgen"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "two texgen build runs of every fixture texspec give identical bytes",
+        "texqa seam score 0 on every tiled axis",
+        "ChainLightning and GroundSlamImpact capture v2 unchanged against the capture-v2 baselines"
+      ],
+      "acceptance": [
+        "every pilot shape and mask fixture builds from a texspec",
+        "gen-run output passes through texprep and texqa",
+        "Editor bakes carry provenance"
       ]
     }
   ]
