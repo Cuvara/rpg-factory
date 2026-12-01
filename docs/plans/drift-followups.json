@@ -1,0 +1,99 @@
+{
+  "schema": "rpg-factory.pipeline-plan/1",
+  "id": "drift-followups",
+  "title": "Workspace drift after the Entities 6.6 upgrade (registry facts, unity-dots citation, package deps) and the release-notes-limit follow-ups",
+  "topic": "drift-followups",
+  "deliver": "pr",
+  "repos": {
+    "plugin": {
+      "path": "../..",
+      "base": "main"
+    }
+  },
+  "tasks": [
+    {
+      "id": "registry-facts",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "light",
+      "grade_reason": "eight fact values and their why texts in one registry fragment, then the generated registry.json",
+      "objective": "Integration QA of plan release-notes-limit found eight client facts in registry/core.json (facts[]) that no longer match the client repo IndieRPGMMOAdventure at origin/develop (dd49c75, commit 2686efb opened the project in Unity 6000.6.7f1): unity-editor-version 6000.3.9f1 -> 6000.6.7f1, entities-version 1.4.8 -> 6.6.0, burst-version 1.8.30 -> 2.0.0, collections-version 2.6.8 -> 6.6.0, unity-physics-version 1.4.7 -> 6.6.0, vcontainer-version 1.16.9 -> 1.18.0, unitask-version 2.5.10 -> 2.5.11, perf-testing-version 3.2.0 -> 6.6.0. Re-run each fact's own probe against the client at origin/develop and set the value the probe prints (never copy these numbers without checking). Update each fact's `why` text where it names an old version line so it stays true (for example the Entities note that lists 1.0, 1.2 and 1.4; the Collections 2.x note); keep the probes unchanged unless one no longer reads the right file. Check the other facts that probe the client, the UnityDots package (now Entities 6.6.0, Burst 2.0.0, Collections 6.6.0 on origin/main) and the Netcode and UIToolkit packages for the same drift and fix any you find with the same rule. Then rebuild with `python3 -B scripts/build-registry.py` (registry.json is generated: never edit it by hand). Changelog fragment changelog.d/drift-registry-facts.md (### Fixed).",
+      "paths": [
+        "registry/core.json",
+        "registry.json",
+        "changelog.d/drift-registry-facts.md"
+      ],
+      "exclusions": [
+        "CHANGELOG.md"
+      ],
+      "deps": [],
+      "checks": [
+        "tests/facts.test.sh",
+        "tests/check-registry.test.sh",
+        "tests/registry-fragments.test.sh"
+      ],
+      "acceptance": [
+        "every fact re-probed by tests/facts.test.sh matches its repo",
+        "each changed fact's why text names no stale version line",
+        "registry.json is the build of the fragments (build-registry.py --check)"
+      ]
+    },
+    {
+      "id": "skill-drift",
+      "repo": "plugin",
+      "kind": "docs",
+      "grade": "light",
+      "grade_reason": "skill prose and citations, checked against the package sources",
+      "objective": "scripts/checks/skill-citations.py fails on skills/unity-dots/SKILL.md: the citation `DotsViewBootstrap.cs:70` (anchor AddComponentObject) drifted because UnityDots origin/main commit 762fd74 (refactor(views): move view singletons off managed components) replaced the managed singleton: DotsViewBootstrap.Install now adds an unmanaged EntityViewRegistryReference component whose Holder comes from DotsManagedReferences.Create(world, registry). Rewrite the unity-dots SKILL.md passage around that citation (near the DotsViewBootstrap and SystemAPI.ManagedAPI.GetSingleton text) so it describes how the view registry singleton is now published and read, citing the current code with valid path:line anchors; read the UnityDots sources at origin/main (git show, never edit that repo). Check the rest of that passage and the other view-singleton statements in skills/unity-dots and skills/unity-client-tech against the same commit. Then run `python3 -B scripts/checks/skill-citations.py --fix` for the three MOVED citations (skills/netcode-client/SKILL.md LocalPredictionSystem.cs, skills/unity-dots/SKILL.md MinimapDataSystem.cs and ViewOverlaySystem.cs) and keep only the rewrites in owned paths. In skills/unity-package/references/packages.md, update the `Deps` rows of Netcode, UnityDots and UIToolkit and the UIToolkit CI note (`project also installs entities ...`) to what each package's package.json and CI workflow say on its integration branch (Netcode develop, UnityDots main, UIToolkit main), for example UnityDots now entities 6.6.0, burst 2.0.0, collections 6.6.0, mathematics 1.4.0; Netcode and UIToolkit unitask 2.5.11 and VContainer 1.18.0 (optional in Netcode). Changelog fragment changelog.d/drift-skill-citations.md (### Fixed).",
+      "paths": [
+        "skills/unity-dots/SKILL.md",
+        "skills/unity-dots/references",
+        "skills/unity-client-tech/SKILL.md",
+        "skills/netcode-client/SKILL.md",
+        "skills/unity-package/references/packages.md",
+        "changelog.d/drift-skill-citations.md"
+      ],
+      "exclusions": [
+        "CHANGELOG.md",
+        "registry.json",
+        "registry"
+      ],
+      "deps": [],
+      "checks": [
+        "scripts/checks/skill-citations.py",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "scripts/checks/skill-citations.py reports no problem and no MOVED citation",
+        "the unity-dots passage describes the unmanaged EntityViewRegistryReference holder as the code on UnityDots origin/main does",
+        "packages.md Deps rows match each package.json on its integration branch"
+      ]
+    },
+    {
+      "id": "notes-followups",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "light",
+      "grade_reason": "a wording fix, one test case and one README line",
+      "objective": "Backlog topic release-notes-limit-followups (docs/plans/backlog.md). In scripts/release-check.py (function short_notes): the pointer line says the section is over GitHub's 125000-character release body limit also for a section of 120001-125000 characters, which is over NOTES_BUDGET but not over GITHUB_BODY_LIMIT; word it so it is true in both ranges (for example name the budget, or say over the limit only when it is). Add cases in tests/release-check.test.sh for that range and for the summary-cut branch of short_notes (a section with no `### ` heading whose summary alone exceeds the budget: stdout stays within the budget and ends with the pointer line); adjust existing expectations only where the wording changed. In scripts/README.md, add `--notes-file` to the release-check.py entry. Changelog fragment changelog.d/release-notes-followups.md (### Fixed).",
+      "paths": [
+        "scripts/release-check.py",
+        "tests/release-check.test.sh",
+        "scripts/README.md",
+        "changelog.d/release-notes-followups.md"
+      ],
+      "exclusions": [
+        "CHANGELOG.md"
+      ],
+      "deps": [],
+      "checks": [
+        "tests/release-check.test.sh"
+      ],
+      "acceptance": [
+        "a section between the budget and the limit gets a true pointer line",
+        "the summary-cut branch has a test and stays within the budget",
+        "scripts/README.md names --notes-file"
+      ]
+    }
+  ]
+}

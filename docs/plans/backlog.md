@@ -9,7 +9,7 @@ requires a full run: the one full run of a batch is integration QA (`skills/deli
 
 ## In plan
 
-None.
+- `release-notes-limit-followups`: plan drift-followups, task notes-followups.
 
 ## Open
 
