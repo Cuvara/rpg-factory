@@ -64,7 +64,7 @@ profile: onset 0.2-0.6, period 1.5-4.0, fade-out 0.3-1.2, ratio 1.0.
 - A recipe (`meta.phases`) or a spec (`spec.phases`) is a loop when its phase names are exactly `onset`, `sustain`,
   `fade-out` in this order; the `sustain` seconds are one period. Any other phase set is graded as a one-shot.
 - Lint row `timing-loop` grades a loop recipe against the bands and the ratio; `timing-ratios` no longer grades it
-  (it never passed a loop). A loop recipe with a profile that has no `timing.loop` is NOT_AVAILABLE.
+  (it never passed a loop). A loop recipe with a profile that has no `timing.loop` is FAIL (the row names the missing field).
 - A loop spec carries a top-level `loop` object (`onset_seconds`, `period_seconds`, `fade_out_seconds`,
   `steady_brightness` 0..1, all four required). `vfx-spec-style` grades its bands, requires the phase seconds to equal
   the `loop` values within `timing.sum_tolerance_seconds` (default 0.02) and does not apply the share bands.

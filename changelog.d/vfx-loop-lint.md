@@ -6,6 +6,9 @@
 - **VFX ramp order.** A palette element has an optional `ramp_order` (`over-life` or `luminance`), and a `vfx-asset` texture
   an optional `use` and `gradient` (`element`, `ramp_order`); `vfx-asset-textures` FAILs a luminance texture without a
   gradient or with one that does not match the element's ramp order.
+- **VFX reference approval.** `approval.py approve-record --reference` writes the `vfx-reference-approval` record of an
+  approved reference board (the approver principal is checked like `--artifact`), and the human gate
+  `vfx-reference-approval` is registered; `vfx_plan` look-target reaches DONE with that record.
 
 ### Changed
 

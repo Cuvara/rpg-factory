@@ -329,7 +329,9 @@ authoring-repo module, so `run-checks.py` and `lib/evidence.py` work unchanged.
 - No new result state is introduced. A visual review (for example a screenshot against a frame) is recorded
   the same way, with its evidence path.
 - **Approval trust.** Git author names, emails and trailers are self-asserted, so none of them proves who
-  approved. Agents never write approval files.
+  approved. No agent approves on its own: after the owner's explicit yes the run lead runs the registered
+  `approve-record` writer and makes the SSH-signed commit with the owner's key; approval records are immutable and
+  agents never modify or hand-write them.
   The trust root is an **SSH commit signature** checked only against keys held in rpg-factory's registry
   (`domains.<id>.approvers`: principal name plus SSH public key). The maintainer is the sole initial approver.
   The list stays empty until the maintainer registers an SSH signing key from an authorized source (GitHub
