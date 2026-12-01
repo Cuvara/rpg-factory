@@ -297,6 +297,38 @@
       ]
     },
     {
+      "id": "approval-order",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "one lifecycle rule made consistent across two checks, plus the approval order in the docs",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Found when the run lead recorded the owner's approvals in game-authoring feat/vfx/production-v2 (commits ef5f27b, 219dcd8, 9fda936): (1) scripts/checks/artifact-quality.py maps status review to proposed (deprecated state) and then rejects review -> approved as illegal, while the registry artifact_lifecycles transitions (vfx-style, vfx-direction, vfx-spec, vfx-asset: review -> approved) and artifact-lint.py allow it and approval.py approve-record accepts status review. Make artifact-quality follow the registry transitions (the registry is the source of truth); keep the deprecation WARN if wanted, but no FAIL for a transition the registry allows. Today artifact-quality --domain vfx on game-authoring shows 9 FAIL rows 'lifecycle: illegal transition review -> approved' (VFX-style-001, VFX-direction-003..005, VFX-spec-003..005). (2) Document the approval order in skills/vfx/references/production-loop.md section 'Approval after the owner's yes': upstream pins are exact blob ids that include the status line, so approving an upstream changes its blob; approve top-down in separate commits: profile (review, then approve), then re-pin the directions and approve them, then re-pin the specs and approve them, then re-pin the assets; never move draft -> approved in one commit. Consider a small re-pin command (approval.py repin FILE...) that rewrites upstream revs to the current blob of each upstream id, with a test. (3) docs/architecture/domains/vfx.md human_gates list (now vfx-visual-review, vfx-reference-approval, vfx-artifact-approval) and production-loop.md 'Two steps end at the owner' wording. Tests and a changelog fragment.",
+      "paths": [
+        "scripts/checks/artifact-quality.py",
+        "scripts/assetgen/approval.py",
+        "skills/vfx/references/production-loop.md",
+        "docs/architecture/domains/vfx.md",
+        "tests/artifacts.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/fixtures/vfx/",
+        
+        "changelog.d/vfx-approval-order.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "vfx-followups"
+      ],
+      "checks": [
+        "tests/artifacts.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "artifact-quality grades review -> approved by the registry transitions: an artifact approved from review with its approval record passes the lifecycle row",
+        "production-loop.md states the top-down approval order with re-pin steps"
+      ]
+    },
+    {
       "id": "references",
       "repo": "authoring",
       "kind": "design",
@@ -552,7 +584,8 @@
         "review-kit",
         "pilot-specs",
         "flow",
-        "vfx-followups"
+        "vfx-followups",
+        "approval-order"
       ],
       "checks": [
         "python .github/scripts/check_metas.py and the recipe and effect schema lint",
