@@ -4,6 +4,37 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-01
+
+Release notes over GitHub's 125000-character body limit (a short body plus an attached full-notes file, release-check.py --notes-file), and the workspace drift after the client's Unity 6000.6.7f1 and Entities 6.6 upgrade: refreshed registry facts, the unity-dots view singleton passage and package dependencies.
+
+### Fixed
+
+- **Registry.** Eight client facts were stale after the client moved to Unity 6000.6.7f1: `unity-editor-version`,
+  `entities-version`, `burst-version`, `collections-version`, `unity-physics-version`, `vcontainer-version`,
+  `unitask-version` and `perf-testing-version` now hold the values their probes print against the client's `develop`,
+  and the Entities and Collections notes no longer name the old 1.x and 2.x version lines.
+- **Skills.** `unity-dots` describes how the view registry singleton is published and read since UnityDots 762fd74:
+  `DotsViewBootstrap.Install` adds the unmanaged `EntityViewRegistryReference` component whose holder comes from
+  `DotsManagedReferences.Create`, instead of a managed singleton component. Three moved `path:line` citations
+  (`netcode-client` `LocalPredictionSystem.cs`, `unity-dots` `MinimapDataSystem.cs` and `ViewOverlaySystem.cs`) point
+  at their anchors again.
+- **Skills.** `unity-package` `packages.md` lists the current dependencies of Netcode, UnityDots and UIToolkit (Entities
+  6.6.0, Burst 2.0.0, Collections 6.6.0, Mathematics 1.4.0, UniTask 2.5.11, VContainer 1.18.0) and the packages the
+  UIToolkit test job installs (Entities 6.6.0, Input System 1.20.1).
+- **Release notes.** The short release body's pointer line from `scripts/release-check.py --notes` no longer says a
+  section of 120001-125000 characters is over GitHub's 125000-character release body limit: such a section is over
+  the 120000-character budget only, and the pointer now says so. A section over 125000 characters keeps the old
+  wording. `tests/release-check.test.sh` covers that range and the case of a section with no `### ` heading whose
+  summary alone exceeds the budget (the summary is cut and the body stays within it).
+- **Release notes.** `scripts/release-check.py --notes` no longer prints a release body GitHub rejects: releasing
+  1.10.0, the 135379-character `## [1.10.0]` section failed `gh release create` with HTTP 422 (maximum 125000). A
+  section over `NOTES_BUDGET` (120000, below `GITHUB_BODY_LIMIT` 125000) now prints a short body: the summary
+  paragraph and a pointer to the section of `CHANGELOG.md` at the tag (a github.com blob link when origin is GitHub)
+  and to the attached full-notes file. The new `--notes-file PATH` writes the full section to the caller's path for
+  `gh release create vX.Y.Z --verify-tag -F notes.md PATH`, and a stderr line says which form was printed. A section
+  that fits prints unchanged; exit codes and check lines are unchanged. `docs/releasing.md` step 7 has the long case.
+
 ## [1.10.0] - 2026-11-30
 
 VFX Graph production for the UnityVFX package (vfx-graph skill, recipes, capture and lint), asset-gen style locks and batch runs, step-chain model routing with fallbacks, bounded fix rounds, a lead context handoff and cost accounting, Codex hook trust detection, a tier XS task inside a multi-task plan, and delivery-flow fixes.
