@@ -109,8 +109,9 @@ recipes, textures in the package and captures stay in paths owned by Engineering
   data map is procedural with provenance and never comes from AI.
 - A record, an approval commit or a signature is never left to the owner to type: after the owner's explicit yes in
   chat the run lead runs `approve-record` (gen-runs: `assetgen.py approve-record --run`; each approved reference
-  board: `approval.py approve-record --reference <ref.json>`; the asset review: `approval.py approve-record
-  --artifact`) and the SSH-signed commit with the owner's key (loop reference, "Approval
+  board: `approval.py approve-record --reference <ref.json>`; the profile, direction and spec: `approval.py
+  approve-record --artifact <vfx-style, vfx-direction or vfx-spec file>`; the asset review: `approval.py
+  approve-record --artifact <vfx-asset file>`) and the SSH-signed commit with the owner's key (loop reference, "Approval
   after the owner's yes"). Without that yes nothing is approved, and no agent approves on its own.
 - The builder never grades its own effect: the critic is a fresh session that never saw the recipe or the builder's
   report; Codex when available, else `SAME_MODEL` fresh context, recorded in the critique.
@@ -134,7 +135,11 @@ in a new draft revision; resolve blockers and stale upstream references before r
   (`look-target`, step 4.2).
 - `vfx-visual-review`: a person judges look, readability, overdraw and frame time in Play mode (`review`, step 4.7);
   these stay `HUMAN_REQUIRED` in every check, and the agent never forms the judgment itself.
-- A person approves the style profile, the spec and the record by a yes in chat; the run lead records it (Rules).
+- `vfx-artifact-approval`: the owner approves a style profile, a direction or a spec by a yes in chat; after it the run
+  lead runs `approval.py approve-record --artifact <vfx-style, vfx-direction or vfx-spec file>` (Rules; the profile is
+  step 4.1).
+- A person approves the style profile, the direction, the spec and the record by a yes in chat; the run lead records
+  it (Rules).
 
 ## Review checklist
 

@@ -826,11 +826,12 @@ arec --artifact "$ASSET" --by fixture-approver --registry "$AW/nogate.json"; rc6
 [ "$rc1 $rc2 $rc3 $e3 $rc4 $e4 $rc5 $e5 $rc6 $e6" = "2 1 1 0 1 0 1 0 1 0" ] && untouched \
   && ok "approve-record refuses no --by (exit 2), an agent name, the asset's agent author, an unregistered or revoked approver and an unregistered gate (exit 1); nothing written" \
   || no "approve-record refusals: $rc1 $rc2 $rc3/$e3 $rc4/$e4 $rc5/$e5 $rc6/$e6 $(head -c 300 "$TMP/err"; agit status --porcelain)"
-# a wrong kind is refused: the vfx-spec and the gen-run's run.md
-arec --artifact "$AA/vfx/specs/fire-bolt.md" --by fixture-approver --registry "$AREG"; rc1=$?; grep -q "is a vfx-spec 'VFX-spec-001', not a vfx-asset" "$TMP/err"; e1=$?
-arec --artifact "$AA/assetgen/runs/fire-bolt-glow-001/run.md" --by fixture-approver --registry "$AREG"; rc2=$?; grep -q "is a gen-run .*, not a vfx-asset" "$TMP/err"; e2=$?
+# a wrong kind is refused: a document of a non-vfx kind and the gen-run's run.md
+sed 's/"kind": "vfx-spec"/"kind": "gdd"/' "$AA/vfx/specs/fire-bolt.md" > "$TMP/gdd.md"
+arec --artifact "$TMP/gdd.md" --by fixture-approver --registry "$AREG"; rc1=$?; grep -q "is a gdd 'VFX-spec-001', not a vfx-asset, vfx-style, vfx-direction or vfx-spec" "$TMP/err"; e1=$?
+arec --artifact "$AA/assetgen/runs/fire-bolt-glow-001/run.md" --by fixture-approver --registry "$AREG"; rc2=$?; grep -q "is a gen-run .*, not a vfx-asset, vfx-style, vfx-direction or vfx-spec" "$TMP/err"; e2=$?
 [ "$rc1 $e1 $rc2 $e2" = "1 0 1 0" ] && untouched \
-  && ok "approve-record --artifact refuses a vfx-spec and a gen-run (exit 1, not a vfx-asset); nothing written" \
+  && ok "approve-record --artifact refuses a gdd and a gen-run (exit 1, not one of the four vfx kinds); nothing written" \
   || no "approve-record wrong kind: $rc1/$e1 $rc2/$e2 $(head -c 300 "$TMP/err"; agit status --porcelain)"
 # the record: status approved, approvals/VFX-asset-001/vfx-visual-review-<rev>.json with rev = git blob of the asset
 arec --artifact "$ASSET" --by fixture-approver --note "approved in Play mode" --registry "$AREG" --json; rc=$?
@@ -923,6 +924,102 @@ arec --reference "$HR/fire-bolt-decay-fixture/ref.json" --by fixture-approver --
   && ok "approve-record --reference: an approved ref.json edited after its record is refused (names another revision); look-target is NEEDS_APPROVAL" \
   || no "approve-record --reference stale: $rc/$e $(head -c 300 "$TMP/err") $(vplan_look)"
 agit checkout -q -- .
+
+# -- approve-record --reference does not depend on the indentation of the status line: a ref.json written with 4 spaces
+# and one written with tabs are set to approved, only that line changes
+for ind in "--indent 4" "--tab"; do
+  nm="fire-bolt-indent-$([ "$ind" = "--tab" ] && echo tab || echo four)-fixture"
+  mkdir -p "$HR/$nm"; jq $ind --arg id "$nm" '.id = $id | .status = "draft"' "$HR/fire-bolt-contact-fixture/ref.json" > "$HR/$nm/ref.json"
+  cp "$HR/$nm/ref.json" "$TMP/ind-draft.json"
+  arec --reference "$HR/$nm/ref.json" --by fixture-approver --registry "$AREG" --json; rc=$?
+  IREV=$(agit hash-object "vfx/references/$nm/ref.json")
+  [ $rc -eq 0 ] && [ "$(jq -r .status "$HR/$nm/ref.json")" = approved ] && [ -f "$AA/approvals/$nm/vfx-reference-approval-$IREV.json" ] \
+    && [ "$(jq -r '.[0].rev' "$TMP/o.json")" = "$IREV" ] \
+    && [ "$(diff "$TMP/ind-draft.json" "$HR/$nm/ref.json" | grep -c '^[<>]')" = 2 ] \
+    && ok "approve-record --reference ($ind): the status line is set whatever its indentation; only that line changes" \
+    || no "approve-record --reference ($ind) rc=$rc $(head -c 300 "$TMP/err")"
+  rm -rf "$HR/$nm" "$AA/approvals/$nm"
+done
+untouched || no "approve-record --reference indentation cases left files behind: $(agit status --porcelain)"
+
+# -- approve-record --artifact for a vfx-style profile, a vfx-direction and a vfx-spec (gate vfx-artifact-approval): the owner
+# approved them in words, the run lead records it. A copy of the done plan whose profile, spec and a new direction are in review.
+AX="$AW/artifact/authoring"; XP="$AW/artifact/project"; mkdir -p "$AW/artifact"; cp -R "$FX/plan/done/." "$AW/artifact/"
+rm -rf "$AX/approvals/VFX-style-001"
+mkdir -p "$AX/vfx/directions"
+cp "$FX/approve/style-review.md" "$AX/vfx/style/vfx-style.md"; cp "$FX/approve/spec-review.md" "$AX/vfx/specs/fire-bolt.md"
+cp "$FX/approve/direction-review.md" "$AX/vfx/directions/fire-bolt-direction.md"
+xgit() { git -C "$AX" -c commit.gpgsign=false -c core.autocrlf=false "$@"; }
+untouchedx() { [ -z "$(xgit status --porcelain)" ]; }
+xgit init -q && xgit config user.name "Fixture Person" && xgit config user.email fixture@example.invalid \
+  && xgit add -A && xgit commit -qm "fixture authoring repo with documents in review" || no "approve-record --artifact: git fixture repo"
+XSTY="$AX/vfx/style/vfx-style.md"; XDIR="$AX/vfx/directions/fire-bolt-direction.md"; XSPEC="$AX/vfx/specs/fire-bolt.md"
+vplan_style() { host "$VPLAN" --json --effect fire-bolt --root "$AX" --project "$XP" 2>/dev/null \
+  | jq -r '[.steps[] | select(.id == "style") | .state][0]'; }
+[ "$(vplan_style)" = NEEDS_APPROVAL ] && ok "approve-record --artifact: a profile in review is NEEDS_APPROVAL in the plan's style step" \
+  || no "approve-record --artifact: style step before is $(vplan_style)"
+jq '.human_gates |= map(select(.id != "vfx-artifact-approval"))' "$AREG" > "$AW/noartgate.json"
+sed 's/"status": "review"/"status": "draft"/' "$XSTY" > "$TMP/draft-style.md"
+bad=""
+for f in "$XSTY" "$XDIR" "$XSPEC"; do
+  arec --artifact "$f" --registry "$AREG"; r1=$?
+  arec --artifact "$f" --by claude-opus --registry "$AREG"; r2=$?
+  arec --artifact "$f" --by Dana --registry "$AREG"; r3=$?; grep -q "not a registered approver of domain vfx" "$TMP/err"; e3=$?
+  arec --artifact "$f" --by fixture-approver --registry "$AW/revoked.json"; r4=$?; grep -q "not a registered approver" "$TMP/err"; e4=$?
+  arec --artifact "$f" --by fixture-approver --registry "$AW/nogate.json"; r5=$?; grep -q "gate vfx-artifact-approval is not registered for domain vfx" "$TMP/err"; e5=$?
+  arec --artifact "$f" --by fixture-approver --registry "$AW/noartgate.json"; r6=$?; grep -q "gate vfx-artifact-approval is not registered (registry human_gates)" "$TMP/err"; e6=$?
+  got="$r1 $r2 $r3 $e3 $r4 $e4 $r5 $e5 $r6 $e6"; [ "$got" = "2 1 1 0 1 0 1 0 1 0" ] || bad="$bad $(basename "$f"): $got"
+done
+arec --artifact "$TMP/draft-style.md" --by fixture-approver --registry "$AREG"; r7=$?; grep -q "is draft: only a vfx-style whose lifecycle reaches approved" "$TMP/err"; e7=$?
+[ -z "$bad" ] && [ "$r7 $e7" = "1 0" ] && untouchedx \
+  && ok "approve-record --artifact on a vfx-style, vfx-direction and vfx-spec refuses no --by (2), an agent name, an unregistered or revoked approver, an unregistered gate (domain and registry) and a draft (1); nothing written" \
+  || no "approve-record --artifact refusals:$bad / draft $r7/$e7 $(head -c 300 "$TMP/err"; xgit status --porcelain)"
+xcase() { # kind file artifact-id repo-relative-path
+  arec --artifact "$2" --by fixture-approver --note "approved in chat" --registry "$AREG" --json; rc=$?
+  xrev=$(xgit hash-object "$4"); xrec="$AX/approvals/$3/vfx-artifact-approval-$xrev.json"
+  [ $rc -eq 0 ] && [ -f "$xrec" ] && [ "$(q .rev)" = "$xrev" ] && [ "$(q .changed)" = true ] \
+    && [ "$(jq -c '[.artifact, .gate, .scope, .rev, .by, .note]' "$xrec")" = "[\"$3\",\"vfx-artifact-approval\",\"vfx\",\"$xrev\",\"fixture-approver\",\"approved in chat\"]" ] \
+    && jq -e '.date | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")' "$xrec" >/dev/null && grep -q '"status": "approved"' "$2" \
+    && [ "$(xgit diff --numstat -- "$4" | awk '{print $1 "/" $2}')" = "1/1" ] \
+    && [ "$(ls "$AX/approvals/$3")" = "vfx-artifact-approval-$xrev.json" ] \
+    && ok "approve-record --artifact: $1 status approved (one line changes), record {artifact $3, gate vfx-artifact-approval, scope vfx, rev = git blob, date, by, note}" \
+    || no "approve-record --artifact $1 rc=$rc $(head -c 300 "$TMP/err"; head -c 300 "$TMP/o.json"; ls "$AX/approvals/$3" 2>&1)"
+}
+xcase vfx-style "$XSTY" VFX-style-001 vfx/style/vfx-style.md
+xcase vfx-direction "$XDIR" VFX-direction-001 vfx/directions/fire-bolt-direction.md
+xcase vfx-spec "$XSPEC" VFX-spec-001 vfx/specs/fire-bolt.md
+[ "$(vplan_style)" = DONE ] && ok "vfx_plan: the approved profile with its vfx-artifact-approval record makes the style step DONE" \
+  || no "vfx_plan style step after the record is $(vplan_style)"
+SREC=$(ls "$AX"/approvals/VFX-style-001/*.json); cp "$SREC" "$TMP/style-record.json"; rm -f "$SREC"
+[ "$(vplan_style)" = NEEDS_APPROVAL ] && ok "vfx_plan: the approved profile without its record is not DONE (NEEDS_APPROVAL)" \
+  || no "vfx_plan style step without the record is $(vplan_style)"
+cp "$TMP/style-record.json" "$SREC"
+arec --artifact "$XSTY" --by fixture-approver --note "approved in chat" --registry "$AREG"; rc1=$?
+grep -q "^kept vfx/style/vfx-style.md: status approved" "$TMP/o.json"; e1=$?
+arec --artifact "$XSTY" --by fixture-approver --note "another note" --registry "$AREG"; rc2=$?; grep -q "is never overwritten" "$TMP/err"; e2=$?
+[ "$rc1 $e1 $rc2 $e2" = "0 0 1 0" ] && [ "$(vplan_style)" = DONE ] \
+  && ok "approve-record --artifact: the same profile record again is a no-op (kept), another note for that revision is refused" \
+  || no "approve-record --artifact immutability: $rc1/$e1 $rc2/$e2 $(head -c 300 "$TMP/err")"
+# artifact-trace accepts the record exactly as it accepts vfx-visual-review: pending until the signed commit, then verified
+xtrace() { host "$TRACE" "$AX" --registry "$AREG" 2>&1 | grep " $1 " | head -1; }
+got=$(xtrace VFX-style-001)
+[ "$got" = "HUMAN_REQUIRED VFX-style-001 approval present but not committed/signed" ] \
+  && ok "artifact-trace: the uncommitted vfx-artifact-approval record of a profile is HUMAN_REQUIRED (present but not committed/signed)" \
+  || no "artifact-trace before the commit: $got"
+if [ $KEYOK -eq 1 ] && xgit add vfx/style/vfx-style.md approvals/VFX-style-001 \
+   && xgit -c gpg.format=ssh -c user.signingkey="$AW/approver" commit -S -qm "Approve VFX-style-001 vfx-artifact-approval" >/dev/null 2>&1; then
+  got=$(xtrace VFX-style-001)
+  [ "$got" = "PASS VFX-style-001 trace and approvals verified" ] \
+    && ok "artifact-trace: the vfx-artifact-approval record committed with the approver's SSH signature passes (trace and approvals verified)" \
+    || no "artifact-trace after the signed commit: $got"
+  [ "$(vplan_style)" = DONE ] && ok "vfx_plan: the committed profile record keeps the style step DONE" || no "style step after commit: $(vplan_style)"
+else echo "SKIP  artifact-trace with a signed vfx-artifact-approval commit: ssh-keygen or git SSH signing unavailable"; fi
+# an approved document edited after its record is refused (the record names another revision)
+cp "$XSPEC" "$TMP/spec-approved.md"; printf '\n' >> "$XSPEC"
+arec --artifact "$XSPEC" --by fixture-approver --registry "$AREG"; rc=$?; grep -q "names another revision" "$TMP/err"; e=$?
+cp "$TMP/spec-approved.md" "$XSPEC"
+[ "$rc $e" = "1 0" ] && ok "approve-record --artifact: an approved vfx-spec edited after its record is refused (names another revision)" \
+  || no "approve-record --artifact stale: $rc/$e $(head -c 300 "$TMP/err")"
 
 # -- nothing was written: fixtures, scripts and the state dir are byte for byte as before
 snapshot > "$TMP/after.txt"

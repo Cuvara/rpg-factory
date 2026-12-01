@@ -1297,6 +1297,10 @@
       "rule": "A person approves an effect's reference board before it grades the effect; no agent approves on its own. After the person's explicit yes in chat the run lead runs approval.py approve-record --reference and the SSH-signed commit with the person's key."
     },
     {
+      "id": "vfx-artifact-approval",
+      "rule": "A person approves a vfx-style profile, a vfx-direction or a vfx-spec before it binds an effect; no agent approves on its own. After the person's explicit yes in chat the run lead runs approval.py approve-record --artifact and the SSH-signed commit with the person's key."
+    },
+    {
       "id": "assetgen-approval",
       "rule": "A person approves a generation run (gen-run) before its images become a production source in another domain; no agent approves on its own, including its own generations. After the person's explicit yes in chat the run lead runs assetgen.py approve-record and makes the SSH-signed commit with the person's key."
     }
