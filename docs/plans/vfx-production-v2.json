@@ -799,7 +799,10 @@
       "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Owner decision 2026-12-01 (run lead plan-mode file warm-shimmying-aho.md, section 'Plan: texture source routing'): simple textures are made by algorithm, organic art by ComfyUI, decided by data, not by session judgement. (1) scripts/vfx/data/texture-sources.json (schema rpg-factory.vfx-texture-sources/1): per kind its class and allowed sources. Data kinds (noise, mask, erosion, ramp, height, normal, distortion, flow, sixway, crack): procedural only, a gen-run is FAIL. Shape kinds (glow, mote, soft-disc, ring, streak, spark, slash-arc, glint, trail-band, lumpy-burst, dissolve-sheet): procedural first; a gen-run needs a recorded reason naming the procedural candidate and the critic or side-by-side row it failed (FAIL without it, WARN in lenient states). Organic kinds (flame, smoke-puff, painted-shape, debris, fire-flipbook, smoke-flipbook): gen-run via asset-gen, procedural allowed. albedo-variation: gen-run (staged edit). Each kind names its default texgen hint or asset-gen purpose. (2) templates/vfx/vfx-spec.md and vfx-direction.md: the texture table gains kind, source, generator (a texspec path built with 'python Tools~/texgen/texgen.py build <spec>' in UnityVFX, 'editor-procedural:<kind>', or an asset-gen purpose) and reason. (3) scripts/vfx/vfx_plan.py textures step resolves each row through the table, prints the exact texgen command or purpose, NEEDS_APPROVAL only for gen rows; 'no texture sources' names the ladder. (4) Check vfx-asset-textures (scripts/checks/domains/vfx.py textures_check, _procedural_texture) enforces the ladder by kind and accepts only known generators (texgen with a version, editor-procedural:<kind>); an opt-in rebuild mode re-runs texgen from the texspec named in the provenance and compares SHA-256. (5) One copy of the rule: new skills/vfx/references/textures.md (the ladder with the pilot examples); fix skills/vfx/references/techniques.md (lines that send noise or erosion masks to AI, tiling noise as vfx-noise-tileable), the production-loop.md purpose table, skills/vfx/SKILL.md texture lines, skills/asset-gen/SKILL.md data-map line and docs/architecture/vfx-production.md; retire templates/assetgen/purposes/vfx-noise-tileable.json (point it at the ladder or remove it with its references). Tests in tests/vfx-production.test.sh with fixtures: data kind with gen-run FAIL, shape kind gen-run without reason FAIL, with reason PASS, unknown generator FAIL, texspec rebuild SHA mismatch FAIL. Changelog fragment. Organic kinds with a texgen heat-sheet recipe (fire-flipbook, smoke-puff; task texgen-v2 item 9b) list the procedural candidate first: the loop's 2-3 divergent drafts include it next to the gen-run, and the critic picks; a gen-run stays allowed without a reason for organic kinds. Also from the capture-mirror lead report (plugin 41b2b52): (6) docs/schemas/kinds/vfx-style.schema.json capture.camera enum lacks client, so a profile cannot name the client camera and every capture at camera client FAILs capture-conditions: add client (offset (0,10,-8), FOV 60) with a test; this blocks the pilots. (7) scripts/vfx/vfx_lint_rules.py:18 docstring overstates optional fields: say every capture v2 field is optional, and fringe and the per-tier measures inside a quality pass. (8) Add a test for the partial-tier overdraw WARN (overdraw removed from one tier only).",
       "paths": [
         "changelog.d/vfx-texture-routing.md",
+        "docs/architecture/domains/assetgen.md",
+        "docs/architecture/domains/vfx.md",
         "docs/architecture/vfx-production.md",
+        "docs/schemas/kinds/vfx-asset.schema.json",
         "docs/schemas/kinds/vfx-style.schema.json",
         "scripts/checks/domains/vfx.py",
         "scripts/vfx/data/plan.json",
@@ -809,18 +812,23 @@
         "skills/asset-gen/SKILL.md",
         "skills/vfx/",
         "templates/assetgen/purposes/vfx-noise-tileable.json",
+        "templates/vfx/vfx-asset.md",
         "templates/vfx/vfx-direction.md",
         "templates/vfx/vfx-spec.md",
         "tests/fixtures/vfx/",
-        "tests/vfx-production.test.sh"
+        "tests/vfx-plan.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh"
       ],
       "exclusions": [],
       "deps": [
         "capture-mirror"
       ],
       "checks": [
+        "tests/skills-lint.sh",
+        "tests/vfx-plan.test.sh",
         "tests/vfx-production.test.sh",
-        "tests/skills-lint.sh"
+        "tests/vfx-workflow.test.sh"
       ],
       "acceptance": [
         "every spec texture row resolves to one source through the kind table",
