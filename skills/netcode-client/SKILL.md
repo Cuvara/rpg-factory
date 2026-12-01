@@ -69,7 +69,7 @@ Repos `netcode`, `unitydots`, `client`. Owns no module, contract or check.
   arrive as `GAME_EVENT_TYPE_PROJECTILE_HIT`, `Runtime/Prediction/ProjectilePredictor.cs:81-82`). In ECS,
   `dots:Runtime.Netcode.Prediction/LocalPredictionSystem.cs` reconciles once per new `WorldState.Tick`
   (`:183-239`): `SetServerSpeed`, `PredictionClockSteering.SampleTickRate`/`OnSnapshot`, and
-  `Reconcile` (3D or 2D motor, `:208-242`), then `Advance` every frame (`:269`).
+  `Reconcile` (3D or 2D motor, `:208-242`), then `Advance` every frame (`:273`).
 - **Input.** One component owns input per scene: it samples, sends, and records the same tick on the
   predictor (`RecordInput`, `client:DI/Dots/InputEgress.cs:86-124`).
 - **Reconnect.** `ReconnectPolicy` decides Never / Reconnect / ReconnectAfterDelay from the close reason

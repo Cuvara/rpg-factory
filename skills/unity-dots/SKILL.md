@@ -1,6 +1,6 @@
 ---
 name: unity-dots
-description: How Unity Entities/Burst/Jobs code actually works in com.cuvara.dots (UnityDots) and the IndieRPGMMOAdventure client - the system group tree and bootstrap install, the package ECB singleton, measured Schedule vs ScheduleParallel thresholds, archetype-stable spawning, sync points, managed singletons, allocators, change filters, ECS tests - and when gameplay should NOT be ECS. Use when you write, review, debug or optimise an ISystem, job, component layout or ECS test, or decide ECS vs classic C# for a feature. Not for deciding where a change goes, which checks or gates apply (unity-package, client-integration), not for async/VContainer/asmdef/UI questions (unity-client-tech), and not for the server's Arch ECS (dotnet-gameserver).
+description: How Unity Entities/Burst/Jobs code actually works in com.cuvara.dots (UnityDots) and the IndieRPGMMOAdventure client - the system group tree and bootstrap install, the package ECB singleton, measured Schedule vs ScheduleParallel thresholds, archetype-stable spawning, sync points, managed objects behind unmanaged singletons, allocators, change filters, ECS tests - and when gameplay should NOT be ECS. Use when you write, review, debug or optimise an ISystem, job, component layout or ECS test, or decide ECS vs classic C# for a feature. Not for deciding where a change goes, which checks or gates apply (unity-package, client-integration), not for async/VContainer/asmdef/UI questions (unity-client-tech), and not for the server's Arch ECS (dotnet-gameserver).
 argument-hint: "[task]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/factory-context.sh:*)
 ---
@@ -67,9 +67,21 @@ Repos `unitydots`, `client`. Owns no module, contract or check.
   wrong-group members, violated relations and misplaced `OrderFirst`/`OrderLast` members, none of which Entities throws for (`:20-22`).
 - **One ECB for gameplay structural changes:** `DotsEndSimulationCommandBufferSystem` plays back at the end
   of `GameplaySystemGroup`, before transforms and views (`Runtime/Groups/DotsEndSimulationCommandBufferSystem.cs:14-19,34-63`).
-- **Managed state reaches systems as managed singleton components** set by bootstraps
-  (`AddComponentObject`, `DotsViewBootstrap.cs:70`) and read with `SystemAPI.ManagedAPI.GetSingleton`
-  (`Runtime/Views/EntityViewTransformSyncSystem.cs:55`). Nothing is injected into a system.
+- **Managed state reaches systems through an unmanaged singleton holding a managed reference.**
+  Entities 6.6 deprecated managed (class) components, `AddComponentObject` and `SystemAPI.ManagedAPI`, so a bootstrap
+  wraps the managed object in a runtime `ManagedReferenceHolder` and stores `UnityObjectRef<ManagedReferenceHolder> Holder`
+  in an unmanaged singleton struct: `DotsViewBootstrap.Install` adds `EntityViewRegistryReference` with
+  `DotsManagedReferences.Create` (`Runtime/Views/DotsViewBootstrap.cs:70-73`); a re-install repoints `holder.Target`
+  (`:95-99`), `Uninstall` calls `DotsManagedReferences.Release` before destroying the entity (`:257`), and holders still
+  alive at world disposal are destroyed by `ManagedReferenceTrackingSystem.OnDestroy`
+  (`Runtime/Interop/ManagedReferenceTrackingSystem.cs:45-60`). Systems `RequireForUpdate` it
+  (`Runtime/Views/EntityViewSpawnSystem.cs:52`) and read it with `SystemAPI.GetSingleton`, then its
+  `Registry` property (`:57`). That getter goes through `DotsManagedReferences.Get`
+  (`Runtime/Views/EntityViewRegistryReference.cs:28`) and is not Burst-compatible, so only managed or un-Bursted
+  main-thread code reads it. `CameraFollowConfigReference`, `MinimapBufferReference` and `ViewOverlayBufferReference`
+  follow the same pattern, read through their `Value` getter (`MinimapBufferReference` in
+  `Runtime/Views/MinimapDataSystem.cs:74`). A new managed bridge copies it, never a class `IComponentData`. Nothing is
+  injected into a system.
 
 ## Idioms
 
@@ -90,7 +102,7 @@ Repos `unitydots`, `client`. Owns no module, contract or check.
   otherwise `IJobEntity`.
 - Allocators: `Allocator.Temp` inside one update; `state.WorldUpdateAllocator` for lists/ECBs that live one
   frame (`EntityViewTransformSyncSystem.cs:61-63`); `Persistent` only with `CompleteDependency()` then
-  `Dispose` in `OnDestroy` (`Runtime/Views/ViewOverlaySystem.cs:90-95`).
+  `Dispose` in `OnDestroy` (`Runtime/Views/ViewOverlaySystem.cs:97-107`).
 - A system that touches a managed object says so and stays un-Bursted, with the reason in its doc
   (no `[BurstCompile]`, `NetworkViewCommandSystem.cs:54-55`; calls a `MonoBehaviour`, `EntityPoseViewSystem.cs:24-25`).
 
@@ -98,7 +110,7 @@ Repos `unitydots`, `client`. Owns no module, contract or check.
 
 - **Sync points.** `state.Dependency.Complete()` in `OnUpdate` stalls the main thread on every job before it.
   Four view systems do it every frame by design: `Complete()` in `EntityViewTransformSyncSystem.cs:31-32,70`,
-  `Complete()` in `Runtime/Views/MinimapDataSystem.cs:97`, `Complete()` in `ViewOverlaySystem.cs:76`, and the
+  `Complete()` in `Runtime/Views/MinimapDataSystem.cs:103`, `Complete()` in `ViewOverlaySystem.cs:85`, and the
   client's `CompleteDependency()` (`client:Assets/Scripts/DI/Dots/EntityElevationSystem.cs:92-93`); none is
   profiled (no performance claim for the split or its `Complete()`, `EntityViewTransformSyncSystem.cs:24-31`). Do not add another without a marker and a measurement.
 - **Archetype churn.** `EntityManager.Add/RemoveComponent` moves the entity to another chunk.
