@@ -273,7 +273,7 @@
         "skills/vfx/references/production-loop.md",
         "skills/vfx-graph/references/critique.md",
         "scripts/factory-cmd.py",
-        "scripts/checks/run-checks.py",
+        "scripts/run-checks.py",
         "tests/vfx-production.test.sh",
         "tests/vfx-plan.test.sh",
         "tests/fixtures/vfx/",
