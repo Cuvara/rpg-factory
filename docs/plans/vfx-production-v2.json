@@ -311,7 +311,6 @@
         "tests/artifacts.test.sh",
         "tests/vfx-production.test.sh",
         "tests/fixtures/vfx/",
-        
         "changelog.d/vfx-approval-order.md"
       ],
       "exclusions": [],
@@ -585,7 +584,8 @@
         "pilot-specs",
         "flow",
         "vfx-followups",
-        "approval-order"
+        "approval-order",
+        "capture-mirror"
       ],
       "checks": [
         "python .github/scripts/check_metas.py and the recipe and effect schema lint",
@@ -744,6 +744,41 @@
       "acceptance": [
         "the client can play an effect from a gameplay event on Windows and Android Vulkan",
         "PR opened, not merged"
+      ]
+    },
+    {
+      "id": "capture-mirror",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "the plugin mirror of the capture v2 stats schema follows what UnityVFX emits",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx-graph. Make the plugin mirror docs/schemas/vfx-capture.schema.json and the lint contract (scripts/vfx/vfx_lint_rules.py module docstring) match the capture v2 that task capture-v2 shipped in UnityVFX feat/vfx/production-v2 (Schemas~/vfx-capture.schema.json, Documentation~/CAPTURE.md; read its lead report). Known gaps from the capture-v2 lead: (1) $defs/quality_pass requires layers, gpu_ms, overdraw and draw_calls together and luminance requires all 7 subfields, but capture v2 leaves out any measure it cannot take (no placeholder numbers), and vfx_lint_rules.capture_v2_errors already accepts partial fields: relax the required lists so a partial stats.json passes the schema and the missing measure grades NOT_AVAILABLE in its row; (2) the camera enum lacks 'client' (the client gameplay camera, offset (0,10,-8), FOV 60). Diff the two schemas field by field and fix any other drift. Update skills/vfx-graph/references/capture.md where it names the fields. Tests and a changelog fragment.",
+      "paths": [
+        "docs/schemas/vfx-capture.schema.json",
+        "scripts/vfx/vfx_lint_rules.py",
+        "skills/vfx-graph/references/capture.md",
+        "tests/vfx-production.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-capture-mirror.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "capture-v2",
+        "approval-order",
+        "craft-import",
+        "gates",
+        "flow",
+        "loop-lint",
+        "vfx-followups"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "a capture v2 stats.json that omits a measure it could not take passes the schema and the lint grades that row NOT_AVAILABLE",
+        "the camera enum accepts client",
+        "the plugin mirror and the UnityVFX schema name the same v2 fields"
       ]
     }
   ]
