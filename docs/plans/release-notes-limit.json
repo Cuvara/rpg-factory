@@ -40,5 +40,27 @@
         "docs/releasing.md step 7 has the long-case command"
       ]
     }
+  ],
+  "known_failing": [
+    {
+      "check": "registry paths exist in workspace",
+      "reason": "The UnityVFX checkout is missing from the workspace. Live-workspace drift, unchanged by this plan (it touches no registry, skill or routing file); the base 5a9e1eb fails the same way (tests/run-all.sh --workspace-only, 2026-12-01: 24 checks, 19 passed, the same 5 failed)."
+    },
+    {
+      "check": "registry facts re-probed in the repos",
+      "reason": "The client moved to Unity 6000.6.7f1 and newer DOTS, VContainer, UniTask and performance testing packages than the registry facts record. Live-workspace drift, unchanged by this plan (it touches no registry, skill or routing file); the base 5a9e1eb fails the same way (tests/run-all.sh --workspace-only, 2026-12-01: 24 checks, 19 passed, the same 5 failed)."
+    },
+    {
+      "check": "skill line citations point at their symbols (integration branches)",
+      "reason": "Upstream drift: skills/unity-dots/SKILL.md cites DotsViewBootstrap.cs AddComponentObject, which UnityDots origin/main no longer has. Live-workspace drift, unchanged by this plan (it touches no registry, skill or routing file); the base 5a9e1eb fails the same way (tests/run-all.sh --workspace-only, 2026-12-01: 24 checks, 19 passed, the same 5 failed)."
+    },
+    {
+      "check": "routing + history replay",
+      "reason": "Three UnityVFX routing scenarios need the missing UnityVFX checkout. Live-workspace drift, unchanged by this plan (it touches no registry, skill or routing file); the base 5a9e1eb fails the same way (tests/run-all.sh --workspace-only, 2026-12-01: 24 checks, 19 passed, the same 5 failed)."
+    },
+    {
+      "check": "factory-context: branch per repo",
+      "reason": "factory-context reports the missing UnityVFX checkout as an error. Live-workspace drift, unchanged by this plan (it touches no registry, skill or routing file); the base 5a9e1eb fails the same way (tests/run-all.sh --workspace-only, 2026-12-01: 24 checks, 19 passed, the same 5 failed)."
+    }
   ]
 }

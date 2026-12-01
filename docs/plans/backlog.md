@@ -13,6 +13,16 @@ None.
 
 ## Open
 
+### release-notes-limit-followups
+
+From plan release-notes-limit (`docs/plans/release-notes-limit/report.md`), none blocking:
+
+- `scripts/release-check.py` short body: the pointer line says "over GitHub's 125000-character release body limit"
+  also for a section of 120001-125000 characters (over the budget, not the limit); word it by the budget.
+- The summary-cut branch of `short_notes` (a section without a `### ` heading whose summary alone exceeds the
+  budget) has no case in `tests/release-check.test.sh`.
+- `scripts/README.md` (release-check usage line) does not list `--notes-file`.
+
 ### test-flakes-followups
 
 From plan test-flakes (`docs/plans/test-flakes/report.md`):
