@@ -150,6 +150,16 @@
                 "pattern": "^[0-9a-f]{64}$",
                 "description": "SHA-256 of the game texture the transform wrote (import-texture output_sha256)"
               },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "description": "texture kind of the source ladder, a key of scripts/vfx/data/texture-sources.json (noise, glow, flame, ...); its class decides which source may make the texture. Optional only for legacy records: vfx-asset-textures WARNs when it is missing and FAILs an unknown kind"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "why this source: for a gen-run of a shape kind it names the procedural candidate and the critic or side-by-side row it failed; vfx-asset-textures FAILs a shape gen-run without it past draft"
+              },
               "use": {
                 "enum": [
                   "color",
@@ -213,7 +223,17 @@
               "provenance": {
                 "type": "string",
                 "minLength": 1,
-                "description": "path of the provenance JSON {generator, version, params, sha256} that made the texture (relative to a repo root or the texture's folder)"
+                "description": "path of the provenance JSON that made the texture (relative to a repo root or the texture's folder): {generator, version, params, sha256}, plus the optional texspec. generator is texgen (with a version) or editor-procedural:<kind> of scripts/vfx/data/texture-sources.json; the optional provenance field texspec names the texspec file texgen built the texture from (relative to the provenance JSON or a repo root), which the opt-in rebuild (RPG_FACTORY_VFX_REBUILD=1) re-runs and compares by SHA-256"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "description": "texture kind of the source ladder, a key of scripts/vfx/data/texture-sources.json (noise, glow, flame, ...); its class decides which source may make the texture. Optional only for legacy records: vfx-asset-textures WARNs when it is missing and FAILs an unknown kind"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "why this source: for a gen-run of a shape kind it names the procedural candidate and the critic or side-by-side row it failed; vfx-asset-textures FAILs a shape gen-run without it past draft"
               },
               "use": {
                 "enum": [

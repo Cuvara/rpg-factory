@@ -158,7 +158,7 @@ good=clone(fasset); good['spec'].update(
     capture={'stats_hash':sha(cap/'stats.json'),'seed':stats['seed'],'alive_peak':stats['alive']['peak'],'contact_sheet_hash':stats['contact_sheet']['sha256']},
     style={'profile_id':'VFX-style-001','blob_revision':blob(auth/style_rel)},
     lint={'state':'WARN','report_hash':sha(cap/'vfx-lint.json')},
-    textures=[{'gen_run_id':'AGEN-fire-bolt-glow-001','output_hash':'1'*64,'transform':'luminance_to_alpha','game_texture_hash':'3'*64}])
+    textures=[{'kind':'flame','gen_run_id':'AGEN-fire-bolt-glow-001','output_hash':'1'*64,'transform':'luminance_to_alpha','game_texture_hash':'3'*64}])
 rows={r.check:r.state for r in plugin.check(good,ctx_for())}
 expect('evidence graded',{k:rows[k] for k in ('vfx-asset-capture','vfx-asset-style-lint','vfx-asset-textures','vfx-graph-visual-verification')},
        {'vfx-asset-capture':'PASS','vfx-asset-style-lint':'WARN','vfx-asset-textures':'PASS','vfx-graph-visual-verification':'HUMAN_REQUIRED'})
@@ -241,7 +241,7 @@ import shutil
 shutil.copytree(root/'tests/fixtures/vfx/textures',project/'Textures')
 png=sha(project/'Textures/ember-noise.png')
 def procedural(prov='Textures/ember-noise.provenance.json',digest=None,path='Textures/ember-noise.png',status=None,**extra):
-    a=clone(good); entry={'source':'procedural','id':'ember-noise','path':path,'sha256':digest or png,'provenance':prov}; entry.update(extra)
+    a=clone(good); entry={'kind':'noise','source':'procedural','id':'ember-noise','path':path,'sha256':digest or png,'provenance':prov}; entry.update(extra)
     a['spec']['textures']=[entry]
     if status: a['status']=status
     return a
@@ -264,6 +264,86 @@ expect('procedural entry valid against the vfx-asset schema',plugin._schema_erro
 expect('gen-run entry still valid against the vfx-asset schema',plugin._schema_errors(good['spec'],'kinds/vfx-asset.schema.json'),[])
 bad=procedural(); del bad['spec']['textures'][0]['sha256']
 expect('procedural entry without sha256 is not schema-valid',bool(plugin._schema_errors(bad['spec'],'kinds/vfx-asset.schema.json')),True)
+# source ladder (scripts/vfx/data/texture-sources.json): the kind's class decides the source.
+def ladder(kind=None,status=None,**over):
+    a=clone(good); entry=a['spec']['textures'][0]
+    if kind is None: entry.pop('kind',None)
+    else: entry['kind']=kind
+    entry.update(over)
+    if status: a['status']=status
+    return a
+expect('ladder: organic gen-run without reason',state(ladder('flame'),'vfx-asset-textures'),'PASS')
+expect('ladder: data kind gen-run',state(ladder('noise'),'vfx-asset-textures'),'FAIL')
+expect('ladder: data kind gen-run at draft',state(ladder('noise',status='draft'),'vfx-asset-textures'),'FAIL')
+expect('ladder: data kind gen-run with a reason',state(ladder('noise',reason='AI looked better'),'vfx-asset-textures'),'FAIL')
+assert any('noise' in x and 'gen-run is not allowed' in x for x in reasons(ladder('noise'),'vfx-asset-textures')),reasons(ladder('noise'),'vfx-asset-textures')
+expect('ladder: shape kind gen-run without reason',state(ladder('spark'),'vfx-asset-textures'),'FAIL')
+expect('ladder: shape kind gen-run with a blank reason',state(ladder('spark',reason='  '),'vfx-asset-textures'),'FAIL')
+expect('ladder: shape kind gen-run without reason at draft',state(ladder('spark',status='draft'),'vfx-asset-textures'),'WARN')
+expect('ladder: shape kind gen-run with a reason',state(ladder('spark',reason='texgen spark candidate lost the glow-core row of the critic'),'vfx-asset-textures'),'PASS')
+expect('ladder: albedo kind gen-run',state(ladder('albedo-variation'),'vfx-asset-textures'),'PASS')
+expect('ladder: unknown kind',state(ladder('bogus'),'vfx-asset-textures'),'FAIL')
+expect('ladder: unknown kind at draft',state(ladder('bogus',status='draft'),'vfx-asset-textures'),'FAIL')
+for label,status in (('past draft',None),('at draft','draft')):
+    legacy=ladder(None,status=status)
+    expect('ladder: entry without kind '+label,state(legacy,'vfx-asset-textures'),'WARN')
+    assert any('legacy record: kind missing' in x and 'Texture sources' in x for x in reasons(legacy,'vfx-asset-textures')),reasons(legacy,'vfx-asset-textures')
+expect('ladder: kind and reason valid against the vfx-asset schema',plugin._schema_errors(ladder('spark',reason='r')['spec'],'kinds/vfx-asset.schema.json'),[])
+expect('ladder: empty reason not schema-valid',bool(plugin._schema_errors(ladder('spark',reason='')['spec'],'kinds/vfx-asset.schema.json')),True)
+expect('ladder: procedural data kind',state(procedural(kind='noise'),'vfx-asset-textures'),'PASS')
+expect('ladder: procedural shape kind',state(procedural(kind='spark'),'vfx-asset-textures'),'PASS')
+expect('ladder: procedural organic kind',state(procedural(kind='flame'),'vfx-asset-textures'),'PASS')
+expect('ladder: procedural albedo kind',state(procedural(kind='albedo-variation'),'vfx-asset-textures'),'FAIL')
+expect('ladder: procedural unknown kind',state(procedural(kind='bogus'),'vfx-asset-textures'),'FAIL')
+bad=procedural(); del bad['spec']['textures'][0]['kind']
+expect('ladder: procedural entry without kind',state(bad,'vfx-asset-textures'),'WARN')
+bad['status']='draft'; expect('ladder: procedural entry without kind at draft',state(bad,'vfx-asset-textures'),'WARN')
+# generators: texgen with a version, or editor-procedural:<kind> of the table; anything else FAILs.
+variants=[0]
+def variant(**over):
+    d=json.loads((project/'Textures/ember-noise.provenance.json').read_text(encoding='utf-8')); d.update(over)
+    variants[0]+=1; name='variant-%d.provenance.json'%variants[0]
+    (project/'Textures'/name).write_text(json.dumps(d),encoding='utf-8',newline='\n')
+    return 'Textures/'+name
+expect('generator texgen with a version',state(procedural(variant(generator='texgen')),'vfx-asset-textures'),'PASS')
+expect('generator texgen.py path with a version',state(procedural(variant(generator='Tools~/texgen/texgen.py')),'vfx-asset-textures'),'PASS')
+expect('generator texgen without a version',state(procedural(variant(version='')),'vfx-asset-textures'),'FAIL')
+expect('generator editor-procedural:sixway',state(procedural(variant(generator='editor-procedural:sixway')),'vfx-asset-textures'),'PASS')
+expect('generator editor-procedural:bogus',state(procedural(variant(generator='editor-procedural:bogus')),'vfx-asset-textures'),'FAIL')
+for generator in ('scripts/vfx/procedural/noise.py','hand-made','editor-procedural:'):
+    unknown=procedural(variant(generator=generator))
+    expect('unknown generator '+generator,state(unknown,'vfx-asset-textures'),'FAIL')
+    assert any('unknown generator '+generator in x and 'editor-procedural:<kind>' in x for x in reasons(unknown,'vfx-asset-textures')),reasons(unknown,'vfx-asset-textures')
+expect('unknown generator at draft',state(procedural(variant(generator='hand-made'),status='draft'),'vfx-asset-textures'),'FAIL')
+# opt-in rebuild: RPG_FACTORY_VFX_REBUILD=1 re-runs texgen (RPG_FACTORY_TEXGEN, here a stdlib fake) from the texspec
+# the provenance names and compares SHA-256; with the variable unset texgen never runs.
+fake=str(project/'Textures/fake-texgen.py')
+def graded(prov,env,status=None):
+    keys=('RPG_FACTORY_VFX_REBUILD','RPG_FACTORY_TEXGEN'); saved={k:os.environ.pop(k,None) for k in keys}
+    os.environ.update(env)
+    try:
+        a=procedural(prov,status=status); return state(a,'vfx-asset-textures'),reasons(a,'vfx-asset-textures')
+    finally:
+        for k in keys: os.environ.pop(k,None)
+        os.environ.update({k:v for k,v in saved.items() if v is not None})
+on={'RPG_FACTORY_VFX_REBUILD':'1','RPG_FACTORY_TEXGEN':fake}
+expect('rebuild with a matching SHA-256',graded('Textures/ember-noise.rebuild.provenance.json',on)[0],'PASS')
+st,why=graded('Textures/ember-noise.drift.provenance.json',on)
+expect('rebuild with a mismatched SHA-256',st,'FAIL')
+assert any('rebuild of ember-noise.drift.texspec.json gives SHA-256' in x and 'drift' in x for x in why),why
+expect('rebuild with a mismatched SHA-256 at draft',graded('Textures/ember-noise.drift.provenance.json',on,'draft')[0],'FAIL')
+st,why=graded('Textures/ember-noise.broken.provenance.json',on)
+expect('rebuild when texgen fails',st,'FAIL')
+assert any('texgen exploded on purpose' in x for x in why),why
+expect('rebuild without the variable never runs texgen',graded('Textures/ember-noise.drift.provenance.json',{'RPG_FACTORY_TEXGEN':fake})[0],'PASS')
+expect('rebuild variable not 1 never runs texgen',graded('Textures/ember-noise.drift.provenance.json',{'RPG_FACTORY_VFX_REBUILD':'0','RPG_FACTORY_TEXGEN':fake})[0],'PASS')
+expect('rebuild of a provenance without texspec',graded('Textures/ember-noise.provenance.json',on)[0],'PASS')
+no_texgen={'RPG_FACTORY_VFX_REBUILD':'1','RPG_FACTORY_TEXGEN':str(project/'Textures/absent-texgen.py')}
+expect('rebuild with texgen not found past draft',graded('Textures/ember-noise.rebuild.provenance.json',no_texgen)[0],'FAIL')
+expect('rebuild with texgen not found at draft',graded('Textures/ember-noise.rebuild.provenance.json',no_texgen,'draft')[0],'WARN')
+no_texspec=variant(texspec='absent.texspec.json')
+expect('rebuild with texspec not found past draft',graded(no_texspec,on)[0],'FAIL')
+expect('rebuild with texspec not found at draft',graded(no_texspec,on,'draft')[0],'WARN')
 # critique (tests/fixtures/vfx/critique, rpg-factory.vfx-critique/1): the record sits next to the capture's stats.json.
 crit=root/'tests/fixtures/vfx/critique'
 def critiqued(name,status=None,src=None):

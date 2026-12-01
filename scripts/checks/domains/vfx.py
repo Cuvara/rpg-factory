@@ -23,14 +23,23 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        capture is recomputed with vfx_style.py lint and must agree; the report's inputs.stats
                        {path, sha256} digest recorded at lint time must be the capture's stats hash and the file at
                        that path; a mismatch is FAIL, a legacy bare-path inputs.stats is a WARN, a report or
-                       capture that cannot be found is NOT_AVAILABLE); vfx-asset-textures (every game texture names an
-                       approved gen-run with a verified approval whose outputs hold its output hash, or is source
-                       procedural: its file, the entry sha256 and its provenance JSON (generator, version, params,
-                       sha256) agree; missing approval or a texture file not found is a WARN while the asset is draft,
-                       rejected, blocked, superseded or deprecated and a FAIL past draft; an output hash the gen-run
-                       does not record, a hash mismatch or a missing provenance always FAILS; a texture with use
-                       luminance names gradient {element, ramp_order}: the element is in the profile palette and
-                       ramp_order is that element's ramp_order, absent = over-life, else FAIL); vfx-critique (the
+                       capture that cannot be found is NOT_AVAILABLE); vfx-asset-textures (every game texture
+                       names an approved gen-run with a verified approval whose outputs hold its output hash, or is
+                       source procedural: its file, the entry sha256 and its provenance JSON (generator, version,
+                       params, sha256) agree; missing approval or a texture file not found is a WARN while the asset
+                       is draft, rejected, blocked, superseded or deprecated and a FAIL past draft; an output hash
+                       the gen-run does not record, a hash mismatch or a missing provenance always FAILS; a texture
+                       with use luminance names gradient {element, ramp_order}: the element is in the profile palette
+                       and ramp_order is that element's ramp_order, absent = over-life, else FAIL; the source ladder
+                       of scripts/vfx/data/texture-sources.json (rule: skills/vfx/references/production-loop.md section "Texture sources"): an entry
+                       names kind, a kind of the table, and its class decides the source: a gen-run of a data kind is
+                       FAIL in every state, of a shape kind it needs a non-empty reason (FAIL past draft, WARN in
+                       the lenient states), an organic kind accepts either source, an albedo kind only a gen-run; an
+                       entry without kind is a WARN naming the ladder in every state (legacy record), an unknown
+                       kind is FAIL; a procedural generator must be texgen with a version or editor-procedural:<kind>
+                       of the table; with RPG_FACTORY_VFX_REBUILD=1 and a provenance texspec the check rebuilds the
+                       texture with texgen into a temp dir and compares its SHA-256: a mismatch is FAIL, a texgen or
+                       texspec not found is the todo list (WARN lenient, FAIL past draft), a texgen error is FAIL); vfx-critique (the
                        rpg-factory.vfx-critique/1 record spec.critique names, found by path and sha256 next to the
                        capture's stats.json or under a repo root, is schema-valid, graded by a session other than its
                        builder, naming grader_model and independence (CROSS_MODEL or SAME_MODEL, as vfx_plan.py
@@ -46,6 +55,8 @@ import math
 import numbers
 import os
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 from domains._api import Result
@@ -104,6 +115,14 @@ def _plan_rules():
         with open(ROOT / "scripts" / "vfx" / "data" / "plan.json", encoding="utf-8") as f:
             _cache["plan"] = json.load(f)
     return _cache["plan"]
+
+
+def _texture_sources():
+    """scripts/vfx/data/texture-sources.json: the kinds, their classes, the known generators and the rebuild mode."""
+    if "texture_sources" not in _cache:
+        with open(ROOT / "scripts" / "vfx" / "data" / "texture-sources.json", encoding="utf-8") as f:
+            _cache["texture_sources"] = json.load(f)
+    return _cache["texture_sources"]
 
 
 def _sha256_file(path):
@@ -731,8 +750,69 @@ def critique_check(artifact, spec, ctx):
 PROVENANCE_FIELDS = ("generator", "version", "params", "sha256")
 
 
+def _generator_error(generator, table):
+    """None when generator is a known generator of the table (texgen with a version, editor-procedural:<kind>), else
+    the reason it is not."""
+    known = "known texgen (with version) or editor-procedural:<kind>"
+    for g in table.get("generators", []):
+        prefix = g.get("prefix")
+        if prefix and generator.startswith(prefix):
+            if generator[len(prefix):] in table.get("kinds", {}):
+                return None
+            return "unknown generator %s: %s" % (generator, known)
+        if generator in g.get("match", []):
+            return None
+    return "unknown generator %s: %s" % (generator, known)
+
+
+def _rebuild_texture(label, tex, prov, prov_file, bases, table):
+    """(fails, todo) of the opt-in rebuild: texgen builds the provenance texspec into a temp dir and its SHA-256
+    must equal the entry's. Never writes into a repo."""
+    fails, todo = [], []
+    rebuild = table.get("rebuild") or {}
+    spec_name = prov.get("texspec")
+    if os.environ.get(rebuild.get("env", ""), "") != "1" or not isinstance(spec_name, str) or not spec_name:
+        return fails, todo
+    texspec = _resolve(spec_name, [prov_file.parent] + bases)
+    if texspec is None:
+        todo.append("%s: rebuild: texspec %s not found" % (label, spec_name))
+        return fails, todo
+    texgen = None
+    named = os.environ.get(rebuild.get("texgen_env", ""), "")
+    if named and Path(named).is_file():
+        texgen = Path(named)
+    elif not named:
+        texgen = _resolve(rebuild.get("texgen_path", ""), bases)
+    if texgen is None:
+        todo.append("%s: rebuild: texgen not found (set %s or place %s under a registered repo root)"
+                    % (label, rebuild.get("texgen_env"), rebuild.get("texgen_path")))
+        return fails, todo
+    with tempfile.TemporaryDirectory(prefix="vfx-rebuild-") as tmp:
+        out = Path(tmp) / "rebuilt.png"
+        command = [sys.executable, str(texgen)] + [a.replace("{texspec}", str(texspec)).replace("{out}", str(out))
+                                                   for a in rebuild.get("command", [])]
+        try:
+            run = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 encoding="utf-8", errors="replace", timeout=120)
+        except (OSError, subprocess.SubprocessError) as e:
+            fails.append("%s: rebuild of %s failed to run texgen: %s" % (label, spec_name, e))
+            return fails, todo
+        if run.returncode != 0:
+            fails.append("%s: rebuild of %s failed (texgen exit %d): %s"
+                         % (label, spec_name, run.returncode, (run.stderr or run.stdout).strip()[-300:]))
+        elif not out.is_file():
+            fails.append("%s: rebuild of %s wrote no output file" % (label, spec_name))
+        else:
+            rebuilt = _sha256_file(out)
+            if rebuilt != tex.get("sha256"):
+                fails.append("%s: rebuild of %s gives SHA-256 %s, the texture is %s: drift"
+                             % (label, spec_name, rebuilt[:12], str(tex.get("sha256"))[:12]))
+    return fails, todo
+
+
 def _procedural_texture(label, tex, bases):
-    """(fails, todo) of a procedural texture entry: the file and its provenance JSON agree on the texture's SHA-256."""
+    """(fails, todo) of a procedural texture entry: the file and its provenance JSON agree on the texture's SHA-256,
+    the generator is one of the table's, and (opt-in) the texspec rebuilds to the same SHA-256."""
     fails, todo = [], []
     path, digest, prov_path = tex.get("path"), tex.get("sha256"), tex.get("provenance")
     if not isinstance(path, str) or not path:
@@ -774,7 +854,42 @@ def _procedural_texture(label, tex, bases):
         fails.append("%s: texture %s has SHA-256 %s, the entry says %s" % (label, path, actual[:12], digest[:12]))
     if actual != prov["sha256"]:
         fails.append("%s: texture %s has SHA-256 %s, its provenance says %s" % (label, path, actual[:12], prov["sha256"][:12]))
+    table = _texture_sources()
+    error = _generator_error(prov["generator"].strip(), table)
+    if error:
+        fails.append("%s: %s" % (label, error))
+    if not fails:
+        r_fails, r_todo = _rebuild_texture(label, tex, prov, prov_file, bases, table)
+        fails += r_fails
+        todo += r_todo
     return fails, todo
+
+
+def _ladder(label, tex, source, lenient, table):
+    """(fails, lenient_todo, warns) of one texture entry against the source ladder of the kind table."""
+    kind = tex.get("kind")
+    if kind is None:
+        return [], [], ["%s: legacy record: kind missing, see skills/vfx/references/production-loop.md section 'Texture sources'" % label]
+    kinds = table.get("kinds", {})
+    if not isinstance(kind, str) or kind not in kinds:
+        return ["%s: unknown kind %s: the kinds are those of scripts/vfx/data/texture-sources.json" % (label, json.dumps(kind))], [], []
+    entry = kinds[kind]
+    klass = table.get("classes", {}).get(entry.get("class"), {})
+    if source == "procedural":
+        if "procedural" not in (entry.get("sources") or klass.get("sources") or []):
+            return ["%s: kind %s (class %s) has no procedural source: only a gen-run makes it" % (label, kind, entry.get("class"))], [], []
+        return [], [], []
+    policy = klass.get("gen_run")
+    if policy == "fail":
+        return ["%s: kind %s is a %s map: an algorithm makes it, a gen-run is not allowed (texgen or editor-procedural:%s)"
+                % (label, kind, entry.get("class"), kind)], [], []
+    if policy == "reason":
+        reason = tex.get("reason")
+        if not (isinstance(reason, str) and reason.strip()):
+            msg = ("%s: kind %s is a %s kind: a gen-run needs a reason naming the procedural candidate and the critic or "
+                   "side-by-side row it failed" % (label, kind, entry.get("class")))
+            return ([], [msg], []) if lenient else ([msg], [], [])
+    return [], [], []
 
 
 def _gradient_fails(label, tex, profile):
@@ -816,8 +931,9 @@ def textures_check(artifact, spec, ctx):
     approved = set(_plan_rules().get("approved_states", []))
     style_ev = spec.get("style") if isinstance(spec.get("style"), dict) else {}
     profile = _profile(ctx, style_ev["profile_id"])[1] if isinstance(style_ev.get("profile_id"), str) else None
-    fails, todo = [], []
+    fails, todo, warns = [], [], []
     bases = None
+    table = _texture_sources()
     for i, tex in enumerate(textures):
         if not isinstance(tex, dict):
             fails.append("textures[%d] must be an object" % i)
@@ -827,6 +943,11 @@ def textures_check(artifact, spec, ctx):
         g_fails, g_todo = _gradient_fails(tex_label, tex, profile)
         fails += g_fails
         todo += g_todo
+        if tex.get("source") in (None, "gen-run", "procedural"):
+            l_fails, l_todo, l_warns = _ladder(tex_label, tex, tex.get("source") or "gen-run", lenient, table)
+            fails += l_fails
+            todo += l_todo
+            warns += l_warns
         if tex.get("source") == "procedural":
             if bases is None:
                 stats_path = _capture_stats(spec, ctx)
@@ -866,8 +987,8 @@ def textures_check(artifact, spec, ctx):
         if profile is not None and run_style != profile.get("assetgen_style"):
             fails.append("%s: gen-run %s used asset-gen style %s, the profile's is %s" % (label, run_id, run_style, profile.get("assetgen_style")))
     if lenient:
-        return _grade("vfx-asset-textures", fails, todo)
-    return _grade("vfx-asset-textures", fails + todo)
+        return _grade("vfx-asset-textures", fails, todo + warns)
+    return _grade("vfx-asset-textures", fails + todo, warns)
 
 
 def check(artifact, ctx):

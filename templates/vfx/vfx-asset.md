@@ -40,6 +40,7 @@
     },
     "textures": [
       {
+        "kind": "flame",
         "gen_run_id": "AGEN-TBD",
         "output_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "transform": "luminance_to_alpha",
@@ -72,10 +73,23 @@ FAILs when the grader is the builder, an A or B row is ungraded (NOT_RUN, or N/A
 or any row is FAIL. The template leaves it out on purpose: an absent critique is a WARN while the asset is a draft and
 a FAIL past draft.
 
+## Texture kind and source
+
+Every `spec.textures` entry names `kind`, a key of `scripts/vfx/data/texture-sources.json`; the kind's class decides the
+source (rule and examples: `skills/vfx/references/production-loop.md` section "Texture sources"). `vfx-asset-textures` FAILs a gen-run of a data kind, a
+gen-run of a shape kind without a non-empty `reason` (WARN while the asset is a draft; the reason names the procedural
+candidate and the critic or side-by-side row it failed), an unknown kind and a procedural texture of the albedo class.
+An entry without `kind` is a legacy record: a WARN naming the ladder in every state. The `flame` example above is an
+organic kind, whose gen-run needs no reason.
+
 ## Procedural textures
 
 A texture made by a generator instead of an asset-gen run replaces its `spec.textures` entry with
-`{"source": "procedural", "id": "<texture id>", "path": "<texture file>", "sha256": "<SHA-256 of the file>",
-"provenance": "<provenance JSON path>"}`. The provenance JSON holds `generator`, `version`, `params` (object) and the
-`sha256` of the texture file; `vfx-asset-textures` FAILs when the file's SHA-256 differs from either hash or the
-provenance or one of its fields is missing.
+`{"kind": "<kind>", "source": "procedural", "id": "<texture id>", "path": "<texture file>", "sha256": "<SHA-256 of the file>",
+"provenance": "<provenance JSON path>"}`. The provenance JSON holds `generator`, `version`, `params` (object), the
+`sha256` of the texture file and, for a texgen texture, the optional `texspec` it was built from. `generator` is `texgen`
+(with a non-empty `version`) or `editor-procedural:<kind>` with a kind of the table; any other generator FAILs.
+`vfx-asset-textures` FAILs when the file's SHA-256 differs from either hash or the provenance or one of its fields is
+missing. With `RPG_FACTORY_VFX_REBUILD=1` the check rebuilds the texture from the provenance `texspec` with texgen (path in
+`RPG_FACTORY_TEXGEN`, else `Tools~/texgen/texgen.py` under a registered repo root) into a temp dir and FAILs when its
+SHA-256 differs from the entry's (drift).

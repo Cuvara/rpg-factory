@@ -1,5 +1,5 @@
 {
-  "generator": "scripts/vfx/procedural/noise.py",
+  "generator": "texgen",
   "version": "1.0.0",
   "params": {
     "kind": "value-noise",
