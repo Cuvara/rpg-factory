@@ -1,7 +1,8 @@
 """Approval record of a gen-run for a person (assetgen.py approve-record), the owner's vfx-visual-review of a vfx-asset
 revision and the owner's vfx-artifact-approval of a vfx-style profile, vfx-direction or vfx-spec revision (this file's
 CLI: approval.py approve-record --artifact), the person's approval of reference boards
-(approval.py approve-record --reference) and the status rule of a re-run manifest.
+(approval.py approve-record --reference), the re-pin of upstream revs after an upstream's approval (approval.py repin)
+and the status rule of a re-run manifest.
 
 approve_record(run_dir, by, note=None, today=None) -> {"run_md", "approval", "rev", "status", "record"}
   For a person only: refuses an empty `by`, an agent or model name (stylelock.is_agent_name) and a name the run
@@ -47,6 +48,17 @@ approve_vfx_reference(references, by, note=None, today=None, authoring=None, reg
   rev = the git blob id of the updated ref.json and the fields {artifact = the ref id, gate, scope vfx, rev, date, by,
   note}: the record scripts/vfx/vfx_plan.py look-target reads. All references are validated first: one refusal writes
   nothing. Same immutability and commit rule as approve_vfx_asset.
+repin(files, authoring=None) -> [{"file", "upstream", "old", "new"}, ...] (one per changed pin; `approval.py repin`)
+  Upstream pins are exact git blob ids that include the status line, so approving an upstream changes its blob and
+  leaves every document pinned to it stale. The approval order is therefore top-down, each step its own commit:
+  approve the profile, re-pin the directions and approve them, re-pin the specs and approve them, re-pin the assets;
+  never move draft -> approved in one commit. repin rewrites, in the front JSON of each FILE, the rev of every
+  upstream entry to the current blob id of the document that carries the entry's id (found by indexing the front-matter
+  ids of the authoring root, skipping .git and approvals/; the blob id as approve-record computes it). Only the old rev
+  strings inside the upstream entries change (every other byte, line ending and key order stays); it never touches a
+  status and never writes an approval record. An upstream id that resolves to no document or to more than one, and a
+  FILE without front JSON, are refused before any file is written. Files are rewritten in the order given: name an
+  upstream document before the documents that pin it, or run repin once per level. A second run changes nothing.
 keep_status(old_front, new_front) -> the status a re-run manifest writes: approved stays approved while nothing the
   approval binds changed (bound_changes is empty); any other earlier status stays while the outputs are the same;
   else (and without an earlier run.md) proposed.
@@ -486,6 +498,148 @@ def approve_vfx_reference(references, by, note=None, today=None, authoring=None,
     return plans[0] if single else plans
 
 
+def read_front_doc(path, shown):
+    """(text, front dict) of an authoring document read without newline translation; ApprovalError when it has no
+    ---json front matter that parses to an object."""
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ApprovalError("cannot read %s: %s" % (shown, exc))
+    try:
+        front, _ = split_front(text)
+    except ApprovalError as exc:
+        raise ApprovalError("%s: %s" % (shown, str(exc).replace("run.md ", "the document ")))
+    return text, front
+
+
+def index_front_ids(root):
+    """{front-matter id: [document paths]} of the .md files under root (.git and approvals/ skipped; a file with no
+    JSON front matter or no string id is not indexed)."""
+    found = {}
+    for base, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in (".git", "approvals"))
+        for name in sorted(names):
+            if not name.endswith(".md"):
+                continue
+            path = os.path.join(base, name)
+            try:
+                with open(path, encoding="utf-8", newline="") as f:
+                    front, _ = split_front(f.read())
+            except (OSError, UnicodeDecodeError, ApprovalError):
+                continue
+            if isinstance(front.get("id"), str):
+                found.setdefault(front["id"], []).append(path)
+    return found
+
+
+def upstream_entries(front, shown):
+    """The upstream entries of a front matter as (id, rev) pairs; ApprovalError for an entry that is not {id, rev}."""
+    up = front.get("upstream")
+    if up is None:
+        return []
+    if not isinstance(up, list):
+        raise ApprovalError("%s: upstream is not a list" % shown)
+    out = []
+    for entry in up:
+        if not (isinstance(entry, dict) and isinstance(entry.get("id"), str) and isinstance(entry.get("rev"), str)):
+            raise ApprovalError("%s: an upstream entry is not an object with a string id and a string rev" % shown)
+        out.append((entry["id"], entry["rev"]))
+    return out
+
+
+REV_VALUE = re.compile(r'("rev"[ \t\r\n]*:[ \t\r\n]*)("(?:[^"\\]|\\.)*")')
+
+
+def repin_text(text, front, revs, shown):
+    """`text` with the rev of each upstream entry (in order) replaced by the matching string of `revs`; every other byte
+    stays. ApprovalError when the upstream array cannot be located or the result does not re-parse as the old front
+    matter with only those revs changed."""
+    m = FRONT.match(text)
+    ftext, start = m.group(1), m.start(1)
+    dec = json.JSONDecoder()
+    span = None
+    for k in re.finditer(r'"upstream"[ \t\r\n]*:[ \t\r\n]*', ftext):
+        try:
+            val, end = dec.raw_decode(ftext, k.end())
+        except ValueError:
+            continue
+        if val == front.get("upstream"):
+            span = (k.end(), end)
+            break
+    if span is None:
+        raise ApprovalError("%s: cannot locate the upstream array in the front matter" % shown)
+    arr = ftext[span[0]:span[1]]
+    hits = list(REV_VALUE.finditer(arr))
+    if len(hits) != len(revs) or any(json.loads(h.group(2)) != old for h, old in zip(hits, [r[0] for r in revs])):
+        raise ApprovalError("%s: the rev strings of the upstream entries do not line up with its entries" % shown)
+    for h, (_, new) in reversed(list(zip(hits, revs))):
+        arr = arr[:h.start(2)] + json.dumps(new) + arr[h.end(2):]
+    edited_front = ftext[:span[0]] + arr + ftext[span[1]:]
+    expected = dict(front, upstream=[dict(e, rev=new) for e, (_, new) in zip(front["upstream"], revs)])
+    try:
+        ok = json.loads(edited_front) == expected
+    except ValueError:
+        ok = False
+    if not ok:
+        raise ApprovalError("%s: the rev edit is ambiguous (the front matter did not re-parse as the old one with only "
+                            "the upstream revs changed)" % shown)
+    return text[:start] + edited_front + text[start + len(ftext):]
+
+
+def repin(files, authoring=None):
+    """Re-pins the upstream revs of each authoring document in `files` (see the module docstring). Returns one dict per
+    changed pin; writes only the files whose revs moved."""
+    if not files:
+        raise ApprovalError("repin needs at least one FILE")
+    paths = [os.path.abspath(os.path.normpath(f)) for f in files]
+    root = os.path.abspath(authoring) if authoring else git_toplevel(os.path.dirname(paths[0]))
+    if not root:
+        raise ApprovalError("%s is not in a git work tree: pass --authoring <authoring repo>"
+                            % files[0].replace(os.sep, "/"))
+    if not os.path.isdir(root):
+        raise ApprovalError("authoring root %s is not a directory" % root.replace(os.sep, "/"))
+    real_root = os.path.realpath(root)
+    index = index_front_ids(root)
+
+    def rel(p):
+        return os.path.relpath(os.path.realpath(p), real_root).replace(os.sep, "/")
+
+    def resolve(uid, shown):
+        docs = index.get(uid) or []
+        if not docs:
+            raise ApprovalError("%s: upstream id %s resolves to no document under %s" % (shown, uid, root.replace(os.sep, "/")))
+        if len(docs) > 1:
+            raise ApprovalError("%s: upstream id %s resolves to more than one document: %s"
+                                % (shown, uid, ", ".join(rel(d) for d in docs)))
+        return docs[0]
+
+    for path in paths:  # refuse everything unresolvable before the first write
+        _, front = read_front_doc(path, rel(path))
+        for uid, _ in upstream_entries(front, rel(path)):
+            resolve(uid, rel(path))
+    changes = []
+    for path in paths:
+        shown = rel(path)
+        text, front = read_front_doc(path, shown)
+        pins = upstream_entries(front, shown)
+        revs, moved = [], []
+        for uid, old in pins:
+            target = resolve(uid, shown)
+            with open(target, "rb") as f:
+                new = blob_rev(root, rel(target), f.read())
+            revs.append((old, new))
+            if new != old:
+                moved.append({"file": shown, "upstream": uid, "old": old, "new": new})
+        if not moved:
+            continue
+        edited = repin_text(text, front, revs, shown)
+        with open(path, "wb") as f:
+            f.write(edited.encode("utf-8"))
+        changes.extend(moved)
+    return changes
+
+
 def bound_changes(old_front, new_front):
     old = (old_front or {}).get("spec") if isinstance((old_front or {}).get("spec"), dict) else {}
     new = (new_front or {}).get("spec") if isinstance((new_front or {}).get("spec"), dict) else {}
@@ -515,7 +669,17 @@ the person's approval of reference boards: each FILE is a vfx/references/<ref-id
 vfx-reference-approval record (approve_vfx_reference; one refusal writes nothing). The run lead runs it only after
 that person's explicit yes in chat for this revision, then commits the files and their records together in one
 SSH-signed commit with that person's key. A gen-run is approved with assetgen.py approve-record --run. Exit 0 written
-(or the same record again), 1 refused (nothing written), 2 usage."""
+(or the same record again), 1 refused (nothing written), 2 usage.
+
+approval.py repin [--authoring DIR] FILE...
+
+Re-pins the upstream entries of authoring documents: sets the rev of each upstream entry in the front JSON of every FILE
+to the current git blob id of the document with that id (only those rev strings change; no status, no record).
+Upstream pins are exact blob ids that include the status line, so approving an upstream changes its blob. Approve
+top-down, each step its own commit: approve the profile, re-pin the directions, approve them, re-pin the specs,
+approve them, re-pin the assets. Name an upstream document before the documents that pin it, or run one level at a
+time. Prints one line per changed pin (file, upstream id, old -> new) or "unchanged". Exit 0 done (or unchanged),
+1 refused (an upstream id with no document or more than one, a FILE without front JSON; nothing written), 2 usage."""
 
 
 def main(argv=None):
@@ -523,6 +687,9 @@ def main(argv=None):
     import sys
     p = argparse.ArgumentParser(prog="approval.py", usage=USAGE, allow_abbrev=False)
     sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("repin", allow_abbrev=False, usage=USAGE)
+    r.add_argument("files", nargs="+", metavar="FILE", help="an authoring document whose upstream revs are re-pinned")
+    r.add_argument("--authoring", metavar="DIR", help="the authoring repo (default: the first FILE's git work tree)")
     c = sub.add_parser("approve-record", allow_abbrev=False, usage=USAGE)
     c.add_argument("--artifact", metavar="FILE", help="a vfx-asset, vfx-style, vfx-direction or vfx-spec document")
     c.add_argument("--reference", action="append", metavar="FILE", help="a vfx/references/<ref-id>/ref.json (repeatable)")
@@ -532,6 +699,8 @@ def main(argv=None):
     c.add_argument("--registry", metavar="FILE", help="registry.json (default: the plugin's)")
     c.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
+    if a.cmd == "repin":
+        return main_repin(a)
     if bool(a.artifact) == bool(a.reference):
         print("approval.py approve-record: needs exactly one of --artifact FILE or --reference FILE", file=sys.stderr)
         return 2
@@ -561,6 +730,21 @@ def main(argv=None):
                        "%s's key, whose signer principal is %s, and no Co-Authored-By trailer naming an agent; until "
                        "then the checks report the approval as present but not committed/signed" % (art, rec, by, by),
                        "do not edit the document or the record before that commit: the record binds the blob %s" % rev]))
+    return 0
+
+
+def main_repin(a):
+    import sys
+    try:
+        changes = repin(a.files, a.authoring)
+    except ApprovalError as exc:
+        print("approval.py repin: %s" % exc, file=sys.stderr)
+        return 1
+    if not changes:
+        print("unchanged")
+        return 0
+    for c in changes:
+        print("%s: %s %s -> %s" % (c["file"], c["upstream"], c["old"][:8], c["new"][:8]))
     return 0
 
 
