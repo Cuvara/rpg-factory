@@ -6,7 +6,7 @@ hash binding only. The composition describes the source-file shape; this suite d
 
 | Fixture | Expected plan |
 |---|---|
-| `done` | All eight steps DONE, with four approved phase refs (each with an `approvals/<ref id>/` record of its current ref.json bytes), a gen-run approval, composition source, capture, independent critique, lint and current-revision owner review |
+| `done` | All eight steps DONE, with four approved phase refs (each with an `approvals/<ref id>/vfx-reference-approval-<rev>.json` record by a person for its current ref.json bytes), a gen-run approval, composition source, capture, independent critique, lint and current-revision owner review |
 | `style-only` | Style DONE, look-target TODO; owner review needs approval |
 | `empty` | Style TODO; owner review needs approval |
 | `not-vfx` | NOT_VFX without an effect or production steps |

@@ -487,6 +487,15 @@ expect('plan: ref.json edited after its approval record',(got,refs['fire-bolt-co
 assert 'names another revision' in evidence,evidence
 ref_file.write_bytes(ref_bytes)
 expect('plan: ref.json restored with its approval record',board('restored')[0],'DONE')
+# only a person's record of the gate vfx-reference-approval counts: another gate, no person and an agent do not
+rec_file=next(rec_dir.glob('vfx-reference-approval-*.json')); rec_good=rec_file.read_text(encoding='utf-8'); rec_obj=json.loads(rec_good)
+for label,edit in (('another gate',{'gate':'vfx-visual-review'}),('no person',{'by':' '}),('an agent record',{'author_kind':'agent'})):
+    rec_file.write_text(json.dumps(dict(rec_obj,**edit)),encoding='utf-8')
+    got,evidence,refs=board(label)
+    expect('plan: approval record with %s'%label,(got,refs['fire-bolt-contact-fixture']),('NEEDS_APPROVAL','NEEDS_APPROVAL'))
+    assert 'no approval record under approvals/fire-bolt-contact-fixture/' in evidence,(label,evidence)
+rec_file.write_text(rec_good,encoding='utf-8')
+expect('plan: the person\'s record restored',board('record restored')[0],'DONE')
 print('VFX style and evidence checks: %d passed, 0 failed' % n)
 PY
 python3 -B "$ROOT/scripts/checks/artifact-lint.py" "$T/authoring" --registry "$ROOT/registry.json"

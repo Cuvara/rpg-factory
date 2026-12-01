@@ -150,7 +150,15 @@ nothing else. Then the run lead (not a worker, not the critic, not the builder) 
 1. Record it in the authoring repo.
    - `look-target`: for each gen-run, `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/assetgen.py approve-record
      --run <run dir> --by <principal>` (sets `run.md` to approved, writes
-     `approvals/AGEN-<run id>/assetgen-approval-<rev>.json`); then set each reference's `ref.json` status to `approved`.
+     `approvals/AGEN-<run id>/assetgen-approval-<rev>.json`); then, for each reference of the board,
+     `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/approval.py approve-record --reference
+     <authoring>/vfx/references/<ref-id>/ref.json --by <principal> [--note <text>]` (the option repeats: one call can
+     take the whole board). It sets the top-level `status` of `ref.json` to `approved` (no other byte changes) and
+     writes `approvals/<ref id>/vfx-reference-approval-<rev>.json` = `{artifact, gate, scope, rev, date, by, note}`,
+     where `rev` is the git blob id of the approved `ref.json`: the record the plan's `look-target` step counts (a
+     status set by hand, a record of another gate or one without a person's name does not count). It refuses a file
+     that is not a `ref.json`, an agent name and a `--by` that is not a registered approver principal of domain
+     `vfx`; one refusal writes nothing, also for the other references of the call.
    - `review`: for the vfx-asset revision the owner saw, `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/approval.py
      approve-record --artifact <authoring>/vfx/assets/<effect>.md --by <principal> [--note <text>]`. It sets the
      asset's status from `review` or `reviewed` to `approved` and writes

@@ -53,8 +53,9 @@ recipes, textures in the package and captures stay in paths owned by Engineering
       `rpg-factory:asset-gen` with a vfx purpose and the profile's `assetgen_style` (purposes in the loop reference).
       Art only (shapes, flipbooks, albedo variation); data maps (masks, gradients, distortion) never go through AI:
       they are procedural, with provenance. Show the owner the board and the textures together: one approval. **Stop
-      at gates `assetgen-approval` and the reference approval.** After the owner's explicit yes the run lead records
-      it (Rules); then cite each gen-run ID in the spec's `sources` (`assetgen-to-vfx`). Invoke `rpg-factory:comfyui`
+      at gates `assetgen-approval` and `vfx-reference-approval`.** After the owner's explicit yes the run lead records
+      both: `assetgen.py approve-record --run` per gen-run and `approval.py approve-record --reference` per ref.json
+      (Rules); then cite each gen-run ID in the spec's `sources` (`assetgen-to-vfx`). Invoke `rpg-factory:comfyui`
       to inspect a run's template, params and returned size.
    3. **`compose`.** Hand the approved spec, profile, references and gen-run IDs (output paths and SHA-256) through
       `vfx-spec-to-impl` to the `unity-package` leg, which invokes `rpg-factory:vfx-graph`. The leg composes
@@ -107,8 +108,9 @@ recipes, textures in the package and captures stay in paths owned by Engineering
 - Every art texture traces to an approved gen-run that recorded its output hash; never use an unapproved image. A
   data map is procedural with provenance and never comes from AI.
 - A record, an approval commit or a signature is never left to the owner to type: after the owner's explicit yes in
-  chat the run lead runs `approve-record` (gen-runs: `assetgen.py approve-record --run`; the asset review:
-  `approval.py approve-record --artifact`) and the SSH-signed commit with the owner's key (loop reference, "Approval
+  chat the run lead runs `approve-record` (gen-runs: `assetgen.py approve-record --run`; each approved reference
+  board: `approval.py approve-record --reference <ref.json>`; the asset review: `approval.py approve-record
+  --artifact`) and the SSH-signed commit with the owner's key (loop reference, "Approval
   after the owner's yes"). Without that yes nothing is approved, and no agent approves on its own.
 - The builder never grades its own effect: the critic is a fresh session that never saw the recipe or the builder's
   report; Codex when available, else `SAME_MODEL` fresh context, recorded in the critique.

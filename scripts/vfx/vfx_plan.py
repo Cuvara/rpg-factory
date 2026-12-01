@@ -345,8 +345,10 @@ def reference_board(root, effect, spec_item, dirs, r, skip, evidence):
         state = "NEEDS_APPROVAL"
         if obj.get("status") == "approved":
             # Same lookup as the other approved artifacts (approval_state): approvals/<ref id>/*.json whose rev is the
-            # git blob of this ref.json. A status written by hand is not an approval.
-            found, record, _ = approval_state(root, adir, aid, read_bytes(path) or b"")
+            # git blob of this ref.json, gate vfx-reference-approval, by a person (approval.py approve-record
+            # --reference). A status written by hand, or a record of another gate or an agent, is not an approval.
+            found, record, _ = approval_state(root, adir, aid, read_bytes(path) or b"",
+                                              gate="vfx-reference-approval", person=True)
             if found == "ok":
                 state = "DONE"
             elif found == "stale":

@@ -6394,7 +6394,11 @@
     },
     {
       "id": "vfx-visual-review",
-      "rule": "A person judges the look, readability, overdraw and frame time of an effect in Play mode before it is accepted; agents never record this review, and those four criteria stay HUMAN_REQUIRED in every check."
+      "rule": "A person judges the look, readability, overdraw and frame time of an effect in Play mode before it is accepted; those four criteria stay HUMAN_REQUIRED in every check. No agent records the review on its own: after the person's explicit yes in chat the run lead runs approval.py approve-record --artifact and the SSH-signed commit with the person's key."
+    },
+    {
+      "id": "vfx-reference-approval",
+      "rule": "A person approves an effect's reference board before it grades the effect; no agent approves on its own. After the person's explicit yes in chat the run lead runs approval.py approve-record --reference and the SSH-signed commit with the person's key."
     },
     {
       "id": "assetgen-approval",

@@ -862,6 +862,68 @@ if [ $KEYOK -eq 1 ] && agit add vfx/assets/fire-bolt.md approvals/VFX-asset-001 
   [ "$(vplan_review)" = DONE ] && ok "approve-record: the committed record keeps step 7 DONE" || no "review step after commit: $(vplan_review)"
 else echo "SKIP  artifact-trace with a signed approval commit: ssh-keygen or git SSH signing unavailable"; fi
 
+# -- approve-record --reference: the person's approval of a reference board. The four fixture refs of fire-bolt go back to
+# draft without records; the plan's look-target step counts them again only with a person's record.
+for ph in anticipation contact spread decay; do
+  RD="$AA/vfx/references/fire-bolt-$ph-fixture"; rm -rf "$AA/approvals/fire-bolt-$ph-fixture"
+  sed -i 's/"status": "approved"/"status": "draft"/' "$RD/ref.json"
+done
+agit add -A && agit commit -qm "fire-bolt draft references" || no "approve-record --reference: git fixture commit"
+HR="$AA/vfx/references"; HREFS=(--reference "$HR/fire-bolt-anticipation-fixture/ref.json" --reference "$HR/fire-bolt-contact-fixture/ref.json" \
+  --reference "$HR/fire-bolt-spread-fixture/ref.json" --reference "$HR/fire-bolt-decay-fixture/ref.json")
+vplan_look() { host "$VPLAN" --json --effect fire-bolt --root "$AA" --project "$AW/done/project" 2>/dev/null \
+  | jq -r '[.steps[] | select(.id == "look-target") | .state][0]'; }
+[ "$(vplan_look)" = NEEDS_APPROVAL ] && ok "approve-record --reference: four draft refs leave look-target NEEDS_APPROVAL" \
+  || no "approve-record --reference: look-target before is $(vplan_look)"
+jq '.human_gates |= map(select(.id != "vfx-reference-approval"))' "$AREG" > "$AW/noreforgate.json"
+arec "${HREFS[@]}" --registry "$AREG"; rc1=$?
+arec "${HREFS[@]}" --by claude-opus --registry "$AREG"; rc2=$?
+arec "${HREFS[@]}" --by Dana --registry "$AREG"; rc3=$?; grep -q "not a registered approver of domain vfx" "$TMP/err"; e3=$?
+arec "${HREFS[@]}" --by fixture-approver --registry "$AW/revoked.json"; rc4=$?; grep -q "not a registered approver" "$TMP/err"; e4=$?
+arec "${HREFS[@]}" --by fixture-approver --registry "$AW/noreforgate.json"; rc5=$?; grep -q "gate vfx-reference-approval is not registered" "$TMP/err"; e5=$?
+arec --artifact "$ASSET" "${HREFS[@]}" --by fixture-approver --registry "$AREG"; rc6=$?
+arec --reference "$ASSET" --by fixture-approver --registry "$AREG"; rc7=$?; grep -q "is not a reference" "$TMP/err"; e7=$?
+arec --reference "$HR/fire-bolt-contact-fixture/ref.json" --reference "$ASSET" --by fixture-approver --registry "$AREG"; rc8=$?
+arec --reference "$AA/vfx/references/nope/ref.json" --by fixture-approver --registry "$AREG"; rc9=$?; grep -q "is not a file" "$TMP/err"; e9=$?
+[ "$rc1 $rc2 $rc3 $e3 $rc4 $e4 $rc5 $e5 $rc6 $rc7 $e7 $rc8 $rc9 $e9" = "2 1 1 0 1 0 1 0 2 1 0 1 1 0" ] && untouched \
+  && ok "approve-record --reference refuses no --by (2), an agent name, an unregistered or revoked approver, an unregistered gate, both --artifact and --reference (2), a non-ref file and a batch with one bad file (1); nothing written" \
+  || no "approve-record --reference refusals: $rc1 $rc2 $rc3/$e3 $rc4/$e4 $rc5/$e5 $rc6 $rc7/$e7 $rc8 $rc9/$e9 $(head -c 300 "$TMP/err"; agit status --porcelain)"
+arec "${HREFS[@]}" --by fixture-approver --note "board approved" --registry "$AREG" --json; rc=$?
+CREV=$(agit hash-object vfx/references/fire-bolt-contact-fixture/ref.json); CREC="$AA/approvals/fire-bolt-contact-fixture/vfx-reference-approval-$CREV.json"
+[ $rc -eq 0 ] && [ -f "$CREC" ] && [ "$(jq length "$TMP/o.json")" = 4 ] && [ "$(jq -r '[.[].changed] | all' "$TMP/o.json")" = true ] \
+  && [ "$(jq -c '[.artifact, .gate, .scope, .rev, .by, .note]' "$CREC")" = "[\"fire-bolt-contact-fixture\",\"vfx-reference-approval\",\"vfx\",\"$CREV\",\"fixture-approver\",\"board approved\"]" ] \
+  && jq -e '.date | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")' "$CREC" >/dev/null \
+  && [ "$(jq -r .status "$HR/fire-bolt-contact-fixture/ref.json")" = approved ] \
+  && [ "$(agit diff --numstat -- vfx/references | awk '{a+=$1; d+=$2} END {print a "/" d}')" = "4/4" ] \
+  && [ "$(ls "$AA/approvals/fire-bolt-decay-fixture")" = "vfx-reference-approval-$(agit hash-object vfx/references/fire-bolt-decay-fixture/ref.json).json" ] \
+  && ok "approve-record --reference: four refs set to approved (only the status line changes), one record each {artifact = ref id, gate vfx-reference-approval, scope vfx, rev = git blob of the ref.json, date, by, note}" \
+  || no "approve-record --reference write rc=$rc $(head -c 300 "$TMP/err"; head -c 300 "$TMP/o.json"; agit diff --numstat)"
+[ "$(vplan_look)" = DONE ] && ok "approve-record --reference: the written records make look-target DONE" \
+  || no "approve-record --reference: look-target after is $(vplan_look)"
+arec "${HREFS[@]}" --by fixture-approver --note "board approved" --registry "$AREG"; rc1=$?
+[ "$(grep -c '^kept ' "$TMP/o.json")" = 4 ]; e1=$?
+arec "${HREFS[@]}" --by fixture-approver --note "another note" --registry "$AREG"; rc2=$?; grep -q "is never overwritten" "$TMP/err"; e2=$?
+[ "$rc1 $e1 $rc2 $e2" = "0 0 1 0" ] && [ "$(jq -r .note "$CREC")" = "board approved" ] \
+  && ok "approve-record --reference: the same records again are a no-op (four refs kept), another note is refused" \
+  || no "approve-record --reference immutability: $rc1/$e1 $rc2/$e2 $(head -c 300 "$TMP/err")"
+# only a person's record of this gate for the current bytes counts
+agit add -A && agit commit -qm "fire-bolt approved references" || no "approve-record --reference: git commit of the records"
+DREC=$(ls "$AA"/approvals/fire-bolt-decay-fixture/*.json)
+jq '.gate = "vfx-visual-review"' "$DREC" > "$TMP/d.json" && cp "$TMP/d.json" "$DREC"; s1=$(vplan_look)
+agit checkout -q -- . && jq '.by = " "' "$DREC" > "$TMP/d.json" && cp "$TMP/d.json" "$DREC"; s2=$(vplan_look)
+agit checkout -q -- . && jq '.author_kind = "agent"' "$DREC" > "$TMP/d.json" && cp "$TMP/d.json" "$DREC"; s3=$(vplan_look)
+agit checkout -q -- .; s4=$(vplan_look)
+[ "$s1 $s2 $s3 $s4" = "NEEDS_APPROVAL NEEDS_APPROVAL NEEDS_APPROVAL DONE" ] \
+  && ok "vfx_plan look-target: a record of another gate, without a person's name or by an agent does not count; the real one does" \
+  || no "look-target record gate/person: $s1 $s2 $s3 $s4"
+# an approved ref.json edited after its record is refused until it goes back to draft
+printf '\n' >> "$HR/fire-bolt-decay-fixture/ref.json"
+arec --reference "$HR/fire-bolt-decay-fixture/ref.json" --by fixture-approver --registry "$AREG"; rc=$?; grep -q "names another revision" "$TMP/err"; e=$?
+[ "$rc $e" = "1 0" ] && [ "$(vplan_look)" = NEEDS_APPROVAL ] \
+  && ok "approve-record --reference: an approved ref.json edited after its record is refused (names another revision); look-target is NEEDS_APPROVAL" \
+  || no "approve-record --reference stale: $rc/$e $(head -c 300 "$TMP/err") $(vplan_look)"
+agit checkout -q -- .
+
 # -- nothing was written: fixtures, scripts and the state dir are byte for byte as before
 snapshot > "$TMP/after.txt"
 if cmp -s "$TMP/before.txt" "$TMP/after.txt"; then ok "no script wrote a file: fixtures, scripts and state dir unchanged ($(wc -l < "$TMP/after.txt") entries)"
