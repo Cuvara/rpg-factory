@@ -407,6 +407,7 @@ loop_ctx=lambda *items: ctx_for(list(items),drop=['VFX-style-001'])
 lstyle=loop_style('VFX-style-005'); lctx=loop_ctx(lstyle)
 def loop_spec(sid='VFX-style-005',onset=0.4,period=2.0,fade=0.6,brightness=0.7,loop=True):
     a=clone(sspec); a['id']='VFX-spec-loop'; a['spec']['style']=sid; a['spec']['duration_seconds']=onset+period+fade
+    a['spec']['triggers']=['GAME_EVENT_TYPE_ABILITY_CAST']
     a['spec']['phases']=[{'name':'onset','duration_seconds':onset},{'name':'sustain','duration_seconds':period},{'name':'fade-out','duration_seconds':fade}]
     if loop: a['spec']['loop']={'onset_seconds':onset,'period_seconds':period,'fade_out_seconds':fade,'steady_brightness':brightness}
     return a
