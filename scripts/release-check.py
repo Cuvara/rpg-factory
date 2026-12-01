@@ -94,8 +94,12 @@ def notes_summary(section):
 def short_notes(section, ver, origin, name):
     """Short release body for a section over NOTES_BUDGET: the summary paragraph, then a pointer line."""
     gh = github_repo(origin)
-    tail = (f" and the attached file `{name}` (the section has {len(section)} characters, over GitHub's "
-            f"{GITHUB_BODY_LIMIT}-character release body limit).")
+    if len(section) > GITHUB_BODY_LIMIT:
+        over = f"over GitHub's {GITHUB_BODY_LIMIT}-character release body limit"
+    else:  # over the budget only: GitHub would still accept it, so do not claim the limit
+        over = (f"over the {NOTES_BUDGET}-character release body budget, below GitHub's "
+                f"{GITHUB_BODY_LIMIT}-character limit")
+    tail = f" and the attached file `{name}` (the section has {len(section)} characters, {over})."
     if gh:
         pointer = (f"Full release notes: the [{ver}] section of [CHANGELOG.md at v{ver}]"
                    f"(https://github.com/{gh[0]}/{gh[1]}/blob/v{ver}/CHANGELOG.md)" + tail)

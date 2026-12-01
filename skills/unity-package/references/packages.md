@@ -23,7 +23,7 @@ Verified 2026-09-30 from each repo's working tree (`git`, `package.json`, `*.asm
 | Version | live: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/checks/package-ready.py Netcode` / `factory-status.py` |
 | Branches seen (naming examples, not current versions) | `feat/view/...`, `fix/samples/...`, `perf/snapshot/...`, `chore/release/0.44.0`, `release/v0.43.0`, `sync-main/v0.41.0` (bot) |
 | Commits (examples) | `feat(view): ... (#163)`, release commit `chore(release): 0.45.0 (#176)` = `package.json` + `CHANGELOG.md` only |
-| Deps | unitask 2.5.10, System.Runtime.CompilerServices.Unsafe 6.0.0, unitywebrequest, physics modules |
+| Deps | unitask 2.5.11, System.Runtime.CompilerServices.Unsafe 6.0.0, unitywebrequest, physics modules; optional VContainer 1.18.0 (`x-optionalDependencies`) |
 
 Assemblies: `Runtime/Cuvara.Netcode.Runtime`, `Runtime/Bootstrap/Cuvara.Netcode.Bootstrap`,
 `Runtime/DI/Cuvara.Netcode.DI` (both gated on `CUVARA_NETCODE_VCONTAINER` - VContainer is
@@ -67,7 +67,7 @@ moving `main` to the tag, auto-merge).
 | Remote / integration | `Cuvara/UnityDots`, **`main`** (only remote branch; local `develop` has no upstream). CI on push main/develop, PR into any branch |
 | Version | live: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/checks/package-ready.py UnityDots` / `factory-status.py` (a bumped package.json with an undated section is not releasable) |
 | Branches / commits seen (examples) | `feat/samples-phase-b`, `release/v0.29.0`; `feat: ... (#31)`, `chore: release v0.29.0 — ...` |
-| Deps | entities 1.4.8, burst 1.8.30, collections 2.6.8, mathematics 1.3.2 |
+| Deps | entities 6.6.0, burst 2.0.0, collections 6.6.0, mathematics 1.4.0 |
 
 Assemblies (folder -> name): `Runtime` -> `Cuvara.DOTS.Runtime`, `Runtime.DI` -> `Cuvara.DOTS.DI`,
 `Runtime.GameFoundation` -> `Cuvara.DOTS.GameFoundation`, `Runtime.GameLogic` -> `Cuvara.DOTS.GameLogic`,
@@ -108,7 +108,7 @@ Moving them is a deliberate task with a compatibility line (RELEASE.md §4).
 | Remote / integration | `Cuvara/UIToolkit`, **`main`**. CI on push main/develop, **PR into `main` only** |
 | Version | live: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/checks/package-ready.py UIToolkit` / `factory-status.py` |
 | Commits seen (examples) | `fix(uitoolkit): ...`, `chore: release v0.7.2 — ...`, `ci: ... (#12)` |
-| Deps | unitask 2.5.10, uielements module, VContainer 1.16.9 (no shared-gamelogic, no sgl pin in CI) |
+| Deps | unitask 2.5.11, uielements module, VContainer 1.18.0 (no shared-gamelogic, no sgl pin in CI) |
 
 Assemblies: `Runtime/Cuvara.UIToolkit`, `Runtime/Ecs/Cuvara.UIToolkit.Ecs`,
 `Runtime/TestSupport/Cuvara.UIToolkit.TestSupport`, `Runtime/VContainer/Cuvara.UIToolkit.VContainer`,
@@ -131,7 +131,7 @@ Editor auto-regen there).
 CI, 5 check runs: `Validate package` (fields, no `com.gdk.core`/`com.gdk.3rd` dependency,
 `check_standalone.py`, `check_uss_prefix.py`, CHANGELOG, `check_metas.py`, `check_samples.py`,
 asmdef names), `Compile samples (<unity>)`, `Unity Tests (<unity>)` (total>0 assert,
-project also installs entities 1.4.8 + inputsystem 1.18.0), `Install probe (bare)`
+project also installs entities 6.6.0 + inputsystem 1.20.1), `Install probe (bare)`
 (informational), `Install probe (documented)` (required). `version-bump.yml`
 (workflow_dispatch: `npm version` + CHANGELOG heading, commits and pushes as a bot - a push,
 so never trigger it without the user).

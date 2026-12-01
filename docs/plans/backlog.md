@@ -13,15 +13,15 @@ None.
 
 ## Open
 
-### release-notes-limit-followups
+### drift-followups-nits
 
-From plan release-notes-limit (`docs/plans/release-notes-limit/report.md`), none blocking:
+From plan drift-followups (`docs/plans/drift-followups/report.md`), review nits, none blocking:
 
-- `scripts/release-check.py` short body: the pointer line says "over GitHub's 125000-character release body limit"
-  also for a section of 120001-125000 characters (over the budget, not the limit); word it by the budget.
-- The summary-cut branch of `short_notes` (a section without a `### ` heading whose summary alone exceeds the
-  budget) has no case in `tests/release-check.test.sh`.
-- `scripts/README.md` (release-check usage line) does not list `--notes-file`.
+- `skills/unity-package/references/packages.md`: the "Verified 2026-09-30" header predates the refreshed Deps rows;
+  the UIToolkit Deps row omits its optional `com.unity.entities` 6.6.0 (`x-optionalDependencies`); the UIToolkit
+  section says "CI, 5 check runs" but `ci.yml` on main also has a "Figma connector tests" job.
+- `scripts/release-check.py` short body says "below GitHub's 125000-character limit" also for a section of exactly
+  125000 characters ("not over" would be exact).
 
 ### test-flakes-followups
 
@@ -130,6 +130,9 @@ From plan vfx-graph-production (task reports):
 - A capture with `characters` null is untested because the artifact-lint mini validator cannot evaluate that anyOf.
 
 ## Covered
+
+- **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):
+  shipped in plan drift-followups (`changelog.d/release-notes-followups.md`).
 
 - **routing-chains** (owner request 2026-11-30: dev-flow step-chain routing with fallbacks, fix rounds, lead context
   handoff, prices and cost): shipped in plan routing-chains (`changelog.d/routing-chains-core.md`,
