@@ -14,29 +14,48 @@ Conventions (com.cuvara.vfx Documentation~/AUTHORING.md, CAPTURE.md and Schemas~
 - HDR intensity is log2 of the largest of r, g, b (the inspect hdr_colors intensity, Unity's HDR picker);
 - the recipe hash is the SHA-256 of the recipe file bytes (inspect recipe.sha256, capture recipe_sha256).
 
-Capture v2 statistics (cuvara.vfx-capture/1 stats.json, every field optional; mirror
-docs/schemas/vfx-capture.schema.json). capture-v2 in UnityVFX emits exactly these names:
-  luminance                                 measured over every captured frame of the default (High) pass, in luma
-                                            Y' = 0.2126 R' + 0.7152 G' + 0.0722 B' of the 8-bit sRGB-encoded channel
-                                            values / 255, not linearized, alpha ignored: the measure of the golden
-                                            histograms (authoring vfx/golden/luma_histogram.py), so the capture and
-                                            the anchors compare
+Capture v2 statistics (cuvara.vfx-capture/1 stats.json; mirror docs/schemas/vfx-capture.schema.json). capture-v2 in
+UnityVFX (5acbf99) emits exactly these names. Every field and subfield is optional: a measure the capture could not
+take is left out, never written as a placeholder, and its row is NOT_AVAILABLE (WARN when only some budgeted tiers
+lack it; per-tier overdraw is left out for six-way lit outputs, which URP cannot debug-render):
+  luminance                                 measured over the High still frames against stage.png (a lit pixel has
+                                            |dY'| >= 4/255; core = the lit pixels at or above the 80th percentile of
+                                            their frame), in luma Y' = 0.2126 R' + 0.7152 G' + 0.0722 B' of the 8-bit
+                                            sRGB-encoded channel values / 255, not linearized, alpha ignored: the
+                                            measure of the golden histograms (authoring vfx/golden/luma_histogram.py),
+                                            so the capture and the anchors compare
     .core                                   mean luminance of the effect's core region (0..1)
-    .fringe                                 mean luminance of the effect's fringe region around the core (0..1)
+    .fringe                                 mean luminance of the lit pixels below the core (0..1); left out when
+                                            every lit pixel is core
     .lit_fraction                           share of the frame's pixels the effect lights (0..1)
     .mean_lit                               mean luminance of those lit pixels (0..1)
-    .near_white_threshold                   luminance at and above which a pixel counts as near-white (evidence only)
+    .near_white_threshold                   luminance at and above which a pixel counts as near-white (0.95; evidence)
     .near_white_fraction                    share of the lit pixels that are near-white (0..1)
     .near_white_outside_core_fraction       share of the lit pixels that are near-white and outside the core (0..1)
-    .histogram                              luma histogram: equal-width bins over 0..1 (32, like the golden
-                                            histograms), counts or shares (normalized before use), all frames summed
+    .histogram                              luma histogram: 32 normalized equal-width bins over 0..1 (like the golden
+                                            histograms), all High still frames; any bin count is normalized before use
   colors                                    dominant colours sampled from the frames: [{srgb: "#RRGGBB", share}]
   gpu_platform                              profile platform id the GPU timings were measured on (windows, android)
   quality_tiers.<High|Medium|Low>           one capture pass per quality tier (QUALITY_TIERS):
     .layers                                 render layers of the pass: [{name, role}]
-    .gpu_ms.p50, .gpu_ms.p95                GPU milliseconds per frame (FrameTimingManager)
-    .overdraw.p50, .overdraw.p99            overdraw per pixel per frame (URP overdraw debug pass)
+    .gpu_ms.p50, .gpu_ms.p95                GPU milliseconds per frame (FrameTimingManager; the whole editor frame)
+    .overdraw.p50, .overdraw.p99            overdraw per pixel per frame (URP overdraw debug pass); optional per tier
     .draw_calls                             draw calls of the effect
+No lint row grades the fields below; the mirror names them as capture evidence for the critic and the owner's review:
+  camera                                    may be client (the IndieRPGMMOAdventure gameplay camera)
+  hit {time, source}                        the hit time the sequences use and where it came from
+  stage {file, sha256}                      stage.png, the empty stage that is the baseline of every lit mask
+  sequences[].frames[].lit_fraction, .strong_fraction
+                                            lit and strong pixel shares of each sequence frame (strong: |dY'| >= 64/255)
+  sequences[].contact                       the first frame with t >= hit.time and the frame after it;
+                                            dropped = strong_fraction < 0.5 * next_strong_fraction and
+                                            next_strong_fraction > 0.001, on the strong mask |dY'| >= 64/255
+  play.camera_max_offset_m, .camera_residual_m, .impulses_fired, .distortion_tear_px_max
+  play.scrambled_blocks_max, .scrambled_block_share_max
+                                            stage blocks that moved without new light; share over the textured blocks
+  play.tear                                 true when scrambled_block_share_max > 0.25
+  bounds_coverage                           configured Manual bounds and lit_inside_fraction
+  quality_tiers.<tier>.baseline_gpu_ms, .quality_scale, .spawn_rate_scale, .alive_peak, .timed_frames
 Profile fields of these rows (all optional; docs/schemas/kinds/vfx-style.schema.json): layer_count.<tier> {min,
 max}, value_structure.min_core_to_fringe_ratio, white_reserved {max_near_white_fraction,
 max_outside_core_fraction}, value_bands [{name, min, max}], brightness_area.<tier>.max,
