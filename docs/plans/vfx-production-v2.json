@@ -254,6 +254,49 @@
       ]
     },
     {
+      "id": "vfx-followups",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "one approval path for three vfx kinds plus collected doc fixes",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. (1) Blocker for the pilots: vfx_plan step 1 needs an approved vfx-style profile, and the profile, direction and spec can only become approved by hand. Extend scripts/assetgen/approval.py approve-record --artifact to accept vfx-style, vfx-direction and vfx-spec documents as well as vfx-asset: after the owner's explicit yes the run lead runs it; it sets status to approved and writes approvals/<id>/<gate>-<rev>.json with the same shape and the same refusals (agent name, unregistered approver principal of domain vfx); register the gate (for example vfx-artifact-approval) in registry/core.json and list it with vfx-reference-approval in registry/domains/vfx.json human_gates; vfx_plan and artifact-trace accept the record. (2) Collected follow-ups: skills/art-2d/SKILL.md and skills/ui-ux/SKILL.md still say agents never create approval records (align to the owner rule); scripts/factory-cmd.py help names approve-record --reference and the new kinds; skills/vfx-graph/references/critique.md lists the timing-loop lint row; approve-record --reference must not depend on the ref.json status line indentation; tests/ci-windows-suites.txt decides on tests/vfx-plan.test.sh; run-checks.py reports instead of exiting 2 silently when --paths mix assetgen and vfx domains. Tests and a changelog fragment.",
+      "paths": [
+        "scripts/assetgen/approval.py",
+        "scripts/vfx/vfx_plan.py",
+        "scripts/checks/artifact-trace.py",
+        "registry/core.json",
+        "registry/domains/vfx.json",
+        "registry.json",
+        "skills/art-2d/SKILL.md",
+        "skills/ui-ux/SKILL.md",
+        "skills/vfx/SKILL.md",
+        "skills/vfx/references/production-loop.md",
+        "skills/vfx-graph/references/critique.md",
+        "scripts/factory-cmd.py",
+        "scripts/checks/run-checks.py",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/fixtures/vfx/",
+        "tests/ci-windows-suites.txt",
+        "tests/run-checks.test.sh",
+        "changelog.d/vfx-followups.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "loop-lint"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/skills-lint.sh",
+        "tests/artifacts.test.sh"
+      ],
+      "acceptance": [
+        "approve-record --artifact on a vfx-style, vfx-direction or vfx-spec writes the record, refuses an agent name and an unregistered principal, and vfx_plan step 1 reaches DONE with an approved profile",
+        "skills-lint passes with the aligned approval wording"
+      ]
+    },
+    {
       "id": "references",
       "repo": "authoring",
       "kind": "design",
@@ -508,7 +551,8 @@
       "deps": [
         "review-kit",
         "pilot-specs",
-        "flow"
+        "flow",
+        "vfx-followups"
       ],
       "checks": [
         "python .github/scripts/check_metas.py and the recipe and effect schema lint",
