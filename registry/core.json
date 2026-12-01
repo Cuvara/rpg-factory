@@ -1282,7 +1282,7 @@
     },
     {
       "id": "design-review",
-      "rule": "A maintainer reviews and accepts a design artifact before it becomes approved; agents never approve their own proposals."
+      "rule": "A maintainer reviews and accepts a design artifact before it becomes approved; no agent approves on its own, and only after the maintainer's explicit yes does the run lead record the approval."
     },
     {
       "id": "art3d-visual-review",
@@ -1294,7 +1294,7 @@
     },
     {
       "id": "assetgen-approval",
-      "rule": "A person approves a generation run (gen-run) before its images become a production source in another domain; agents never approve, including their own generations."
+      "rule": "A person approves a generation run (gen-run) before its images become a production source in another domain; no agent approves on its own, including its own generations. After the person's explicit yes in chat the run lead runs assetgen.py approve-record and makes the SSH-signed commit with the person's key."
     }
   ],
   "contracts": [],

@@ -63,7 +63,9 @@ Sandbox editor; the `vfx` lead reads the evidence it produces.
 - **Contact-sheet and Play-mode review.** Look, readability, overdraw and frame time of an effect. Gate
   `vfx-visual-review`; agents never record this review ([VFX domain](domains/vfx.md), section "Quality rules").
 - **Approvals.** A person approves the style profile, each texture gen-run (`assetgen-approval`), the spec and the
-  `vfx-asset` record. Agents never create approval records.
+  `vfx-asset` record. No agent approves on its own and approval records are immutable: only after the person's
+  explicit yes in chat does the run lead run `approve-record` and make the SSH-signed commit with the owner's key
+  (`skills/vfx/SKILL.md`, section "Rules").
 - **Editor runs without an editor.** Build, capture and the editor tests need Unity and the global `unity-mcp-cli`.
   Without them the verbs exit 3 and the step is `NOT_RUN` with the command it would run, never `PASS`
   (`skills/vfx-graph/SKILL.md`, section "Tools"). Where a tool or file is missing, a check reports `NOT_AVAILABLE`.
