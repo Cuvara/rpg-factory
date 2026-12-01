@@ -308,8 +308,16 @@ def variant(**over):
 expect('generator texgen with a version',state(procedural(variant(generator='texgen')),'vfx-asset-textures'),'PASS')
 expect('generator texgen.py path with a version',state(procedural(variant(generator='Tools~/texgen/texgen.py')),'vfx-asset-textures'),'PASS')
 expect('generator texgen without a version',state(procedural(variant(version='')),'vfx-asset-textures'),'FAIL')
-expect('generator editor-procedural:sixway',state(procedural(variant(generator='editor-procedural:sixway')),'vfx-asset-textures'),'PASS')
+expect('generator editor-procedural:sixway for a sixway entry',state(procedural(variant(generator='editor-procedural:sixway'),kind='sixway'),'vfx-asset-textures'),'PASS')
+editor_kind=procedural(variant(generator='editor-procedural:sixway'))
+expect('generator editor-procedural:sixway for a noise entry (editor-kind-mismatch)',state(editor_kind,'vfx-asset-textures'),'FAIL')
+assert any('editor-procedural:sixway does not match the entry' in x and 'kind noise' in x for x in reasons(editor_kind,'vfx-asset-textures')),reasons(editor_kind,'vfx-asset-textures')
+expect('generator editor-procedural:noise for a noise entry',state(procedural(variant(generator='editor-procedural:noise')),'vfx-asset-textures'),'PASS')
+legacy_editor=procedural(variant(generator='editor-procedural:sixway')); del legacy_editor['spec']['textures'][0]['kind']
+expect('generator editor-procedural:sixway for an entry without kind',state(legacy_editor,'vfx-asset-textures'),'WARN')
 expect('generator editor-procedural:bogus',state(procedural(variant(generator='editor-procedural:bogus')),'vfx-asset-textures'),'FAIL')
+needs=procedural(variant(version=''))
+assert any('needs a non-empty provenance version' in x for x in reasons(needs,'vfx-asset-textures')),reasons(needs,'vfx-asset-textures')
 for generator in ('scripts/vfx/procedural/noise.py','hand-made','editor-procedural:'):
     unknown=procedural(variant(generator=generator))
     expect('unknown generator '+generator,state(unknown,'vfx-asset-textures'),'FAIL')
@@ -328,12 +336,12 @@ def graded(prov,env,status=None):
         os.environ.update({k:v for k,v in saved.items() if v is not None})
 on={'RPG_FACTORY_VFX_REBUILD':'1','RPG_FACTORY_TEXGEN':fake}
 expect('rebuild with a matching SHA-256',graded('Textures/ember-noise.rebuild.provenance.json',on)[0],'PASS')
-st,why=graded('Textures/ember-noise.drift.provenance.json',on)
-expect('rebuild with a mismatched SHA-256',st,'FAIL')
+got,why=graded('Textures/ember-noise.drift.provenance.json',on)
+expect('rebuild with a mismatched SHA-256',got,'FAIL')
 assert any('rebuild of ember-noise.drift.texspec.json gives SHA-256' in x and 'drift' in x for x in why),why
 expect('rebuild with a mismatched SHA-256 at draft',graded('Textures/ember-noise.drift.provenance.json',on,'draft')[0],'FAIL')
-st,why=graded('Textures/ember-noise.broken.provenance.json',on)
-expect('rebuild when texgen fails',st,'FAIL')
+got,why=graded('Textures/ember-noise.broken.provenance.json',on)
+expect('rebuild when texgen fails',got,'FAIL')
 assert any('texgen exploded on purpose' in x for x in why),why
 expect('rebuild without the variable never runs texgen',graded('Textures/ember-noise.drift.provenance.json',{'RPG_FACTORY_TEXGEN':fake})[0],'PASS')
 expect('rebuild variable not 1 never runs texgen',graded('Textures/ember-noise.drift.provenance.json',{'RPG_FACTORY_VFX_REBUILD':'0','RPG_FACTORY_TEXGEN':fake})[0],'PASS')

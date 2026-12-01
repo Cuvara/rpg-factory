@@ -907,6 +907,8 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
                     states.append("NEEDS_APPROVAL")
             elif row["state"] == "TODO" and made.get(row["id"]) == "DONE":
                 row["state"] = "DONE"
+            elif row["state"] == "TODO":
+                states.append("TODO")
         sg["state"] = combined_state(states)
 
     # 4 capture (lint and the independent critic are separate steps)

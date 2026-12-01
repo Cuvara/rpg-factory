@@ -79,13 +79,12 @@
 ## Textures to make
 
 Every texture of the effect is one row. The `Kind` names a kind of `scripts/vfx/data/texture-sources.json`; the kind's
-class decides the `Source`: data kinds (noise, mask, erosion, ramp, height, normal, distortion, flow, sixway, crack)
-are procedural only, shape kinds (glow, mote, soft-disc, ring, streak, spark, slash-arc, glint, trail-band,
-lumpy-burst, dissolve-sheet) are procedural first and a `gen-run` needs a `Reason` that names the procedural candidate
-and the critic or side-by-side row it failed, organic kinds (flame, smoke-puff, painted-shape, debris, fire-flipbook,
-smoke-flipbook) take a `gen-run` through `rpg-factory:asset-gen`, and `albedo-variation` is a `gen-run`. An empty
-`Source` or `Generator` takes the kind's default. `scripts/vfx/vfx_plan.py` resolves each row and prints the exact
-command or purpose. The rule and its examples: `skills/vfx/references/production-loop.md` section "Texture sources".
+class decides the `Source`: data kinds are procedural only, shape kinds are procedural first and a `gen-run` needs a
+`Reason` that names the procedural candidate and the critic or side-by-side row it failed, organic kinds take a
+`gen-run` through `rpg-factory:asset-gen`, and albedo kinds are a `gen-run`. Read the kinds of each class in the JSON,
+not here. An empty `Source` or `Generator` takes the kind's default. `scripts/vfx/vfx_plan.py` resolves each row and
+prints the exact command or purpose. The rule and its examples: `skills/vfx/references/production-loop.md` section
+"Texture sources".
 
 `Generator` is one of: a texspec path built with `python Tools~/texgen/texgen.py build <spec>` in UnityVFX,
 `editor-procedural:<kind>`, or (for a `gen-run`) an asset-gen purpose such as `vfx-sprite`.

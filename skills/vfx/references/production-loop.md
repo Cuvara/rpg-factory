@@ -59,12 +59,15 @@ comes from the profile ramp.
 
 ### The four classes
 
-| Class | Kinds (see the table) | Allowed sources | Gen-run |
-|---|---|---|---|
-| data | noise, mask, erosion, ramp, height, normal, distortion, flow, sixway, crack | procedural | FAIL |
-| shape | glow, mote, soft-disc, ring, streak, spark, slash-arc, glint, trail-band, lumpy-burst, dissolve-sheet | procedural, then gen-run | needs a reason |
-| organic | flame, smoke-puff, painted-shape, debris, fire-flipbook, smoke-flipbook | gen-run, procedural | allowed |
-| albedo | albedo-variation | gen-run | required (purpose `vfx-albedo-variation`, staged edit, colour only) |
+| Class | Allowed sources | Gen-run |
+|---|---|---|
+| data | procedural | FAIL |
+| shape | procedural, then gen-run | needs a reason |
+| organic | gen-run, procedural | allowed |
+| albedo | gen-run | required (purpose `vfx-albedo-variation`, staged edit, colour only) |
+
+The kinds of each class live only in `scripts/vfx/data/texture-sources.json` (`kinds.<name>.class`): read the file, never
+copy the list into prose.
 
 - **Reason rule (shape):** a gen-run for a shape kind records `reason` in the `vfx-asset` `textures[]` entry. The reason
   names the procedural candidate (the texgen hint or texspec) and the critic line or side-by-side row it failed.
@@ -96,7 +99,7 @@ generator and provenance: `texgen` with a version, or `editor-procedural:<kind>`
 | Generator | Provenance writes | Rebuild |
 |---|---|---|
 | texgen | `Tools~/texgen/texgen.py` (or `texgen`) with a version, and a `texspec` path | re-runs `texgen.py build <texspec> --out <out>`, compares SHA-256 |
-| editor-procedural | `editor-procedural:<kind>`, the kind must be in the table | no rebuild (Editor bake; the SHA-256 is the evidence) |
+| editor-procedural | `editor-procedural:<kind>`, the kind must be in the table and equal the entry's own `kind` | no rebuild (Editor bake; the SHA-256 is the evidence) |
 
 Rebuild is opt-in: `RPG_FACTORY_VFX_REBUILD=1` makes the check re-run texgen from the texspec named in the provenance and
 compare SHA-256; a mismatch is FAIL. `RPG_FACTORY_TEXGEN` overrides the path of `texgen.py`. The table's `rebuild`
@@ -107,11 +110,16 @@ object holds the exact command.
 | Texture | Kind | Source today | Note |
 |---|---|---|---|
 | heal mote | mote | procedural (texgen glow) | the approved gen-run is replaced |
-| sword spark, sword hit-flash, heal pool, sword ribbon streak, fireball trail | spark, glint, soft-disc, trail-band, streak | procedural after small texgen-v2 extensions | the approved gen-runs keep `reason: owner-approved before the ladder (2026-12-01)` |
+| sword spark, sword hit-flash, heal pool, sword ribbon streak, fireball trail | spark, glint, soft-disc, trail-band, streak | procedural after small texgen-v2 extensions | the approved gen-runs are grandfathered (see below) |
 | fireball head, fireball flash | flame, painted-shape | gen-run (organic; no reason needed) | genuinely organic |
 | fireball flipbook | fire-flipbook | gen-run next to the heat-sheet draft | the critic picks |
 | fireball six-way | sixway | `editor-procedural:sixway` | not texgen |
 | heal RingBand and Column masks | mask | texspec built by texgen-v2 | not AI |
+
+The pilot gen-runs that predate the ladder keep `reason: owner-approved before the ladder (2026-12-01)`. They are
+grandfathered by owner decision 2026-12-01 item 4 and are not a model for new records: a new shape gen-run needs the full
+reason form (the procedural candidate it lost to and the critic line or side-by-side row it failed, for example
+`texgen spark candidate failed critic row A3 (flat core, no bloom) in the side-by-side of the contact frame`).
 
 ## 3. Compose (`compose`, engine leg)
 

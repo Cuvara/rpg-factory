@@ -750,17 +750,23 @@ def critique_check(artifact, spec, ctx):
 PROVENANCE_FIELDS = ("generator", "version", "params", "sha256")
 
 
-def _generator_error(generator, table):
+def _generator_error(generator, version, kind, table):
     """None when generator is a known generator of the table (texgen with a version, editor-procedural:<kind>), else
-    the reason it is not."""
+    the reason it is not. The version rule is the table's needs_version; with a kind on the entry, editor-procedural:
+    <k> must name that same kind."""
     known = "known texgen (with version) or editor-procedural:<kind>"
     for g in table.get("generators", []):
         prefix = g.get("prefix")
         if prefix and generator.startswith(prefix):
-            if generator[len(prefix):] in table.get("kinds", {}):
-                return None
-            return "unknown generator %s: %s" % (generator, known)
+            named = generator[len(prefix):]
+            if named not in table.get("kinds", {}):
+                return "unknown generator %s: %s" % (generator, known)
+            if isinstance(kind, str) and named != kind:
+                return "generator %s does not match the entry's kind %s: editor-procedural:<kind> names the entry's own kind" % (generator, kind)
+            return None
         if generator in g.get("match", []):
+            if g.get("needs_version") and not (isinstance(version, str) and version.strip()):
+                return "generator %s needs a non-empty provenance version (needs_version in scripts/vfx/data/texture-sources.json)" % generator
             return None
     return "unknown generator %s: %s" % (generator, known)
 
@@ -840,9 +846,10 @@ def _procedural_texture(label, tex, bases):
     missing = [k for k in PROVENANCE_FIELDS if k not in prov]
     if missing:
         fails.append("%s: provenance %s lacks %s" % (label, prov_file.as_posix(), ", ".join(missing)))
-    for k in ("generator", "version"):
-        if k in prov and not (isinstance(prov[k], str) and prov[k].strip()):
-            fails.append("%s: provenance %s must be a non-empty string" % (label, k))
+    if "generator" in prov and not (isinstance(prov["generator"], str) and prov["generator"].strip()):
+        fails.append(label + ": provenance generator must be a non-empty string")
+    if "version" in prov and not isinstance(prov["version"], str):
+        fails.append(label + ": provenance version must be a string (a generator that needs one is checked against the kind table)")
     if "params" in prov and not isinstance(prov["params"], dict):
         fails.append(label + ": provenance params must be an object (the generator's inputs)")
     if "sha256" in prov and not _is_sha256(prov["sha256"]):
@@ -855,7 +862,7 @@ def _procedural_texture(label, tex, bases):
     if actual != prov["sha256"]:
         fails.append("%s: texture %s has SHA-256 %s, its provenance says %s" % (label, path, actual[:12], prov["sha256"][:12]))
     table = _texture_sources()
-    error = _generator_error(prov["generator"].strip(), table)
+    error = _generator_error(prov["generator"].strip(), prov["version"], tex.get("kind"), table)
     if error:
         fails.append("%s: %s" % (label, error))
     if not fails:

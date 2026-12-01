@@ -458,13 +458,14 @@ spec_table approved "$HEAD
 | tex.noise | noise | | Textures/Noise.texspec.json | |
 | tex.edge | ring | procedural | | |
 | tex.sixway | sixway | | | |"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = DONE ] && [ "$(q '.context.texture_rows | length')" = 3 ] \
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = TODO ] && [ "$(q '.context.texture_rows | length')" = 3 ] \
+  && [ "$(rows)" = "tex.noise=TODO,tex.edge=TODO,tex.sixway=TODO" ] \
   && [ "$(row tex.noise .source)/$(row tex.noise .class)" = procedural/data ] \
   && [ "$(row tex.noise .command)" = "python Tools~/texgen/texgen.py build Textures/Noise.texspec.json (run in UnityVFX)" ] \
   && [ "$(row tex.edge .generator)" = texgen ] && [ "$(row tex.sixway .generator)" = editor-procedural:sixway ] \
   && [ "$(q '[.context.texture_rows[] | select(.state == "NEEDS_APPROVAL")] | length')" = 0 ] \
   && evid | grep -q 'texture tex.noise: kind noise (data), source procedural, make with: python Tools~/texgen/texgen.py build Textures/Noise.texspec.json' \
-  && ok "textures: data and shape rows resolve to their texgen command or editor generator, procedural rows never need approval" \
+  && ok "textures: data and shape rows resolve to their texgen command or editor generator; unmade procedural rows hold the step at TODO and never need approval" \
   || no "textures procedural rows: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
 
 reset_work
@@ -517,12 +518,37 @@ spec_table approved "$HEAD
   && evid | grep -q 'procedural fire-flipbook names no generator and the kind has no default (candidate: texgen-v2 heat-field sheet' \
   && ok "textures: organic and albedo rows default to their gen-run purpose and NEEDS_APPROVAL; a procedural organic row must name a generator" \
   || no "textures organic rows: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
-# Without the failing row only gen rows hold the step: the owner approves the gen-run, procedural rows never do.
+# Without the failing row, an unmade procedural row holds the step at TODO (make it before asking for approval); the gen
+# row stays NEEDS_APPROVAL, and alone it holds the step there: the owner approves the gen-run, procedural rows never do.
 spec_table approved "$HEAD
 | tex.flame | flame | gen-run | | |
 | tex.noise | noise | | | |"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && [ "$(row tex.noise .state)" = TODO ] \
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = TODO ] && [ "$(row tex.noise .state)" = TODO ] && [ "$(row tex.flame .state)" = NEEDS_APPROVAL ] \
+  && ok "textures: an unmade procedural row keeps the step TODO while the gen row stays NEEDS_APPROVAL" || no "textures unmade procedural: rc=$rc $(steps) $(rows)"
+spec_table approved "$HEAD
+| tex.flame | flame | gen-run | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && [ "$(row tex.flame .state)" = NEEDS_APPROVAL ] \
   && ok "textures: NEEDS_APPROVAL comes from the gen row alone" || no "textures approval only gen: rc=$rc $(steps) $(rows)"
+# A procedural row is DONE once spec.textures holds a texture with its id whose file and provenance bind; the step follows.
+spec_table approved "$HEAD
+| tex.noise | noise | | | |"
+py - "$W/done" <<'PY'
+import hashlib, json, pathlib, re, sys
+base = pathlib.Path(sys.argv[1]); path = base / 'authoring/vfx/specs/fire-bolt.md'
+text = path.read_text(encoding='utf-8')
+head = re.search(r'---json\s*\n(.*?)\n---', text, re.S)
+obj = json.loads(head.group(1))
+texture = base / 'project/Effects/FireBolt/noise.png'
+texture.write_bytes(b'synthetic procedural data-map fixture')
+digest = hashlib.sha256(texture.read_bytes()).hexdigest()
+texture.with_suffix('.provenance.json').write_text(json.dumps({'generator': 'fixture', 'version': '1', 'params': {}, 'sha256': digest}))
+obj['spec']['textures'] = [{'id': 'tex.noise', 'source': 'procedural', 'path': 'Effects/FireBolt/noise.png', 'sha256': digest, 'provenance': 'Effects/FireBolt/noise.provenance.json'}]
+path.write_text('---json\n' + json.dumps(obj, indent=1) + '\n---' + text[head.end():], encoding='utf-8')
+PY
+wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(row tex.noise .state)" = DONE ] && [ "$(q '.steps[1].state')" = DONE ] \
+  && ok "textures: a procedural row bound by its texture and provenance is DONE and so is the step" \
+  || no "textures bound procedural row: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
 # A gen row that cites an approved gen-run (AGEN id in the row) is DONE.
 spec_table approved "$HEAD
 | tex.flame | flame | gen-run | vfx-sprite | AGEN-fire-bolt-glow-001 |"; wplan; rc=$?
