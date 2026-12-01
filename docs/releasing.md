@@ -30,4 +30,9 @@ absent locally and on origin, HEAD == origin/main, clean); 4. `tests/run-all.sh 
 5. `git tag -a vX.Y.Z -m "rpg-factory X.Y.Z"`;
 6. `python3 -B scripts/release-check.py --verify-tag` (annotated, message, points to HEAD, VERSION at the tag);
 7. push the tag, `python3 -B scripts/release-check.py --verify-tag --notes > notes.md` and
-`gh release create vX.Y.Z --verify-tag -F notes.md`.
+`gh release create vX.Y.Z --verify-tag -F notes.md`. Long case: GitHub rejects a release body over 125000 characters
+(HTTP 422, hit by 1.10.0), so a section over the script's budget prints a short body (the summary paragraph and a
+pointer to the `## [X.Y.Z]` section of `CHANGELOG.md` at the tag and to the attached full notes; stderr says which form
+was printed). Always pass `--notes-file` to a path outside the checkout and attach that file as the release asset:
+`python3 -B scripts/release-check.py --verify-tag --notes --notes-file "$TMP/rpg-factory-X.Y.Z-notes.md" > notes.md`
+and `gh release create vX.Y.Z --verify-tag -F notes.md "$TMP/rpg-factory-X.Y.Z-notes.md"`.
