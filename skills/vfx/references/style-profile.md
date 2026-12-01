@@ -31,7 +31,7 @@ Schema: `docs/schemas/kinds/vfx-style.schema.json`; skeleton: `templates/vfx/vfx
 | `textures` | `max_size`, `flipbook_grids`, `channel_packing`, `color_space`, `linear_textures` | `texture-size`, `texture-flipbook-grid`, `texture-color-space` |
 | `outputs` | allowed output context `types`, `blend_modes`, `shaders` (globs) | `output-type`, `blend-mode`, `shader` |
 | `budgets` | per platform id: `max_alive_particles`, `max_systems`, `max_texture_memory_bytes` | `budget-capacity`, `budget-alive`, `budget-systems`, `budget-texture-memory` |
-| `capture` | `camera` (`gameplay`, `close`, `side`), `lighting` (`day`, `dusk`, `night`), `seed` | `capture-conditions` |
+| `capture` | `camera` (`gameplay`, `close`, `side`, `client`: the IndieRPGMMOAdventure gameplay camera, follow offset (0, 10, -8) looking at the target, perspective, vertical FOV 60), `lighting` (`day`, `dusk`, `night`), `seed` | `capture-conditions` |
 | `layer_count` (optional) | `primary`, `secondary`, `ambient`: `min`/`max` render layers of an effect of that importance tier | `layer-count` |
 | `value_structure` (optional) | `min_core_to_fringe_ratio` (at least 1): core luminance over fringe luminance | `value-structure` |
 | `white_reserved` (optional) | `max_near_white_fraction` of the lit pixels; `max_outside_core_fraction` (default 0) of near-white outside the core | `white-reserved` |

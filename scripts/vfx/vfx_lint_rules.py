@@ -15,9 +15,13 @@ Conventions (com.cuvara.vfx Documentation~/AUTHORING.md, CAPTURE.md and Schemas~
 - the recipe hash is the SHA-256 of the recipe file bytes (inspect recipe.sha256, capture recipe_sha256).
 
 Capture v2 statistics (cuvara.vfx-capture/1 stats.json; mirror docs/schemas/vfx-capture.schema.json). capture-v2 in
-UnityVFX (5acbf99) emits exactly these names. Every field and subfield is optional: a measure the capture could not
-take is left out, never written as a placeholder, and its row is NOT_AVAILABLE (WARN when only some budgeted tiers
-lack it; per-tier overdraw is left out for six-way lit outputs, which URP cannot debug-render):
+UnityVFX (5acbf99) emits exactly these names. Every capture v2 field (a top-level object) is optional: a measure the
+capture could not take is left out, never written as a placeholder, and its row is NOT_AVAILABLE (WARN when only some
+budgeted tiers lack it; per-tier overdraw is left out for six-way lit outputs, which URP cannot debug-render). Inside
+a present object the mirror keeps its required lists (docs/schemas/vfx-capture.schema.json): luminance requires core,
+lit_fraction, mean_lit, near_white_threshold, near_white_fraction, near_white_outside_core_fraction and histogram;
+colour entries require srgb; hit, stage and each sequence require their listed fields. Only luminance.fringe and the per-tier
+measures inside a quality pass (layers, gpu_ms, overdraw, draw_calls, ...) are optional subfields:
   luminance                                 measured over the High still frames against stage.png (a lit pixel has
                                             |dY'| >= 4/255; core = the lit pixels at or above the 80th percentile of
                                             their frame), in luma Y' = 0.2126 R' + 0.7152 G' + 0.0722 B' of the 8-bit

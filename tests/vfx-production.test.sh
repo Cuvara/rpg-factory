@@ -149,6 +149,10 @@ lite = json.loads(json.dumps(profile))
 for k in ("layer_count", "value_structure", "white_reserved", "value_bands", "brightness_area", "perf_budgets", "golden"):
     del lite[k]
 cases.append(("vfx-style schema accepts a profile without the optional capture v2 fields", errors(lite, style) == []))
+broken = json.loads(json.dumps(profile)); broken["capture"]["camera"] = "client"
+cases.append(("vfx-style schema accepts capture.camera client", errors(broken, style) == []))
+broken = json.loads(json.dumps(profile)); broken["capture"]["camera"] = "top"
+cases.append(("vfx-style schema rejects an unknown capture.camera", errors(broken, style) != []))
 # Loop timing and the gradient ramp order (task loop-lint): style timing.loop and element ramp_order, spec loop, asset texture use/gradient
 loop_profile = load(fx + "/style/loop-profile.json")
 cases.append(("loop-profile.json (timing.loop with the rev 3 bands) validates against vfx-style.schema.json", errors(loop_profile, style) == []))
@@ -626,6 +630,24 @@ lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/no-overdraw.stats.json"; rc=
   && [ "$(state_of budget-gpu-ms)" = PASS ] && [ "$(q '.counts.FAIL')" = 0 ] \
   && ok "lint stats without overdraw in every tier: budget-overdraw NOT_AVAILABLE naming the missing overdraw.p99, budget-gpu-ms still graded, no FAIL" \
   || no "lint no overdraw: rc=$rc overdraw=$(state_of budget-overdraw) gpu=$(state_of budget-gpu-ms) $(ev_of budget-overdraw)"
+# overdraw left out of one budgeted tier only (Low): WARN naming that tier, measured tiers still graded, no FAIL
+jq 'del(.quality_tiers.Low.overdraw)' "$L/good.stats.json" > "$TMP/low-no-overdraw.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/low-no-overdraw.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of budget-overdraw)" = WARN ] && ev_of budget-overdraw | grep -q 'windows Low: quality tier Low has no overdraw.p99' \
+  && ev_of budget-overdraw | grep -q 'windows High: overdraw p99' && [ "$(q '.counts.FAIL')" = 0 ] \
+  && ok "lint overdraw left out of the Low tier only: budget-overdraw WARN naming windows Low, the other tiers graded, no FAIL" \
+  || no "lint partial overdraw: rc=$rc overdraw=$(state_of budget-overdraw) $(ev_of budget-overdraw)"
+# a profile with capture.camera client (the schema allows it): capture-conditions PASS on a client capture, FAIL on another camera
+jq '.capture.camera = "client"' "$PROFILE" > "$TMP/client-profile.json"
+jq '.camera = "client"' "$L/good.stats.json" > "$TMP/client.stats.json"
+run "$STYLE" lint --style "$TMP/client-profile.json" --recipe "$G_R" --inspect "$G_I" --stats "$TMP/client.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of capture-conditions)" = PASS ] && ev_of capture-conditions | grep -q 'camera client' \
+  && ok "lint profile camera client against stats camera client: capture-conditions PASS" \
+  || no "lint client camera: rc=$rc cc=$(state_of capture-conditions) $(ev_of capture-conditions)"
+run "$STYLE" lint --style "$TMP/client-profile.json" --recipe "$G_R" --inspect "$G_I" --stats "$L/good.stats.json"
+[ "$(state_of capture-conditions)" = FAIL ] && ev_of capture-conditions | grep -q 'camera gameplay, profile client' \
+  && ok "lint profile camera client against stats camera gameplay: capture-conditions FAIL naming both" \
+  || no "lint client camera mismatch: cc=$(state_of capture-conditions) $(ev_of capture-conditions)"
 jq 'del(.luminance.fringe)' "$L/good.stats.json" > "$TMP/nofringe.stats.json"
 lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/nofringe.stats.json"; rc=$?
 [ $rc -eq 0 ] && [ "$(state_of value-structure)" = NOT_AVAILABLE ] && [ "$(state_of white-reserved)" = PASS ] && [ "$(q '.counts.FAIL')" = 0 ] \
