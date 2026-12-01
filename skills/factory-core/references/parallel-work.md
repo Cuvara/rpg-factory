@@ -50,6 +50,10 @@ run on Windows CI until it is listed in these three files, and a task without th
 - Tags and releases only with explicit release authorization from the user in the current task (`git-safety.md`
   rule 5, `.claude/CLAUDE.md` "Releases", `docs/releasing.md`): without it a task stops at READY_TO_TAG.
 - One mutating command per worktree at a time is `git-safety.md` rule 14.
+- **Signed approval commit** (delivery.md section 10 step 7): a person's gen-run approval through `approve-record`, the
+  run.md status line plus `approvals/AGEN-*/assetgen-approval-<rev>.json` in one signed commit and nothing else. The gate
+  takes it as its own step: no task review goes STALE and its files are not stray; integration QA reruns after it.
+  Reason: in vfx-showcase-effects such a commit made the texture tasks' reviews STALE and `approvals/` an unowned change.
 - Worktrees an Orca run created are removed with `orca worktree rm`, which also deletes the checked-out local branch
   when Orca can prove it is merged: merge a child into its parent first (delivery.md section 4, "Child worktrees").
 

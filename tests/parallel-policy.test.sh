@@ -372,10 +372,11 @@ s_mutate "harmless rewording outside a marker" PASS \
 s_mutate "harmless S-tier sentence about the task lead" PASS \
   'printf "\nFor an S-tier task the task lead reviews the code directly; one task lead per task.\n" >> "$F"'
 
-for dw_phrase in '--phase lead --resume' '--subtask <sid> --sha <HEAD>' 'approve-record' 'does not make a task review' \
-  'delta' 'at the integration HEAD'; do
+for dw_phrase in '--phase lead --resume' '--subtask <sid> --sha <HEAD>' 'signed approval commit' \
+  'no task review goes STALE' 'integration QA reruns' 'unless the later task' 'delta' 'at the integration HEAD'; do
   grep -qF -- "$dw_phrase" "$ROOT/$DW" && ok "$DW states: $dw_phrase" || no "$DW lacks: $dw_phrase"
 done
+grep -qF -- 'approve-record' "$ROOT/$PW" && ok "$PW states the approval-commit shape" || no "$PW lacks: approve-record"
 
 s_mutate "step 4 child exception dropped" "section 10 step 4 lacks the child exception: 'commits on its own child branch'" \
   'sed -i "s/the session commits on its own child branch only/the session works in the child/" "$F"'

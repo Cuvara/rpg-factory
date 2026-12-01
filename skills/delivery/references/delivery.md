@@ -84,8 +84,8 @@ each subtask with its commit, and the verify verdict (state, SHA, model).
   (plan `topic`: the `<type>/<area>/<topic>` integration branch). All the task's sessions run in it, except one
   placed in a child (below).
 - Only the dispatching tool creates worktrees: the run lead's handoff ("Orca visibility" below), an Orca child, or a
-  Claude Code agent with `isolation: "worktree"`; never a second clone. A task lead's dispatch without a task worktree
-  is an error.
+  Claude Code agent with `isolation: "worktree"`; never a second clone or nested repository. A task lead's dispatch
+  without a task worktree is an error.
 - Never edit another task's worktree. One mutating command per worktree at a time: parallel sub-sessions edit
   disjoint files and run no git write.
 - **No-worktree repos** (section 10; a root file in `no_worktree_markers` also marks one): the task lead runs on the
@@ -140,8 +140,8 @@ A dependent task with exactly one in-flight dependency starts from that dependen
 - Forms and notes: `docs/pipeline-cli.md` ("dispatch", "sync", "gate").
 
 **Same-repo tasks that share owned paths.** The later task's commits in a shared file make the earlier task's review
-STALE; `status` and `gate` name the later task. The remedy is a delta review of the earlier task at the integration HEAD,
-whose verdict note names the later task.
+STALE unless the later task's review covers them; `status` and `gate` name the later task. The remedy is a delta
+review of the earlier task at the integration HEAD, whose verdict note names the later task.
 
 ## 5. Orca (preferred coordinator when available)
 
@@ -350,9 +350,8 @@ One verify session reviews the whole task diff: a prose subtask written by the v
    (`dispatch ... --task integration:<repo> --phase qa --sha <head>`, "QA tiers" below); a no-worktree repo also per
    task. The worker fills `${CLAUDE_PLUGIN_ROOT}/templates/pipeline/qa-report.md`; the lead records the verdict.
 7. **READY_FOR_PR.** `gate plan.json` is a read-only report (`docs/pipeline-cli.md`, "gate"); fix each blocker and
-   re-run only the affected verify, review or QA. A person's signed gen-run approval made through `approve-record`
-   (the run.md status line plus `approvals/AGEN-*/assetgen-approval-<rev>.json`, one signed commit, nothing else) is
-   the gate's own step: it does not make a task review STALE and its files are not stray.
+   re-run only the affected verify, review or QA. A person's signed approval commit (shape: factory-core
+   parallel-work.md) is the gate's own step: no task review goes STALE, its files are not stray; integration QA reruns.
 8. **PR.** With plan `deliver: "pr"` and READY_FOR_PR, the run lead pushes the integration branch
    and opens the PR with the gate's commands, body = the final report (an exception to "push only on
    request"); merging stays with the user.
