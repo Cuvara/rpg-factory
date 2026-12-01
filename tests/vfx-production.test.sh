@@ -1021,6 +1021,25 @@ cp "$TMP/spec-approved.md" "$XSPEC"
 [ "$rc $e" = "1 0" ] && ok "approve-record --artifact: an approved vfx-spec edited after its record is refused (names another revision)" \
   || no "approve-record --artifact stale: $rc/$e $(head -c 300 "$TMP/err")"
 
+# -- the status edit is re-parsed: a front matter whose top-level status shares a line with other keys (flow style) and
+# whose nested status sits on its own line is never reported approved while the top-level status is not
+FLOW="$AX/vfx/directions/fire-bolt-flow.md"; cp "$FX/approve/flow-direction-review.md" "$FLOW"
+fm() { sed -e '1d' -e '$d' "$1"; }
+fm "$FLOW" | jq -S -c '.status = "approved"' > "$TMP/flow-expected.json"
+arec --artifact "$FLOW" --by fixture-approver --note "flow style" --registry "$AREG" --json; rc=$?
+FREV=$(xgit hash-object vfx/directions/fire-bolt-flow.md); FREC="$AX/approvals/VFX-direction-002/vfx-artifact-approval-$FREV.json"
+[ $rc -eq 0 ] && [ -f "$FREC" ] && [ "$(jq -r .rev "$FREC")" = "$FREV" ] \
+  && [ "$(fm "$FLOW" | jq -r .status)" = approved ] && [ "$(fm "$FLOW" | jq -r .spec.status)" = nested-keep ] \
+  && [ "$(fm "$FLOW" | jq -S -c .)" = "$(cat "$TMP/flow-expected.json")" ] \
+  && ok "approve-record --artifact: a flow-style front matter ends with the top-level status approved, the nested status unchanged, every other value equal; the record names those bytes" \
+  || no "approve-record --artifact flow-style rc=$rc $(head -c 300 "$TMP/err"; fm "$FLOW" | head -c 300)"
+FRD="$AX/vfx/references/fire-bolt-flow-status-fixture"; mkdir -p "$FRD"; cp "$FX/approve/flow-ref.json" "$FRD/ref.json"
+arec --reference "$FRD/ref.json" --by fixture-approver --registry "$AREG"; rc=$?; grep -q "is not the top-level status" "$TMP/err"; e=$?
+[ "$rc $e" = "1 0" ] && cmp -s "$FX/approve/flow-ref.json" "$FRD/ref.json" && [ ! -e "$AX/approvals/fire-bolt-flow-status-fixture" ] \
+  && ok "approve-record --reference: a ref.json whose status rewrite is ambiguous (nested status line, top-level status shares a line) is refused; file unchanged, no record written" \
+  || no "approve-record --reference flow-style: $rc/$e $(head -c 300 "$TMP/err"; ls "$AX/approvals/fire-bolt-flow-status-fixture" 2>&1)"
+rm -rf "$FRD"
+
 # -- nothing was written: fixtures, scripts and the state dir are byte for byte as before
 snapshot > "$TMP/after.txt"
 if cmp -s "$TMP/before.txt" "$TMP/after.txt"; then ok "no script wrote a file: fixtures, scripts and state dir unchanged ($(wc -l < "$TMP/after.txt") entries)"

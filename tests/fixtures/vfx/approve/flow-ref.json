@@ -1,0 +1,8 @@
+{"schema": "rpg-factory.vfx-reference/1", "id": "fire-bolt-flow-status-fixture", "effect": "fire-bolt", "phase": "contact", "status": "draft",
+  "frames": [
+    {
+      "file": "frame.png",
+      "status": "draft"
+    }
+  ]
+}

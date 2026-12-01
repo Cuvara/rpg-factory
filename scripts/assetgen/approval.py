@@ -145,7 +145,19 @@ def set_front_status(text):
         return None
     top = min(found, key=lambda x: (len(x.group(1)) - len(x.group(1).lstrip(" \t")), x.start()))
     start = m.start(1)
-    return text[:start + top.start()] + top.group(1) + '"approved"' + text[start + top.end():]
+    edited = text[:start + top.start()] + top.group(1) + '"approved"' + text[start + top.end():]
+    # the edit is trusted only when the re-parsed result is the old front matter with the top-level status approved
+    # and nothing else changed (a flow-style top-level status shares a line with another key, so the least indented
+    # status line on its own line can be a nested one)
+    try:
+        old = json.loads(m.group(1))
+        new_match = FRONT.match(edited)
+        new = json.loads(new_match.group(1)) if new_match else None
+    except ValueError:
+        return None
+    if not isinstance(old, dict) or new != dict(old, status="approved"):
+        return None
+    return edited
 
 
 def run_agents(front):
@@ -428,7 +440,16 @@ def prepare_vfx_reference(reference, by, reg, note=None, today=None, authoring=N
         if not found:
             raise ApprovalError('%s: no top-level "status" line to set' % shown)
         top = min(found, key=lambda m: (len(m.group(1)) - len(m.group(1).lstrip(" \t")), m.start()))
-        data = (text[:top.start()] + top.group(1) + '"approved"' + text[top.end():]).encode("utf-8")
+        edited = text[:top.start()] + top.group(1) + '"approved"' + text[top.end():]
+        try:
+            ok = json.loads(edited) == dict(obj, status="approved")
+        except ValueError:
+            ok = False
+        if not ok:
+            raise ApprovalError('%s: the "status" line found is not the top-level status (a nested status line, or the '
+                                'top-level one shares a line with another key): put the top-level "status" on its own '
+                                "line, least indented" % shown)
+        data = edited.encode("utf-8")
     rev = blob_rev(root, relpath.replace(os.sep, "/"), data)
     record = {"artifact": rid, "gate": REF_GATE, "scope": "vfx", "rev": rev, "date": today, "by": by,
               "note": note.strip() if isinstance(note, str) and note.strip() else None}
