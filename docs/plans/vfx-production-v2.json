@@ -207,6 +207,37 @@
       ]
     },
     {
+      "id": "loop-lint",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "two schema fields and a lint row with fixtures",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Follow-ups found by pilot-specs against VFX-style-001 rev 3 (game-authoring vfx/style/realistic.md): (1) a timing.loop field in the vfx-style kind schema and the vfx-spec timing (loop period, fade-in, fade-out, steady-state brightness) and a lint row in scripts/vfx/vfx_lint_rules.py so a looping effect is graded on its loop instead of the one-shot timing-ratios row (timing-ratios FAILs every loop recipe today); (2) a gradient ramp-order field for luminance-only textures (a texture used as luminance and coloured from a profile ramp names the ramp and its order), read by vfx-asset-textures and the lint. Fixtures and tests for loop PASS/FAIL and ramp-order PASS/FAIL. Changelog fragment.",
+      "paths": [
+        "docs/schemas/kinds/vfx-style.schema.json",
+        "docs/schemas/kinds/vfx-spec.schema.json",
+        "scripts/vfx/vfx_lint_rules.py",
+        "scripts/vfx/vfx_style.py",
+        "scripts/checks/domains/vfx.py",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-loop-lint.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "flow"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "acceptance": [
+        "a looping recipe with a valid timing.loop passes the loop row and is not graded by timing-ratios; a broken loop FAILs",
+        "a luminance texture without a ramp-order FAILs; with one it passes"
+      ]
+    },
+    {
       "id": "references",
       "repo": "authoring",
       "kind": "design",
@@ -503,7 +534,8 @@
       "deps": [
         "pilot-fireball",
         "pilot-specs",
-        "flow"
+        "flow",
+        "loop-lint"
       ],
       "checks": [
         "python .github/scripts/check_metas.py and the recipe and effect schema lint",
