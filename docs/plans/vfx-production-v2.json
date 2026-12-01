@@ -230,7 +230,8 @@
         "registry/core.json",
         "registry.json",
         "skills/vfx/references/style-profile.md",
-        "design.json"
+        "docs/schemas/kinds/vfx-asset.schema.json",
+        "registry/domains/design.json"
       ],
       "exclusions": [],
       "deps": [
