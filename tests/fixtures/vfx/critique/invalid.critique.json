@@ -197,7 +197,43 @@
         "frame": "frame-00.50.png"
       },
       "note": "Synthetic capture/reference comparison for checklist B13"
+    },
+    {
+      "id": "A7",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A7"
+    },
+    {
+      "id": "A8",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A8"
+    },
+    {
+      "id": "B15",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B15"
+    },
+    {
+      "id": "B16",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B16"
     }
   ],
-  "stats_hash": "dd656343db328f42181b874642927b664663d80e785325df6e9217cead5b9f2f"
+  "stats_hash": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a"
 }

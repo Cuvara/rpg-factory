@@ -192,6 +192,42 @@
         "number": 1,
         "unit": "synthetic fixture"
       }
+    },
+    {
+      "id": "A7",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A7"
+    },
+    {
+      "id": "A8",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A8"
+    },
+    {
+      "id": "B15",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B15"
+    },
+    {
+      "id": "B16",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B16"
     }
   ]
 }

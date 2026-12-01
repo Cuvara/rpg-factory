@@ -2,7 +2,7 @@
   "artifact": "VFX-asset-001",
   "gate": "vfx-visual-review",
   "scope": "vfx",
-  "rev": "ea377a2481d61f1562148b447ba5c765615e95f2",
+  "rev": "8d663fe415d54ed51b02f563affc7ea2cd733d63",
   "date": "2026-11-30",
   "by": "Fixture Person",
   "note": "Synthetic current-revision review fixture; not a production approval."

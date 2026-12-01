@@ -67,9 +67,10 @@ for value in (float('nan'),float('inf'),-1,2.5):
     except Exception: numeric_failures.append('Unity invalid numeric budget '+str(value)+' crashed')
 if numeric_failures: print('FAIL '+', '.join(numeric_failures),file=sys.stderr)
 assert not numeric_failures, 'invalid numeric budgets or stats were accepted'
+orig_events=list(ctx.registry['domains']['vfx']['engineering_event_ids'])
 ctx.registry['domains']['vfx']['engineering_event_ids']=['EVT-combat-hit']
 event_spec=json.loads(json.dumps(valid)); event_spec['spec']['triggers']=['EVT-combat-hit']; assert states(event_spec)['vfx-triggers']=='PASS'
-ctx.registry['domains']['vfx']['engineering_event_ids']=registry['domains']['vfx']['engineering_event_ids']
+ctx.registry['domains']['vfx']['engineering_event_ids']=orig_events
 gameplay_spec=json.loads(json.dumps(valid)); gameplay_spec['spec']['triggers']=['GAME_EVENT_TYPE_ABILITY_CAST']; assert states(gameplay_spec)['vfx-triggers']=='PASS'
 unknown_event_spec=json.loads(json.dumps(valid)); unknown_event_spec['spec']['triggers']=['GAME_EVENT_TYPE_NOT_REAL']; assert states(unknown_event_spec)['vfx-triggers']=='FAIL'
 ctx.artifacts['UI-cue-001']=('ui/specs/cue.json',{'domain':'ui'})
@@ -169,7 +170,7 @@ bad=clone(good); bad['spec']['capture']['contact_sheet_hash']='4'*64; expect('ca
 bad=clone(good); bad['spec']['capture']['stats_hash']='XYZ'; expect('capture malformed',state(bad,'vfx-asset-capture'),'FAIL')
 bad=clone(good); bad['spec']['capture']['seed']=-1; expect('capture seed malformed',state(bad,'vfx-asset-capture'),'FAIL')
 expect('capture without project roots',state(good,'vfx-asset-capture',ctx_for(roots=False)),'PASS')
-prefab=clone(fasset); prefab['spec']['asset_path']='Assets/VFX/a.prefab'
+prefab=clone(fasset); prefab['spec']['asset_path']='Assets/VFX/a.prefab'; prefab['spec'].pop('capture',None)
 expect('prefab without capture',state(prefab,'vfx-asset-capture'),None)
 expect('prefab visual review',state(prefab,'vfx-visual-review'),'HUMAN_REQUIRED')
 assert any('vfx-visual-review' in x for x in reasons(prefab,'vfx-visual-review'))
@@ -273,12 +274,12 @@ def critiqued(name,status=None,src=None):
     if status: a['status']=status
     return a
 expect('critique fixtures valid against the schema',{p.name:bool(plugin._schema_errors(json.loads(p.read_text(encoding='utf-8')),'vfx-critique.schema.json')) for p in sorted(crit.glob('*.json'))},
-       {p.name:p.name in {'invalid.critique.json','missing-hash.critique.json'} for p in sorted(crit.glob('*.json'))})
+       {p.name:p.name in {'bad-independence.critique.json','invalid.critique.json','missing-hash.critique.json'} for p in sorted(crit.glob('*.json'))})
 expect('critique good',state(critiqued('good.critique.json'),'vfx-critique'),'PASS')
 checklist=plugin._schema_doc('vfx-critique.schema.json')['$defs']['required_rows']['const']
 documented=re.findall(r'^- \*\*([AB]\d+)\b',(root/'skills/vfx-graph/references/critique.md').read_text(encoding='utf-8'),re.M)
 expect('critique checklist matches the fixed A/B ids and tiers',checklist,{rid:rid[0] for rid in documented})
-expect('critique checklist contains six A and fourteen B rows',len(checklist),20)
+expect('critique checklist contains eight A and sixteen B rows',len(checklist),24)
 expect('critique omitted row fixture',state(critiqued('omitted-row.critique.json'),'vfx-critique'),'FAIL')
 expect('critique tier demotion fixture',state(critiqued('tier-demotion.critique.json'),'vfx-critique'),'FAIL')
 baseline=json.loads((crit/'good.critique.json').read_text(encoding='utf-8'))
@@ -320,8 +321,9 @@ src=json.loads((crit/'good.critique.json').read_text(encoding='utf-8')); src['gr
 expect('critique with an empty grader',state(critiqued('empty-grader.critique.json',src=src),'vfx-critique'),'FAIL')
 src=json.loads((crit/'good.critique.json').read_text(encoding='utf-8')); src['rows'][2]['grade']='WARN'
 expect('critique WARN row',state(critiqued('warn.critique.json',src=src),'vfx-critique'),'WARN')
-expect('no critique past draft',state(good,'vfx-critique'),'FAIL')
-expect('no critique at draft',state(draft,'vfx-critique'),'WARN')
+nocrit=clone(good); nocrit['spec'].pop('critique',None); nocrit_draft=clone(nocrit); nocrit_draft['status']='draft'
+expect('no critique past draft',state(nocrit,'vfx-critique'),'FAIL')
+expect('no critique at draft',state(nocrit_draft,'vfx-critique'),'WARN')
 bad=clone(good); bad['spec']['critique']={'path':'absent.critique.json','sha256':'8'*64}; expect('critique not found',state(bad,'vfx-critique'),'NOT_AVAILABLE')
 expect('critique without project roots',state(critiqued('good.critique.json'),'vfx-critique',ctx_for(roots=False)),'NOT_AVAILABLE')
 bad=clone(good); bad['spec']['critique']={'path':'','sha256':'XYZ'}; expect('critique record malformed',state(bad,'vfx-critique'),'FAIL')

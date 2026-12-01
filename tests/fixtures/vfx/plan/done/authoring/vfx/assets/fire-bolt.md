@@ -43,7 +43,7 @@
     ],
     "critique": {
       "path": "Captures/FireBolt/seed-1234-gameplay-dusk/critique.json",
-      "sha256": "8683dbd0e7e7cc4adf4743890fff38cd4ef0ee2858b00166fa3d3acd42728a1d"
+      "sha256": "55998da18fe44f6f04e3f6d55f405376cc2b95254c1e57b853029259a7af5b3c"
     },
     "lint": {
       "state": "WARN",
