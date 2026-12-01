@@ -1040,6 +1040,92 @@ arec --reference "$FRD/ref.json" --by fixture-approver --registry "$AREG"; rc=$?
   || no "approve-record --reference flow-style: $rc/$e $(head -c 300 "$TMP/err"; ls "$AX/approvals/fire-bolt-flow-status-fixture" 2>&1)"
 rm -rf "$FRD"
 
+# -- approval.py repin: upstream pins are exact blob ids that include the status line, so approving an upstream changes its
+# blob and the document pinned to it is stale until repin rewrites the rev (and only the rev) to the current blob.
+RP="$AW/repin"; mkdir -p "$RP/vfx/style" "$RP/vfx/directions"; RF="$FX/approve/repin"
+cp "$RF/style.md" "$RP/vfx/style/vfx-style.md"; cp "$RF/direction.md" "$RP/vfx/directions/direction.md"
+rgit() { git -C "$RP" -c commit.gpgsign=false -c core.autocrlf=false "$@"; }
+rgit init -q && rgit config user.name "Fixture Person" && rgit config user.email fixture@example.invalid \
+  && rgit add -A && rgit commit -qm "fixture repin repo" || no "repin: git fixture repo"
+fmj() { awk 'NR > 1 && /^---/ { exit } NR > 1' "$1"; }  # the front JSON only (fm also keeps a document body)
+rpn() { host "$APPROVAL" repin "$@" > "$TMP/o.txt" 2>"$TMP/err"; }
+OLDREV=0000000000000000000000000000000000000001; RDIR="$RP/vfx/directions/direction.md"
+# the profile goes review -> approved: its blob changes; the direction still pins the old one
+sed 's/"status": "review"/"status": "approved"/' "$RF/style.md" > "$RP/vfx/style/vfx-style.md"
+SBLOB=$(rgit hash-object vfx/style/vfx-style.md)
+rpn --authoring "$RP" "$RDIR"; rc=$?
+sed "s/$OLDREV/$SBLOB/" "$RF/direction.md" > "$TMP/direction-expected.md"
+[ $rc -eq 0 ] && cmp -s "$RDIR" "$TMP/direction-expected.md" \
+  && grep -q "^vfx/directions/direction.md: VFX-style-001 00000000 -> ${SBLOB:0:8}\$" "$TMP/o.txt" \
+  && [ "$(rgit diff --numstat -- vfx/directions/direction.md | awk '{print $1 "/" $2}')" = "1/1" ] \
+  && ok "repin: the direction's upstream rev becomes the profile's current blob; only that line changes, one line printed" \
+  || no "repin rewrite rc=$rc $(head -c 300 "$TMP/err" "$TMP/o.txt"; rgit diff --stat)"
+cp "$RDIR" "$TMP/direction-repinned.md"
+rpn --authoring "$RP" "$RDIR"; rc=$?
+[ $rc -eq 0 ] && [ "$(cat "$TMP/o.txt")" = unchanged ] && cmp -s "$RDIR" "$TMP/direction-repinned.md" \
+  && ok "repin: a second run prints unchanged and leaves the file byte for byte as it was" \
+  || no "repin idempotency rc=$rc $(head -c 300 "$TMP/err" "$TMP/o.txt")"
+[ "$(fmj "$RDIR" | jq -r .status)" = review ] && [ ! -e "$RP/approvals" ] \
+  && ok "repin: the direction's status is untouched and no approval record is written" \
+  || no "repin touched a status or wrote a record: $(ls "$RP/approvals" 2>&1)"
+# the authoring root defaults to the file's git work tree
+sed "s/$SBLOB/$OLDREV/" "$RDIR" > "$TMP/direction-stale.md"; cp "$TMP/direction-stale.md" "$RDIR"
+rpn "$RDIR"; rc=$?
+[ $rc -eq 0 ] && cmp -s "$RDIR" "$TMP/direction-repinned.md" \
+  && ok "repin: without --authoring the root is the file's git work tree" \
+  || no "repin default root rc=$rc $(head -c 300 "$TMP/err" "$TMP/o.txt")"
+# CRLF line endings stay: only the rev characters change (bytes built with python3: MSYS sed text mode strips CR)
+py - "$RF/direction.md" "$RDIR" "$TMP/direction-crlf-expected.md" "$OLDREV" "$SBLOB" <<'PY2'
+import sys
+src, dst, exp, old, new = sys.argv[1:6]
+raw = open(src, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+open(dst, "wb").write(raw)
+open(exp, "wb").write(raw.replace(old.encode(), new.encode()))
+PY2
+rpn --authoring "$RP" "$RDIR"; rc=$?
+NCR=$(tr -cd '\r' < "$RDIR" | wc -c); NLF=$(tr -cd '\n' < "$RDIR" | wc -c)
+[ $rc -eq 0 ] && cmp -s "$RDIR" "$TMP/direction-crlf-expected.md" && [ "$NCR" -gt 0 ] && [ "$NCR" = "$NLF" ] \
+  && ok "repin: a CRLF document keeps its line endings; only the rev changes ($NCR CR in $NLF lines)" \
+  || no "repin CRLF rc=$rc CR=$NCR LF=$NLF $(head -c 300 "$TMP/err" "$TMP/o.txt")"
+cp "$TMP/direction-repinned.md" "$RDIR"
+# refusals write nothing: an unknown upstream id (the known pin of the same file stays stale too), no front JSON, a duplicate id
+cp "$RF/direction-unknown.md" "$RP/vfx/directions/direction-unknown.md"; cp "$RF/no-front.md" "$RP/vfx/directions/no-front.md"
+rpn --authoring "$RP" "$RP/vfx/directions/direction-unknown.md"; rc1=$?; grep -q "upstream id VFX-ghost-999 resolves to no document" "$TMP/err"; e1=$?
+cmp -s "$RF/direction-unknown.md" "$RP/vfx/directions/direction-unknown.md"; c1=$?
+rpn --authoring "$RP" "$RP/vfx/directions/no-front.md"; rc2=$?; grep -q "no ---json front matter" "$TMP/err"; e2=$?
+cp "$RP/vfx/style/vfx-style.md" "$RP/vfx/style/vfx-style-copy.md"
+rpn --authoring "$RP" "$RDIR"; rc3=$?; grep -q "upstream id VFX-style-001 resolves to more than one document" "$TMP/err"; e3=$?
+cmp -s "$TMP/direction-repinned.md" "$RDIR"; c3=$?
+rm -f "$RP/vfx/style/vfx-style-copy.md" "$RP/vfx/directions/direction-unknown.md" "$RP/vfx/directions/no-front.md"
+[ "$rc1 $e1 $c1 $rc2 $e2 $rc3 $e3 $c3" = "1 0 0 1 0 1 0 0" ] \
+  && ok "repin: an unknown upstream id, a file without front JSON and a duplicate id exit 1 with a clear message; nothing is written" \
+  || no "repin refusals: $rc1 $e1 $c1 $rc2 $e2 $rc3 $e3 $c3 $(head -c 300 "$TMP/err")"
+# a refusal on the second FILE writes nothing, not even the first FILE's edit (every text is computed before the first write)
+cp "$TMP/direction-stale.md" "$RDIR"; cp "$RF/direction-unknown.md" "$RP/vfx/directions/direction-unknown.md"
+rpn --authoring "$RP" "$RDIR" "$RP/vfx/directions/direction-unknown.md"; rc=$?; grep -q "upstream id VFX-ghost-999 resolves to no document" "$TMP/err"; e=$?
+cmp -s "$TMP/direction-stale.md" "$RDIR"; c=$?; cmp -s "$RF/direction-unknown.md" "$RP/vfx/directions/direction-unknown.md"; c2=$?
+[ "$rc $e $c $c2" = "1 0 0 0" ] \
+  && ok "repin: when the second FILE is refused the first stays unchanged (nothing is written)" \
+  || no "repin partial write: $rc $e $c $c2 $(head -c 300 "$TMP/err")"
+rm -f "$RP/vfx/directions/direction-unknown.md"; cp "$TMP/direction-repinned.md" "$RDIR"
+rpn; rc=$?
+[ $rc -eq 2 ] && ok "repin: no FILE is a usage error (exit 2)" || no "repin without FILE: exit $rc"
+
+# chaining: the second FILE pins the first, whose status was edited and whose own rev moves in the same call; the second
+# FILE is pinned to the first's edited blob (the bytes repin writes), not to the blob on disk before the call
+SPD="$RP/vfx/specs"; SPF="$SPD/spec.md"; mkdir -p "$SPD"; cp "$RF/spec.md" "$SPF"
+sed 's/"status": "review"/"status": "approved"/' "$TMP/direction-stale.md" > "$RDIR"
+PREBLOB=$(rgit hash-object vfx/directions/direction.md)
+rpn --authoring "$RP" "$RDIR" "$SPF"; rc=$?
+DBLOB=$(rgit hash-object vfx/directions/direction.md)
+sed "s/0000000000000000000000000000000000000003/$DBLOB/" "$RF/spec.md" > "$TMP/spec-expected.md"
+[ $rc -eq 0 ] && [ "$DBLOB" != "$PREBLOB" ] && [ "$(fm "$RDIR" | jq -r '.upstream[0].rev')" = "$SBLOB" ] \
+  && [ "$(fm "$RDIR" | jq -r .status)" = approved ] && cmp -s "$SPF" "$TMP/spec-expected.md" \
+  && [ "$(wc -l < "$TMP/o.txt" | tr -d ' ')" = 2 ] && grep -q "^vfx/specs/spec.md: VFX-direction-001 00000000 -> ${DBLOB:0:8}\$" "$TMP/o.txt" \
+  && ok "repin: a FILE that pins an earlier FILE of the same call is pinned to that FILE's edited blob" \
+  || no "repin chaining rc=$rc pre=$PREBLOB post=$DBLOB $(head -c 300 "$TMP/err" "$TMP/o.txt")"
+rm -rf "$SPD"; cp "$TMP/direction-repinned.md" "$RDIR"
+
 # -- nothing was written: fixtures, scripts and the state dir are byte for byte as before
 snapshot > "$TMP/after.txt"
 if cmp -s "$TMP/before.txt" "$TMP/after.txt"; then ok "no script wrote a file: fixtures, scripts and state dir unchanged ($(wc -l < "$TMP/after.txt") entries)"

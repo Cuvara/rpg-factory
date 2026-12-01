@@ -28,7 +28,7 @@ The look, readability, overdraw and frame time of an effect always stay `HUMAN_R
 
 ## Human gates and the Sandbox exemption
 
-`domains.vfx.human_gates` lists `vfx-visual-review`. The Unity gates `unity-batch` and `unity-asset-edit` cover the user's Unity projects; the agent-owned UnityVFX `Sandbox~` project (module `unityvfx.sandbox`) is exempt, so agents open, build, capture and test effects there without asking. The wording changed, not what the gates match.
+`domains.vfx.human_gates` lists `vfx-visual-review`, `vfx-reference-approval` and `vfx-artifact-approval`. Artifacts are approved top-down (profile, directions, specs, assets) with a re-pin between levels: see `skills/vfx/references/production-loop.md`, "Approval after the owner's yes". The Unity gates `unity-batch` and `unity-asset-edit` cover the user's Unity projects; the agent-owned UnityVFX `Sandbox~` project (module `unityvfx.sandbox`) is exempt, so agents open, build, capture and test effects there without asking. The wording changed, not what the gates match.
 
 ## Showcase event ids
 

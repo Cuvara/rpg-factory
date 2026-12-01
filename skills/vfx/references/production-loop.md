@@ -144,7 +144,8 @@ WARNs while the record is a draft and FAILs past it. Look, readability, overdraw
 
 ## Approval after the owner's yes
 
-Two steps end at the owner: `look-target` and `review`. In both the owner gives an explicit yes in chat and does
+Three gates end at the owner: `vfx-reference-approval` (`look-target`), `vfx-artifact-approval` (the `style`, direction
+and spec approvals) and `vfx-visual-review` (`review`). At each the owner gives an explicit yes in chat and does
 nothing else. Then the run lead (not a worker, not the critic, not the builder) records the yes and commits it:
 
 1. Record it in the authoring repo.
@@ -180,6 +181,20 @@ nothing else. Then the run lead (not a worker, not the critic, not the builder) 
    has no `Co-Authored-By` trailer naming an agent: `artifact-trace` rejects such an approval commit. Until that
    commit the checks report "approval present but not committed/signed". Do not edit the artifact or the record
    before it.
+
+### Approval order (top-down)
+
+Upstream pins are exact git blob ids that include the status line, so approving an upstream document changes its blob
+and makes every downstream pin stale. The lifecycle of vfx-style, vfx-direction, vfx-spec and vfx-asset is `draft`,
+`review`, `approved` (then `in-implementation`, `verified`, `released`; registry `artifact_lifecycles`). Approve
+top-down, one level per signed commit, and never move `draft` to `approved` in one commit:
+
+1. Profile: set status `review`, commit; then `approve-record --artifact` on the profile, signed commit.
+2. Directions: `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/approval.py repin <direction files>` (rewrites each
+   upstream rev to the current blob of that upstream id), set `review`, commit; then `approve-record --artifact`
+   on each, signed commit.
+3. Specs: `repin` the spec files, set `review`, commit; then `approve-record --artifact` on each, signed commit.
+4. Assets: `repin` the asset files; they reach `approved` only through the `review` gate after the Play-mode yes.
 
 Never tell the owner to commit, sign or run a command. Without the yes nothing is approved; a yes for one revision
 does not cover another.

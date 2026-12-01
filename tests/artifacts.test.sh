@@ -373,5 +373,65 @@ while IFS= read -r ap_line; do
   esac
 done <<< "$approver_out"
 [ -n "$approver_out" ] || bad 'approver registry cases produced no output'
+# artifact-quality grades the lifecycle row by the kind's registry transitions: a kind that defines review keeps review
+# (draft -> review -> approved legal, draft -> approved in one commit illegal); only a kind without review keeps the
+# deprecated-state alias review -> proposed.
+Q="$T/quality"; mkdir -p "$Q"
+quality_out=$(python3 - "$ROOT" "$Q" 2>&1 <<'PY'
+import json, pathlib, subprocess, sys
+root=pathlib.Path(sys.argv[1]); q=pathlib.Path(sys.argv[2])
+def run(*a): subprocess.run(['git','-C',str(q/'repo'),*a],check=True,capture_output=True)
+def case(name, cond, detail=''):
+    print(('PASS ' if cond else 'FAIL ')+name+('' if cond else ': '+str(detail)))
+def rows(reg, check='lifecycle'):
+    out=subprocess.run([sys.executable,'-B',str(root/'scripts/checks/artifact-quality.py'),str(q/'repo'),'--registry',str(q/reg),'--json'],capture_output=True,text=True,encoding='utf-8')
+    return [r for r in json.loads(out.stdout)['results'] if r['check']==check]
+with_review={"domains":{"fixture":{"artifact_kinds":["spec"]}},"artifact_lifecycles":{"spec":{"states":["draft","review","approved"],"transitions":{"draft":["review"],"review":["approved"],"approved":[]},"requirements":{}}}}
+without_review={"domains":{"fixture":{"artifact_kinds":["spec"]}},"artifact_lifecycles":{"spec":{"states":["draft","proposed","reviewed","approved"],"transitions":{"draft":["proposed"],"proposed":["reviewed"],"reviewed":["approved"],"approved":[]},"requirements":{}}}}
+(q/'with.json').write_text(json.dumps(with_review)); (q/'without.json').write_text(json.dumps(without_review))
+(q/'repo').mkdir(exist_ok=True); run('init','-q','-b','main'); run('config','user.name','Fixture'); run('config','user.email','fixture@example.test')
+art=q/'repo'/'spec.artifact.json'
+def commit(status, msg, acceptance=({"id":"AC1","text":"Works","verify":"review"},)):
+    art.write_text(json.dumps({"id":"FX-quality-001","kind":"spec","domain":"fixture","status":status,"title":"Quality fixture","upstream":[],"acceptance":list(acceptance),"trace":[]}))
+    run('add','spec.artifact.json'); run('commit','-qm',msg)
+commit('draft','draft'); commit('review','review')
+r=rows('with.json')
+case('quality: draft -> review passes for a kind that defines review', len(r)==1 and r[0]['state']=='PASS' and r[0]['reasons']==[], r)
+commit('approved','approved')
+r=rows('with.json')
+case('quality: review -> approved passes the lifecycle row by the registry transitions', len(r)==1 and r[0]['state']=='PASS' and r[0]['reasons']==[], r)
+case('quality: no deprecated-state WARN for a kind that defines review', not [x for x in rows('with.json') if x['state']=='WARN'], rows('with.json'))
+# a transition the registry forbids still FAILs: approved -> review is not in the transitions
+commit('review','back to review')
+r=rows('with.json')
+case('quality: approved -> review (forbidden by the registry) FAILs', any(x['state']=='FAIL' and 'illegal transition approved -> review' in x['reasons'] for x in r), r)
+# draft -> approved in one commit is forbidden by the lifecycle
+run('checkout','-q','--orphan','one'); run('rm','-rfq','.'); commit('draft','draft2'); commit('approved','skip review')
+r=rows('with.json')
+case('quality: draft -> approved in one commit FAILs', any(x['state']=='FAIL' and 'illegal transition draft -> approved' in x['reasons'] for x in r), r)
+# a kind without review keeps the deprecated-state alias and grades review as proposed
+run('checkout','-q','--orphan','legacy'); run('rm','-rfq','.'); commit('draft','draft3'); commit('review','legacy review')
+r=rows('without.json')
+case('quality: a kind without review keeps the review -> proposed WARN', any(x['state']=='WARN' and x['reasons']==['deprecated-state review -> proposed'] for x in r), r)
+case('quality: a kind without review grades draft -> review as draft -> proposed (no FAIL)', not [x for x in r if x['state']=='FAIL'], r)
+# a review artifact keeps the proposed requirements when the lifecycle defines none for review: acceptance is required
+req_review=json.loads(json.dumps(with_review)); req_review['artifact_lifecycles']['spec']['requirements']={"proposed":{"acceptance":True}}
+(q/'req.json').write_text(json.dumps(req_review))
+run('checkout','-q','--orphan','req-empty'); run('rm','-rfq','.'); commit('draft','draft4'); commit('review','review without acceptance',acceptance=())
+r=rows('req.json')
+case('quality: a review artifact without acceptance FAILs for a kind that defines review', any(x['state']=='FAIL' and 'acceptance criteria required' in x['reasons'] for x in r), r)
+case('quality: a review artifact without acceptance has no illegal transition', not [x for x in r if any('illegal transition' in y for y in x['reasons'])], r)
+run('checkout','-q','--orphan','req-full'); run('rm','-rfq','.'); commit('draft','draft5'); commit('review','review with acceptance')
+r=rows('req.json')
+case('quality: a review artifact with acceptance passes the lifecycle row', len(r)==1 and r[0]['state']=='PASS' and r[0]['reasons']==[], r)
+PY
+)
+while IFS= read -r q_line; do
+  case "$q_line" in
+    PASS*) pass=$((pass+1)); echo "$q_line" ;;
+    *) fail=$((fail+1)); echo "FAIL ${q_line#FAIL }" ;;
+  esac
+done <<< "$quality_out"
+[ -n "$quality_out" ] || bad 'artifact-quality lifecycle cases produced no output'
 echo "artifacts: $((pass+fail+skip)) run, $pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]
