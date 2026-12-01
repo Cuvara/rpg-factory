@@ -4,6 +4,11 @@ Source: UnityVFX `Documentation~/AUTHORING.md` sections "Sandbox" and "Agent int
 `Documentation~/CAPTURE.md` (all sections); schema `Schemas~/vfx-capture.schema.json` (`cuvara.vfx-capture/1`).
 Run everything from the UnityVFX repository root. Re-read CAPTURE.md when a value here looks off: it wins.
 
+Status of this file: the sections below describe capture as UnityVFX `Documentation~/CAPTURE.md` documents it on
+branch `feat/vfx/production-v2` (read when this text was written). "Capture v2" at the end lists what the plugin's
+lint already reads and what the engine does **not** document or emit yet; each such item is marked **planned**. Never
+report a planned item as measured.
+
 ## The unity-mcp-cli sequence
 
 ```sh
@@ -75,7 +80,42 @@ Reading order (CAPTURE.md "Reading the evidence"):
 
 - Two captures with one seed must agree on the `alive` counts; equal PNG hashes are observed, not promised (GPU and
   driver; with characters the frames took one of two reproducible hash sets).
-- Not measured: overdraw, draw calls, frame time - a human review item. The alive count of a system fed by GPU events
+- Not measured by `capture` today (CAPTURE.md "Limits"): overdraw, draw calls, frame time - the owner's review item
+  until capture v2 below exists. The alive count of a system fed by GPU events
   is unreliable unless it stores `alive`. A peak shorter than `probe_interval` can be missed.
 - A prefab plays with its own exposed values; scene references other than chain binders (meshes, skinned meshes,
   custom binders) are not set: the Showcase covers those for the person's Play-mode review.
+
+## Capture pitfalls
+
+Verified failures recorded in UnityVFX `Documentation~/AUTHORING.md`, section "Pitfalls" (sub-section named):
+
+- **Do not judge an effect from edit mode or an unfocused editor:** a script-made `VisualEffect` stays culled in edit mode, and play mode does not advance without `runInBackground`; use `capture` (`Documentation~/AUTHORING.md`, "A `VisualEffect` made by a script in edit mode does not simulate"; "Play mode in an unfocused Sandbox editor does not advance").
+- **`aliveParticleCount` lags by up to 60 frames:** never read counts yourself; `capture` holds the effect for `settle_frames` (min 62) before each read (`Documentation~/AUTHORING.md`, "`aliveParticleCount` lags by up to 60 frames").
+- **`ScreenCapture.CaptureScreenshot` can write a black frame** (27,260 bytes): look at every screenshot and retake (`Documentation~/AUTHORING.md`, "Other observations").
+
+Who reads the evidence: the `vfx` lead's `/rpg-factory:vfx-lint` reads the recipe, an `inspect` result and
+`stats.json` (`scripts/vfx/vfx_lint_rules.py` docstring) and the delivery record cites them.
+
+## Capture v2 (per quality tier, frame-accurate, GPU ms, overdraw)
+
+Capture v2 is the capture that feeds the lint rows `layer-count`, `value-structure`, `white-reserved`,
+`palette-values`, `brightness-area`, `budget-gpu-ms`, `budget-overdraw`, `tier-parity` and `golden-histogram`. It keeps
+`schema` `cuvara.vfx-capture/1`: the fields are optional additions, there is no `cuvara.vfx-capture/2`
+(`scripts/vfx/data/plan.json`, `capture_schema_note`). The plugin mirror of the fields is
+`docs/schemas/vfx-capture.schema.json`; their meaning is in the docstring of `scripts/vfx/vfx_lint_rules.py`.
+
+| Capability | Where it stands |
+|---|---|
+| One capture pass per quality tier (High, Medium, Low), `quality_tiers.<tier>` with `layers[]`, `gpu_ms` (`p50`, `p95`), `overdraw` (`p50`, `p99`) and `draw_calls`, plus `gpu_platform` | **planned**: not in `Documentation~/CAPTURE.md`. The lint reads the fields; a capture without them leaves `layer-count`, `budget-gpu-ms`, `budget-overdraw` and `tier-parity` `NOT_AVAILABLE` |
+| Measured GPU time (FrameTimingManager) and overdraw (URP overdraw debug pass) | **planned**: CAPTURE.md "Limits" still lists overdraw, draw calls and frame time as not measured |
+| `luminance` (`core`, `fringe`, `lit_fraction`, `mean_lit`, `near_white_*`, `histogram`) and `colors[]` over every captured frame | **planned** in `stats.json`. Offline, `Tools~/luma.py` measures capture PNGs (`--format golden` emits `rpg-factory.vfx-luma-histogram/1`, the anchor measure) |
+| Frame-accurate sampling around `hit_time` (dense samples at the hit, not 8 even samples over the duration) | **planned**: today `times` is a list of sample seconds, at least one frame apart, at most 64, each at most `max_seconds`; pass the dense times yourself. No `hit_time` argument is documented |
+| Side-by-side and critique sheets | exist as tools: `Tools~/sidebyside.py` (captures and reference images at matching times, no nearest-frame substitution) and `Tools~/critique_sheet.py` (contact sheet, measured luma, alive counts, declared beats) |
+| `vfxcli.py review <effect>`, the owner's review kit | **planned** (named by the plugin's `review` step; not in `vfxcli.py` yet) |
+
+What to do now: capture at the profile's camera, lighting and seed, take the dense times around the hit yourself,
+run `luma.py` for the luminance numbers, and report every v2 field the capture lacks as `NOT_RUN` with the command
+that would produce it. A lint row that is `NOT_AVAILABLE` for a missing v2 field is not a PASS and blocks the
+`lint` step of `vfx_plan.py`. When UnityVFX documents a v2 field, move its row out of **planned** in the same change
+that cites CAPTURE.md.

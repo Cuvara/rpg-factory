@@ -14,9 +14,11 @@ statistics (stats.json, cuvara.vfx-capture/1, or the final capture verb result),
 and the golden anchors (--golden: a folder of <anchor id>/histogram.json, rpg-factory.vfx-luma-histogram/1, or
 one anchor folder; without it the profile golden.dir, relative to the profile file), and prints rpg-factory.vfx-lint/1
 {schema, effect, style, inputs, element, tier, status, counts, rows}.
-inputs is {recipe: {path, sha256}, inspect, stats, spec, golden}: the paths as given (null when absent) and the
-recipe's SHA-256 (of the file bytes, as in the recipe-hash rule), the one place that binds a lint result to its
-recipe (scripts/vfx/vfx_plan.py reads it). rows holds one row {id, state: PASS|FAIL|WARN|NOT_AVAILABLE,
+inputs is {recipe: {path, sha256}, inspect, stats: {path, sha256} or null, spec, golden}: the paths as given (null
+when absent), the recipe's SHA-256 (of the file bytes, as in the recipe-hash rule) and the SHA-256 of the stats.json
+bytes this run read (null without --stats). The two digests are the one place that binds a lint result to its recipe
+and its capture: scripts/vfx/vfx_plan.py and the vfx-asset-style-lint check read them, and a stats.json overwritten at
+the same path after the lint no longer matches. rows holds one row {id, state: PASS|FAIL|WARN|NOT_AVAILABLE,
 evidence: [text]} per rule (scripts/vfx/vfx_lint_rules.py):
 recipe-schema, vfx-graph-version, timing-sum, timing-ratios, hdr-intensity, palette, texture-size,
 texture-flipbook-grid, texture-color-space, output-type, blend-mode, shader, budget-capacity, budget-systems,
@@ -31,6 +33,7 @@ Exit 0 = no FAIL, 1 = a FAIL, 3 = the style or recipe (or another named input) m
 format, 2 = usage. Reads only the files it is given; writes nothing; no network; needs no Unity.
 """
 import copy
+import hashlib
 import json
 import os
 import re
@@ -258,11 +261,14 @@ def resolve_profile(path):
     return profile, info
 
 
-def load_input(path, what, schema=None):
-    obj = parse_doc(path, read_bytes(path, what), what)
+def check_schema(obj, path, what, schema=None):
     if schema is not None and obj.get("schema") != schema:
         raise InputError("%s %s: schema is %r, expected %s" % (what, path, obj.get("schema"), schema))
     return obj
+
+
+def load_input(path, what, schema=None):
+    return check_schema(parse_doc(path, read_bytes(path, what), what), path, what, schema)
 
 
 def parse(argv):
@@ -290,7 +296,11 @@ def lint(opts):
     recipe_bytes = read_bytes(opts["--recipe"], "recipe")
     recipe = parse_doc(opts["--recipe"], recipe_bytes, "recipe")
     inspect = load_input(opts["--inspect"], "inspect", INSPECT_SCHEMA) if "--inspect" in opts else None
-    stats = load_input(opts["--stats"], "stats", CAPTURE_SCHEMA) if "--stats" in opts else None
+    stats, stats_ref = None, None
+    if "--stats" in opts:
+        stats_bytes = read_bytes(opts["--stats"], "stats")
+        stats = check_schema(parse_doc(opts["--stats"], stats_bytes, "stats"), opts["--stats"], "stats", CAPTURE_SCHEMA)
+        stats_ref = {"path": opts["--stats"], "sha256": hashlib.sha256(stats_bytes).hexdigest()}
     spec = None
     if "--spec" in opts:
         spec, _ = artifact_body(load_input(opts["--spec"], "spec"), "vfx-spec", opts["--spec"], "spec")
@@ -304,7 +314,7 @@ def lint(opts):
         "effect": recipe.get("id"),
         "style": {"path": opts["--style"], "artifact": info},
         "inputs": {"recipe": {"path": opts["--recipe"], "sha256": rules.recipe_sha256(recipe_bytes)},
-                   "inspect": opts.get("--inspect"), "stats": opts.get("--stats"), "spec": opts.get("--spec"),
+                   "inspect": opts.get("--inspect"), "stats": stats_ref, "spec": opts.get("--spec"),
                    "golden": opts.get("--golden")},
         "element": rules.tag_value(recipe, "element"),
         "tier": rules.effect_tier(ctx),

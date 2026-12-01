@@ -4878,7 +4878,7 @@
       "responsibility": "AI image generation: the game layer of asset-gen purposes, styles and ComfyUI workflow templates, and generation run records (gen-run) with prompt, reviews, QA and output hashes.",
       "depends_on": [],
       "rules": [
-        "Approval of a gen-run is human-only (gate assetgen-approval): an agent runs assetgen.py approve-record only on the person's explicit word (quoted), never approves on its own, and the person commits run.md and the approval record in one signed commit.",
+        "Approval of a gen-run is human-only (gate assetgen-approval): no agent approves on its own; after the person's explicit yes in chat (quoted in the report) the run lead runs assetgen.py approve-record and commits run.md and the approval record in one SSH-signed commit with the person's key.",
         "The prompt and image reviews come from a model other than the prompt author; a same-model review is an explicit SAME_MODEL fallback, never a silent pass.",
         "No credentials, endpoints or provider URLs in templates or run records; the ComfyUI node reads its own credentials."
       ],
@@ -7614,11 +7614,23 @@
       "quality_plugin": "scripts/checks/domains/vfx.py",
       "engineering_event_ids": [
         "vfx.showcase.chain-lightning",
-        "vfx.showcase.ground-slam"
+        "vfx.showcase.ground-slam",
+        "GAME_EVENT_TYPE_ABILITY_CAST",
+        "GAME_EVENT_TYPE_PROJECTILE_HIT",
+        "GAME_EVENT_TYPE_DAMAGE",
+        "GAME_EVENT_TYPE_HEAL",
+        "GAME_EVENT_TYPE_STATUS_APPLIED",
+        "GAME_EVENT_TYPE_STATUS_REMOVED"
       ],
       "engineering_event_descriptions": {
         "vfx.showcase.chain-lightning": "Showcase trigger of the UnityVFX Samples~/Showcase scene for the chain lightning effect; not a gameplay binding.",
-        "vfx.showcase.ground-slam": "Showcase trigger of the UnityVFX Samples~/Showcase scene for the ground slam effect; not a gameplay binding."
+        "vfx.showcase.ground-slam": "Showcase trigger of the UnityVFX Samples~/Showcase scene for the ground slam effect; not a gameplay binding.",
+        "GAME_EVENT_TYPE_ABILITY_CAST": "wire.proto enum GameEventType: the source successfully cast ability_id when the cast resolves on the server.",
+        "GAME_EVENT_TYPE_PROJECTILE_HIT": "wire.proto enum GameEventType: a projectile owned by source hit target; any damage is carried separately as a DAMAGE event.",
+        "GAME_EVENT_TYPE_DAMAGE": "wire.proto enum GameEventType: target took amount damage from source, with amount representing damage applied after mitigation.",
+        "GAME_EVENT_TYPE_HEAL": "wire.proto enum GameEventType: target was healed amount by source.",
+        "GAME_EVENT_TYPE_STATUS_APPLIED": "wire.proto enum GameEventType: source applied status effect_id to target; amount is the stack count after applying.",
+        "GAME_EVENT_TYPE_STATUS_REMOVED": "wire.proto enum GameEventType: status effect_id ended on target, whether expired, cleansed, or replaced."
       },
       "reviewers": []
     }

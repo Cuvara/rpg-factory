@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # VFX production helpers: the vfx-style profile schema and the capture mirror, scripts/vfx/vfx_style.py show and
 # lint (every rule PASS, FAIL and NOT_AVAILABLE, exit codes 0, 1, 2, 3; fixtures and their table in
-# tests/fixtures/vfx/lint/CASES.md), scripts/vfx/vfx_plan.py (PLAN, NOT_VFX, NEEDS_CONTEXT, the five steps, step
-# states, and that it writes nothing), the VFX Graph text adapter scripts/adapters/vfx/vfxgraph.py, and that the
-# scripts need no network and no Unity (no socket, no subprocess).
+# tests/fixtures/vfx/lint/CASES.md), the VFX Graph text adapter scripts/adapters/vfx/vfxgraph.py, and that the
+# scripts need no network and no Unity (no socket, no subprocess). Also approve-record for a vfx-asset
+# (scripts/assetgen/approval.py): its record passes artifact-trace and completes vfx_plan.py step 7; those runs use git
+# on a copy under $TMP, outside the no-subprocess sandbox.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../scripts/lib/compat.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
@@ -13,7 +14,7 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "PASS  $1"; }
 no() { fail=$((fail + 1)); echo "FAIL  $1"; }
 
-STYLE="$ROOT/scripts/vfx/vfx_style.py"; PLAN="$ROOT/scripts/vfx/vfx_plan.py"
+STYLE="$ROOT/scripts/vfx/vfx_style.py"
 ADAPTER="$ROOT/scripts/adapters/vfx/vfxgraph.py"
 FX="$ROOT/tests/fixtures/vfx"; L="$FX/lint"; PROFILE="$FX/style/profile.json"; PROFILE_MD="$FX/style/profile.md"
 V2_RULES="layer-count,value-structure,white-reserved,palette-values,brightness-area,budget-gpu-ms,budget-overdraw,tier-parity,golden-histogram"
@@ -61,8 +62,8 @@ if [[ "$probe_net" == *"network and subprocess use are blocked"* && "$probe_sub"
   ok "sandbox: socket and subprocess use fail in every script run"
 else no "sandbox: the sitecustomize blocker is not active (PYTHONPATH=$NONET)"; fi
 bad_imports=$(grep -nE '^\s*(import|from)\s+(socket|subprocess|urllib|http|requests|ssl|ftplib|asyncio)\b' \
-  "$STYLE" "$ROOT/scripts/vfx/vfx_lint_rules.py" "$PLAN" "$ADAPTER")
-[ -z "$bad_imports" ] && ok "no network or subprocess module imported by vfx_style, vfx_lint_rules, vfx_plan, vfxgraph" \
+  "$STYLE" "$ROOT/scripts/vfx/vfx_lint_rules.py" "$ADAPTER")
+[ -z "$bad_imports" ] && ok "no network or subprocess module imported by vfx_style, vfx_lint_rules, vfxgraph" \
   || no "network or subprocess import: $bad_imports"
 
 # -- schemas: the fixture profile validates against the vfx-style schema, the stats against the capture mirror
@@ -95,6 +96,40 @@ cases = [
     ("plan fixture vfx-style artifacts validate against vfx-style.schema.json",
      all(errors(load(fx + "/plan/%s/authoring/vfx/style/vfx-style.md" % c)["spec"], style) == [] for c in ("done", "style-only"))),
 ]
+# Optional production rules preserve the existing profiles above and legacy critique records.
+critique = root + "/docs/schemas/vfx-critique.schema.json"
+cases.extend([
+    ("legacy good critique validates without model or independence metadata",
+     errors(load(fx + "/critique/good.critique.json"), critique) == []),
+    ("critique accepts an E budget row and SAME_MODEL fresh-context metadata",
+     errors(load(fx + "/critique/same-model-budget.critique.json"), critique) == []),
+    ("critique rejects an unknown independence value",
+     errors(load(fx + "/critique/bad-independence.critique.json"), critique) != []),
+    ("style accepts structured saturation, colour shares, HDR order and timing relation",
+     errors(load(fx + "/style/structured-profile.json"), style) == []),
+    ("style rejects a string instead of a numeric 60 percent share",
+     errors(load(fx + "/style/bad-colour-budget.json"), style) != []),
+    ("style rejects reversed declared HDR band order",
+     errors(load(fx + "/style/reversed-hdr-order.json"), style) != []),
+    ("style template spec validates with the structured fields",
+     errors(load(root + "/templates/vfx/vfx-style.md")["spec"], style) == []),
+])
+broken = load(fx + "/critique/same-model-budget.critique.json")
+broken["independence"] = "CROSS_MODEL"
+cases.append(("critique accepts CROSS_MODEL metadata", errors(broken, critique) == []))
+broken["rows"][-1]["tier"] = "D"
+cases.append(("critique retains D for legacy budget rows", errors(broken, critique) == []))
+broken["grader_model"] = 42
+cases.append(("critique rejects a non-string grader_model", errors(broken, critique) != []))
+broken = load(fx + "/style/structured-profile.json")
+broken["palette"]["elements"]["fire"]["color_budget"]["dominant"]["share"] = 70
+cases.append(("style rejects numeric colour shares that break 60/30/10 and sum 100", errors(broken, style) != []))
+broken = load(fx + "/style/structured-profile.json")
+broken["palette"]["elements"]["fire"]["saturation_order"] = ["edge", "body", "core"]
+cases.append(("style rejects reversed spatial saturation order", errors(broken, style) != []))
+broken = load(fx + "/style/structured-profile.json")
+broken["timing"]["max_dissipation_to_build_up_ratio"] = 1.1
+cases.append(("style rejects a dissipation to build-up limit greater than one", errors(broken, style) != []))
 broken = json.loads(json.dumps(profile)); del broken["budgets"]
 cases.append(("vfx-style schema rejects a profile without budgets", errors(broken, style) != []))
 broken = json.loads(json.dumps(profile)); broken["bogus"] = 1
@@ -237,6 +272,11 @@ ids_in() { q "[.rows[] | select(.state == \"$1\") | .id] | join(\",\")"; }
 lint --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json" --stats "$L/good.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?
 [ $rc -eq 0 ] && [ "$(q .schema)" = rpg-factory.vfx-lint/1 ] && [ "$(q .status)" = PASS ] \
   && ok "lint good, all inputs: exit 0, rpg-factory.vfx-lint/1, status PASS" || no "lint good: rc=$rc status=$(q .status) $(head -c 200 "$TMP/err")"
+STATS_SHA="$(python3 -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$L/good.stats.json")"
+[ "$(q '.inputs.stats | keys | join(",")')" = "path,sha256" ] && [ "$(q .inputs.stats.path)" = "$L/good.stats.json" ] \
+  && [ "$(q .inputs.stats.sha256)" = "$STATS_SHA" ] \
+  && ok "lint: inputs.stats records {path, sha256}, the digest of the stats.json bytes it read" \
+  || no "lint inputs.stats digest: $(q .inputs.stats) want $STATS_SHA"
 [ "$(q 'keys_unsorted | join(",")')" = "schema,effect,style,inputs,element,tier,status,counts,rows" ] \
   && ok "lint JSON has the rpg-factory.vfx-lint/1 keys in order" || no "lint keys: $(q 'keys_unsorted')"
 [ "$(q '[.rows[].id] | join(",")')" = "$RULES" ] && ok "lint: one row per rule, the $NRULES rule ids in order" \
@@ -261,6 +301,8 @@ lint --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json"; rc=$?
 [ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "budget-alive,capture-conditions,spec-match,$V2_RULES" ] \
   && ok "lint without --stats and --spec: budget-alive, capture-conditions, spec-match and the capture v2 rows NOT_AVAILABLE" \
   || no "lint recipe+inspect: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
+[ "$(q '.inputs.stats')" = null ] && ok "lint without --stats: inputs.stats is null (no capture digest)" \
+  || no "lint without --stats: inputs.stats=$(q .inputs.stats)"
 lint --recipe "$L/good.vfxrecipe.json" --stats "$L/good.stats.json"; rc=$?
 [ $rc -eq 0 ] && [ "$(q '[.rows[] | select(.id == ("budget-alive","capture-conditions","recipe-hash")) | .state] | join(",")')" = "PASS,PASS,PASS" ] \
   && ok "lint with --stats alone: budget-alive, capture-conditions, recipe-hash graded from the capture" \
@@ -570,174 +612,6 @@ exit2 "show with a lint option" -- show --style "$PROFILE" --recipe "$G_R"
 run "$STYLE" --help; rc=$?
 [ $rc -eq 0 ] && grep -q 'Usage:' "$TMP/o.json" && ok "--help prints the usage, exit 0" || no "--help: rc=$rc"
 
-# -- vfx_plan.py
-P="$FX/plan"
-plan() { rm -f "$TMP/o.json" "$TMP/err"; py "$PLAN" "$@" > "$TMP/o.json" 2>"$TMP/err"; }
-steps() { q '[.steps[] | .id + "=" + .state] | join(",")'; }
-plan --json --effect fire-bolt --root "$P/done/authoring" --project "$P/done/project"; rc=$?
-[ $rc -eq 0 ] && [ "$(q .schema)" = rpg-factory.vfx-plan/1 ] && [ "$(q .status)" = PLAN ] && [ "$(q .effect)" = fire-bolt ] \
-  && ok "plan done: exit 0, rpg-factory.vfx-plan/1, PLAN, effect fire-bolt" || no "plan done: rc=$rc status=$(q .status) $(head -c 200 "$TMP/err")"
-[ "$(q 'keys_unsorted | join(",")')" = "schema,request,status,effect,context,steps,current_step,missing,lead,next" ] \
-  && ok "plan JSON has the rpg-factory.vfx-plan/1 keys in order" || no "plan keys: $(q 'keys_unsorted')"
-[ "$(q '[.steps[] | (.n | tostring) + ":" + .id] | join(",")')" = "1:style,2:textures,3:recipe,4:capture,5:record" ] \
-  && [ "$(q '[.steps[] | select((.title | length) > 5 and (.action | length) > 10 and (.lead | length) > 0 and (.evidence | length) > 0)] | length')" = 5 ] \
-  && ok "plan: the five steps in order, each with title, state, evidence, lead and action" || no "plan steps: $(q '[.steps[] | [.n,.id]]')"
-[ "$(steps)" = "style=DONE,textures=DONE,recipe=DONE,capture=DONE,record=DONE" ] && [ "$(q .current_step)" = null ] && [ "$(q '.missing | length')" = 0 ] \
-  && ok "plan done: every step DONE, no current step, nothing missing" || no "plan done steps: $(steps) current=$(q .current_step)"
-[ "$(q '.lead.skill + " " + (.lead.route | join(" "))')" = "vfx --domain vfx" ] && [ "$(q '[.steps[].lead] | join(",")')" = "vfx,asset-gen,vfx,vfx,vfx" ] \
-  && ok "plan: lead route vfx --domain vfx; textures step led by asset-gen" || no "plan lead: $(q .lead) $(q '[.steps[].lead]')"
-[ "$(q '.context.style.id + " " + .context.spec.id + " " + .context.asset.id + " " + .context.gen_runs[0].id')" = "VFX-style-001 VFX-spec-001 VFX-asset-001 AGEN-fire-bolt-glow-001" ] \
-  && [ "$(q '.context.recipe.path + " " + .context.built_asset.path')" = "Effects/FireBolt/FireBolt.vfxrecipe.json Effects/FireBolt/FireBolt.vfx" ] \
-  && ok "plan done: context names the profile, spec, record, gen-run, recipe and built asset" || no "plan context: $(q '.context | tojson' | head -c 300)"
-q '.next[0]' | grep -q '^invoke rpg-factory:factory-core and Route with: factory-context.sh --domain vfx$' \
-  && ok "plan next: factory-core first with the lead route" || no "plan next: $(q .next)"
-
-plan --json --effect fire-bolt --root "$P/style-only/authoring" --project "$P/style-only/project"; rc=$?
-[ $rc -eq 0 ] && [ "$(q .status)" = PLAN ] && [ "$(steps)" = "style=DONE,textures=TODO,recipe=TODO,capture=TODO,record=TODO" ] \
-  && [ "$(q .current_step)" = textures ] && ok "plan style-only: style DONE, the rest TODO, current step textures" \
-  || no "plan style-only: rc=$rc $(steps) current=$(q .current_step)"
-plan --json --effect fire-bolt --root "$P/empty/authoring" --project "$P/empty/project"; rc=$?
-[ $rc -eq 0 ] && [ "$(q .status)" = PLAN ] && [ "$(steps)" = "style=TODO,textures=TODO,recipe=TODO,capture=TODO,record=TODO" ] \
-  && [ "$(q .current_step)" = style ] && ok "plan empty: every step TODO, current step style" \
-  || no "plan empty: rc=$rc $(steps) current=$(q .current_step)"
-plan --effect fire-bolt --root "$P/style-only/authoring" --project "$P/style-only/project"; rc=$?
-[ $rc -eq 0 ] && grep -q '^\*\*Status: PLAN\*\* - effect `fire-bolt`$' "$TMP/o.json" \
-  && [ "$(grep -cE '^[1-5]\. \*\*' "$TMP/o.json")" = 5 ] && grep -q 'Texture gen-runs approved\*\* - TODO' "$TMP/o.json" \
-  && ok "plan Markdown: status line and the five numbered steps" || no "plan Markdown: rc=$rc $(head -c 300 "$TMP/o.json")"
-
-plan --json "$(cat "$P/not-vfx/request.txt")"; rc=$?
-[ $rc -eq 0 ] && [ "$(q .status)" = NOT_VFX ] && [ "$(q '.steps | length')" = 0 ] && [ "$(q .lead)" = null ] \
-  && ok "plan NOT_VFX: a Nakama request has no VFX signal (exit 0, no steps, no lead)" || no "plan NOT_VFX: rc=$rc status=$(q .status)"
-for req in "shadow strike cooldown" "reduce the shadow strike cooldown" "increase the fire bolt damage by 10%"; do
-  plan --json "$req"; rc=$?
-  [ $rc -eq 0 ] && [ "$(q .status)" = NOT_VFX ] && [ "$(q '.steps | length')" = 0 ] && [ "$(q .lead)" = null ] \
-    && ok "plan NOT_VFX: gameplay wording '$req' has no VFX signal" || no "plan NOT_VFX '$req': rc=$rc status=$(q .status)"
-done
-plan --json "make a shadow strike" --root "$P/empty/authoring" --project "$P/empty/project"; rc=$?
-[ $rc -eq 3 ] && [ "$(q .status)" = NEEDS_CONTEXT ] \
-  && ok "plan: positive control 'make a shadow strike' still plans as VFX (the gameplay lookahead does not hide the visual noun)" \
-  || no "plan positive control: rc=$rc status=$(q .status)"
-plan --json --effect fire-bolt --root "$P/empty/authoring" --project "$P/empty/project"; rc=$?
-[ $rc -eq 0 ] && [ "$(q '[.steps[] | select(.id == "recipe" or .id == "capture") | select(.action | contains("rpg-factory:unity-package"))] | length')" = 2 ] \
-  && [ "$(q '[.steps[] | select(.id == "style" or .id == "textures" or .id == "record") | select(.action | contains("unity-package"))] | length')" = 0 ] \
-  && ok "plan steps: only recipe and capture name the unity-package leg for the com.cuvara.vfx package" \
-  || no "plan unity-package leg: rc=$rc $(q '[.steps[] | .id + ":" + (.action | contains("unity-package") | tostring)] | join(",")')"
-for req in "make a fire burst" "create a burst of lightning for the staff" "add a frost nova"; do
-  plan --json "$req" --root "$P/empty/authoring" --project "$P/empty/project"; rc=$?
-  [ $rc -eq 3 ] && [ "$(q .status)" = NEEDS_CONTEXT ] && [ "$(q .lead)" != null ] \
-    && ok "plan: '$req' is a VFX request (NEEDS_CONTEXT for the effect id, not NOT_VFX)" || no "plan '$req': rc=$rc status=$(q .status)"
-done
-plan --json "add a fire effect to the fireball spell" --root "$P/empty/authoring" --project "$P/empty/project"; rc=$?
-[ $rc -eq 3 ] && [ "$(q .status)" = NEEDS_CONTEXT ] && [ "$(q '[.missing[].item] | join(",")')" = effect-id ] \
-  && q '.next[0]' | grep -q '^ask the user for exactly: effect-id' \
-  && ok "plan NEEDS_CONTEXT: a VFX request without an effect id (exit 3, missing effect-id, ask for exactly it)" \
-  || no "plan NEEDS_CONTEXT effect-id: rc=$rc status=$(q .status) missing=$(q '[.missing[].item]')"
-plan --json --effect fire-bolt --root "$P/empty/authoring"; rc=$?
-[ $rc -eq 3 ] && [ "$(q .status)" = NEEDS_CONTEXT ] && [ "$(q '[.missing[].item] | join(",")')" = project ] \
-  && ok "plan NEEDS_CONTEXT: no --project is never guessed (missing project)" || no "plan no project: rc=$rc missing=$(q '[.missing[].item]')"
-# Without --project the recipe and capture steps have no input to grade: NOT_AVAILABLE, the authoring steps graded.
-plan --json --effect fire-bolt --root "$P/done/authoring"; rc=$?
-[ $rc -eq 3 ] && [ "$(steps)" = "style=DONE,textures=DONE,recipe=NOT_AVAILABLE,capture=NOT_AVAILABLE,record=DONE" ] \
-  && [ "$(q .current_step)" = recipe ] && [ "$(q '.steps[2].evidence[0]')" = "no project" ] \
-  && ok "plan: without --project the recipe and capture steps are NOT_AVAILABLE, the authoring steps still graded" \
-  || no "plan NOT_AVAILABLE: rc=$rc $(steps) $(q '.steps[2].evidence')"
-plan --json --effect fire-bolt --root "$TMP/no-such-root" --project "$TMP/no-such-project"; rc=$?
-[ $rc -eq 3 ] && [ "$(q '[.missing[].item] | join(",")')" = "authoring-root,project" ] \
-  && ok "plan NEEDS_CONTEXT: a --root and --project that are not directories" || no "plan bad dirs: rc=$rc missing=$(q '[.missing[].item]')"
-plan --json --effect fire-bolt --root "$P/done/authoring" --project "$P/done/project" --style "$TMP/missing-style.md"; rc=$?
-[ $rc -eq 3 ] && [ "$(q '[.missing[].item] | join(",")')" = style-profile ] \
-  && ok "plan NEEDS_CONTEXT: a --style that cannot be read (missing style-profile)" || no "plan bad style: rc=$rc missing=$(q '[.missing[].item]')"
-
-for args in "" "--json" "--effect" "--json --bogus x fire effect"; do
-  plan $args; rc=$?
-  [ $rc -eq 2 ] && [ ! -s "$TMP/o.json" ] && ok "plan usage exit 2: '${args:-no arguments}'" || no "plan usage '${args}': rc=$rc $(head -c 200 "$TMP/err")"
-done
-
-# Step states beyond DONE and TODO, on a copy of the done fixture (the fixture itself stays untouched).
-W="$TMP/work"; mkdir -p "$W"; cp -R "$P/done" "$W/done"
-wplan() { plan --json --effect fire-bolt --root "$W/done/authoring" --project "$W/done/project"; }
-REC="$W/done/project/Effects/FireBolt/FireBolt.vfxrecipe.json"; cp "$REC" "$TMP/recipe.bak"
-printf ' ' >> "$REC"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[3].state')" = STALE ] && [ "$(q .current_step)" = capture ] \
-  && ok "plan: a recipe edited after its capture makes the capture step STALE" || no "plan stale capture: rc=$rc $(steps)"
-cp "$TMP/recipe.bak" "$REC"; mv "$W/done/project/Effects/FireBolt/FireBolt.vfx" "$TMP/FireBolt.vfx.bak"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[2].state')" = IN_PROGRESS ] && [ "$(q .current_step)" = recipe ] \
-  && ok "plan: a recipe without its built .vfx makes the recipe step IN_PROGRESS" || no "plan unbuilt recipe: rc=$rc $(steps)"
-mv "$TMP/FireBolt.vfx.bak" "$W/done/project/Effects/FireBolt/FireBolt.vfx"
-CAP="$W/done/project/Captures/FireBolt/seed-1234-gameplay-dusk"
-# The done fixture's vfx-lint.json is what vfx_style.py lint prints on the fixture's own inputs (paths relative to
-# plan/done, so the file names no absolute path): regenerate it with exactly this command when an input changes.
-DONE_LINT=(lint --style authoring/vfx/style/vfx-style.md --recipe project/Effects/FireBolt/FireBolt.vfxrecipe.json
-  --stats project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json --spec authoring/vfx/specs/fire-bolt.md)
-DONE_LINT_FILE="$P/done/project/Captures/FireBolt/seed-1234-gameplay-dusk/vfx-lint.json"
-(cd "$P/done" && py "$STYLE" "${DONE_LINT[@]}") > "$TMP/o.json" 2>"$TMP/err"; rc=$?
-tr -d '\r' < "$TMP/o.json" | cmp -s - "$DONE_LINT_FILE" && [ $rc -eq 0 ] \
-  && [ "$(q '.inputs.recipe.sha256')" = "$(sha256sum "$P/done/project/Effects/FireBolt/FireBolt.vfxrecipe.json" | cut -d' ' -f1)" ] \
-  && ok "plan fixture: done vfx-lint.json is the vfx_style.py lint output (exit 0), inputs.recipe.sha256 the recipe's SHA-256" \
-  || no "plan fixture lint: rc=$rc $(tr -d '\r' < "$TMP/o.json" | diff - "$DONE_LINT_FILE" | head -5) $(head -c 200 "$TMP/err")"
-# A lint result vfx_style.py prints on the work copy, saved next to the capture, binds the capture step to the recipe.
-run "$STYLE" lint --style "$W/done/authoring/vfx/style/vfx-style.md" --recipe "$REC" --stats "$CAP/stats.json"
-cp "$TMP/o.json" "$CAP/vfx-lint.json"; cp "$TMP/o.json" "$TMP/bound-lint.json"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[3].state')" = DONE ] && [ "$(q '.context.lint.recipe_sha256')" = "$(q '.context.recipe.sha256')" ] \
-  && [ "$(q '.context.lint.recipe_sha256 | length')" = 64 ] && q '.steps[3].evidence[-1]' | grep -q '^lint bound to recipe sha256 ' \
-  && ok "plan: a vfx_style.py lint result is bound to its recipe (inputs.recipe.sha256) and the capture step DONE" \
-  || no "plan lint bound: rc=$rc $(steps) lint=$(q .context.lint) recipe=$(q .context.recipe.sha256)"
-# The same lint result bound to another recipe (its inputs.recipe.sha256 differs) makes the capture step STALE.
-jq '.inputs.recipe.sha256 = "0000000000000000000000000000000000000000000000000000000000000000"' "$TMP/bound-lint.json" > "$CAP/vfx-lint.json"
-wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[3].state')" = STALE ] && [ "$(q .current_step)" = capture ] \
-  && q '.steps[3].evidence[-1]' | grep -q 'bound to recipe sha256 000000000000, not the current recipe' \
-  && ok "plan: a lint result whose recipe hash differs makes the capture step STALE" || no "plan lint other recipe: rc=$rc $(steps) $(q '.steps[3].evidence')"
-# A lint result that names no recipe SHA-256 (inputs.recipe a bare path) is not bound: IN_PROGRESS, lint again.
-jq '.inputs.recipe = .inputs.recipe.path' "$TMP/bound-lint.json" > "$CAP/vfx-lint.json"
-wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[3].state')" = IN_PROGRESS ] && [ "$(q '.context.lint.recipe_sha256')" = null ] \
-  && q '.steps[3].evidence[-1]' | grep -q 'names no recipe SHA-256' \
-  && ok "plan: a lint result without inputs.recipe.sha256 is not bound (capture step IN_PROGRESS)" || no "plan lint unbound: rc=$rc $(steps) $(q '.steps[3].evidence')"
-# A bound lint result with a FAIL row (alive.peak above every platform budget) makes the capture step FAIL.
-jq '.alive.peak = 100000' "$CAP/stats.json" > "$TMP/stats-alive.json"
-run "$STYLE" lint --style "$W/done/authoring/vfx/style/vfx-style.md" --recipe "$REC" --stats "$TMP/stats-alive.json"
-cp "$TMP/o.json" "$CAP/vfx-lint.json"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[3].state')" = FAIL ] && [ "$(q .current_step)" = capture ] && [ "$(q '.context.lint.fail')" = 1 ] \
-  && q '.steps[3].evidence[-1]' | grep -q 'budget-alive' \
-  && ok "plan: a vfx_style.py lint result with a FAIL row makes the capture step FAIL" || no "plan lint FAIL: rc=$rc $(steps) lint=$(q .context.lint)"
-rm -f "$CAP/vfx-lint.json"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[3].state')" = IN_PROGRESS ] && ok "plan: a capture without a lint result is IN_PROGRESS" \
-  || no "plan no lint: rc=$rc $(steps)"
-cp "$P/done/project/Captures/FireBolt/seed-1234-gameplay-dusk/vfx-lint.json" "$CAP/vfx-lint.json"
-STY="$W/done/authoring/vfx/style/vfx-style.md"
-python3 -B - "$STY" <<'PY'
-import sys
-p = sys.argv[1]; t = open(p, encoding="utf-8").read()
-open(p, "w", encoding="utf-8", newline="").write(t.replace('"status": "approved"', '"status": "in-review"', 1))
-PY
-wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[0].state')" = IN_PROGRESS ] && [ "$(q .current_step)" = style ] \
-  && ok "plan: a style profile in review is IN_PROGRESS and the current step" || no "plan style in review: rc=$rc $(steps)"
-cp "$P/done/authoring/vfx/style/vfx-style.md" "$STY"
-printf '\n' >> "$STY"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.steps[0].state')" = STALE ] \
-  && ok "plan: a binding profile changed after its approval is STALE" || no "plan stale approval: rc=$rc $(steps)"
-cp "$P/done/authoring/vfx/style/vfx-style.md" "$STY"
-# A rejected gen-run blocks the textures step (status before any approval record is read).
-GEN="$W/done/authoring/assetgen/runs/fire-bolt-glow-001/run.md"; cp "$GEN" "$TMP/run.md.bak"
-python3 -B - "$GEN" <<'PY'
-import sys
-p = sys.argv[1]; t = open(p, encoding="utf-8").read()
-open(p, "w", encoding="utf-8", newline="").write(t.replace('"status": "approved"', '"status": "rejected"', 1))
-PY
-wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(steps)" = "style=DONE,textures=BLOCKED,recipe=DONE,capture=DONE,record=DONE" ] \
-  && [ "$(q .current_step)" = textures ] && [ "$(q '.context.gen_runs[0].state')" = BLOCKED ] \
-  && q '.steps[1].evidence | join(" ")' | grep -q 'AGEN-fire-bolt-glow-001 is rejected' \
-  && ok "plan: a rejected gen-run makes the textures step BLOCKED and the current step" \
-  || no "plan blocked gen-run: rc=$rc $(steps) $(q '.steps[1].evidence')"
-cp "$TMP/run.md.bak" "$GEN"
-rm -rf "$W/done/authoring/approvals/VFX-style-001" "$W/done/authoring/approvals/AGEN-fire-bolt-glow-001"; wplan; rc=$?
-[ $rc -eq 0 ] && [ "$(steps)" = "style=NEEDS_APPROVAL,textures=NEEDS_APPROVAL,recipe=DONE,capture=DONE,record=DONE" ] \
-  && [ "$(q .current_step)" = style ] && q '.steps[0].evidence[0]' | grep -q 'no approval record' \
-  && ok "plan: an approved profile and gen-run without approval records are NEEDS_APPROVAL" || no "plan needs approval: rc=$rc $(steps)"
-
 # -- the VFX Graph text adapter
 GX="$FX/vfxgraph"; GSTATS="$GX/Captures/Sparks/stats.json"
 adapt() { rm -f "$TMP/o.json" "$TMP/err"; py "$ADAPTER" "$@" > "$TMP/o.json" 2>"$TMP/err"; }
@@ -809,6 +683,86 @@ grep -q 'critique.md' "$VG/SKILL.md" && grep -qi 'reference frame' "$VG/SKILL.md
 grep -q 'critique.md' "$PL" && grep -qi 'reference frame' "$PL" && grep -q 'never a' "$PL" && grep -q 'FAIL, ungraded' "$PL" \
   && grep -q 'critique.md' "$VS/SKILL.md" && grep -q 'techniques.md' "$VS/SKILL.md" \
   && ok "skills: vfx production-loop.md and SKILL.md require the graded critique against reference frames before the owner review" || no "skills: vfx loop lacks the graded critique requirement"
+
+# -- approve-record for a vfx-asset (scripts/assetgen/approval.py): after the owner's explicit yes the run lead records
+# vfx-visual-review for the asset's current revision. These runs need git (and ssh-keygen for the signed commit), so they
+# run outside the no-subprocess sandbox (PYTHONPATH unset), on a git copy of the done plan fixture under $TMP.
+APPROVAL="$ROOT/scripts/assetgen/approval.py"; VPLAN="$ROOT/scripts/vfx/vfx_plan.py"; TRACE="$ROOT/scripts/checks/artifact-trace.py"
+host() { env -u PYTHONPATH python3 -B "$@"; }
+AW="$TMP/approve"; AA="$AW/done/authoring"; ASSET="$AA/vfx/assets/fire-bolt.md"; AREG="$AW/registry.json"
+mkdir -p "$AW"; cp -R "$FX/plan/done" "$AW/done"
+rm -f "$AA/approvals/VFX-asset-001/visual-review.json"
+# the delivery record before the review: status reviewed, binding_values true (artifact-trace then requires the gate)
+host - "$ASSET" <<'PY'
+import json, re, sys
+p = sys.argv[1]; text = open(p, encoding="utf-8").read()
+obj = json.loads(re.match(r"---json\n(.*?)\n---\n", text, re.S).group(1))
+obj["status"] = "reviewed"; obj["binding_values"] = True
+open(p, "w", encoding="utf-8", newline="\n").write("---json\n" + json.dumps(obj, indent=2) + "\n---\n")
+PY
+agit() { git -C "$AA" -c commit.gpgsign=false -c core.autocrlf=false "$@"; }
+agit init -q && agit config user.name "Fixture Person" && agit config user.email fixture@example.invalid \
+  && agit add -A && agit commit -qm "fixture authoring repo" || no "approve-record: git fixture repo"
+KEYOK=0
+if command -v ssh-keygen >/dev/null && ssh-keygen -q -t ed25519 -N '' -f "$AW/approver" -C fixture-approver >/dev/null 2>&1; then KEYOK=1
+  jq --arg key "$(cat "$AW/approver.pub")" '.domains.vfx.approvers = [{"principal": "fixture-approver", "ssh_public_key": $key}]' \
+    "$ROOT/registry.json" > "$AREG"
+else jq --arg key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyOnlyForTheRefusalCasesxxxxxxxxxxxx fixture" \
+    '.domains.vfx.approvers = [{"principal": "fixture-approver", "ssh_public_key": $key}]' "$ROOT/registry.json" > "$AREG"; fi
+jq '.domains.vfx.approvers[0].revoked = true' "$AREG" > "$AW/revoked.json"
+jq '.domains.vfx.human_gates = []' "$AREG" > "$AW/nogate.json"
+arec() { rm -f "$TMP/o.json" "$TMP/err"; host "$APPROVAL" approve-record "$@" > "$TMP/o.json" 2>"$TMP/err"; }
+untouched() { [ -z "$(agit status --porcelain)" ]; }
+vplan_review() { host "$VPLAN" --json --effect fire-bolt --root "$AA" --project "$AW/done/project" 2>/dev/null \
+  | jq -r '[.steps[] | select(.id == "review") | .state][0]'; }
+[ "$(vplan_review)" = NEEDS_APPROVAL ] && ok "approve-record: without a record the plan's review step is NEEDS_APPROVAL" \
+  || no "approve-record: review step before the record is $(vplan_review)"
+# refusals write nothing: no --by (exit 2), an agent name, the asset's agent author, an unregistered or revoked
+# approver, an unregistered gate (exit 1)
+arec --artifact "$ASSET" --registry "$AREG"; rc1=$?
+arec --artifact "$ASSET" --by claude-opus --registry "$AREG"; rc2=$?
+arec --artifact "$ASSET" --by author --registry "$AREG"; rc3=$?; grep -q 'agent author' "$TMP/err"; e3=$?
+arec --artifact "$ASSET" --by Dana --registry "$AREG"; rc4=$?; grep -q "not a registered approver of domain vfx" "$TMP/err"; e4=$?
+arec --artifact "$ASSET" --by fixture-approver --registry "$AW/revoked.json"; rc5=$?; grep -q "not a registered approver" "$TMP/err"; e5=$?
+arec --artifact "$ASSET" --by fixture-approver --registry "$AW/nogate.json"; rc6=$?; grep -q "gate vfx-visual-review is not registered" "$TMP/err"; e6=$?
+[ "$rc1 $rc2 $rc3 $e3 $rc4 $e4 $rc5 $e5 $rc6 $e6" = "2 1 1 0 1 0 1 0 1 0" ] && untouched \
+  && ok "approve-record refuses no --by (exit 2), an agent name, the asset's agent author, an unregistered or revoked approver and an unregistered gate (exit 1); nothing written" \
+  || no "approve-record refusals: $rc1 $rc2 $rc3/$e3 $rc4/$e4 $rc5/$e5 $rc6/$e6 $(head -c 300 "$TMP/err"; agit status --porcelain)"
+# a wrong kind is refused: the vfx-spec and the gen-run's run.md
+arec --artifact "$AA/vfx/specs/fire-bolt.md" --by fixture-approver --registry "$AREG"; rc1=$?; grep -q "is a vfx-spec 'VFX-spec-001', not a vfx-asset" "$TMP/err"; e1=$?
+arec --artifact "$AA/assetgen/runs/fire-bolt-glow-001/run.md" --by fixture-approver --registry "$AREG"; rc2=$?; grep -q "is a gen-run .*, not a vfx-asset" "$TMP/err"; e2=$?
+[ "$rc1 $e1 $rc2 $e2" = "1 0 1 0" ] && untouched \
+  && ok "approve-record --artifact refuses a vfx-spec and a gen-run (exit 1, not a vfx-asset); nothing written" \
+  || no "approve-record wrong kind: $rc1/$e1 $rc2/$e2 $(head -c 300 "$TMP/err"; agit status --porcelain)"
+# the record: status approved, approvals/VFX-asset-001/vfx-visual-review-<rev>.json with rev = git blob of the asset
+arec --artifact "$ASSET" --by fixture-approver --note "approved in Play mode" --registry "$AREG" --json; rc=$?
+AREV=$(agit hash-object vfx/assets/fire-bolt.md); AREC="$AA/approvals/VFX-asset-001/vfx-visual-review-$AREV.json"
+[ $rc -eq 0 ] && [ -f "$AREC" ] && [ "$(q .rev)" = "$AREV" ] && [ "$(q .changed)" = true ] \
+  && [ "$(jq -c '[.artifact, .gate, .scope, .rev, .by, .note]' "$AREC")" = "[\"VFX-asset-001\",\"vfx-visual-review\",\"vfx\",\"$AREV\",\"fixture-approver\",\"approved in Play mode\"]" ] \
+  && jq -e '.date | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")' "$AREC" >/dev/null && grep -q '"status": "approved"' "$ASSET" \
+  && [ "$(ls "$AA/approvals/VFX-asset-001")" = "vfx-visual-review-$AREV.json" ] \
+  && ok "approve-record --artifact: vfx-asset status approved, record {artifact, gate vfx-visual-review, scope vfx, rev = git blob of the asset, date, by, note} at the artifact-trace path" \
+  || no "approve-record write rc=$rc $(head -c 300 "$TMP/err"; head -c 300 "$TMP/o.json"; ls "$AA/approvals/VFX-asset-001" 2>&1)"
+[ "$(vplan_review)" = DONE ] && ok "approve-record: the written record completes the plan's review step (step 7 DONE)" \
+  || no "approve-record: review step after the record is $(vplan_review)"
+arec --artifact "$ASSET" --by fixture-approver --note "approved in Play mode" --registry "$AREG"; rc1=$?
+grep -q "^kept vfx/assets/fire-bolt.md: status approved" "$TMP/o.json"; e1=$?
+arec --artifact "$ASSET" --by fixture-approver --note "another note" --registry "$AREG"; rc2=$?; grep -q "is never overwritten" "$TMP/err"; e2=$?
+[ "$rc1 $e1 $rc2 $e2" = "0 0 1 0" ] && [ "$(jq -r .note "$AREC")" = "approved in Play mode" ] \
+  && ok "approve-record: the same record again is a no-op (asset kept), another note for that revision is refused" \
+  || no "approve-record immutability: $rc1/$e1 $rc2/$e2 $(head -c 300 "$TMP/err")"
+trace_line() { host "$TRACE" "$AA" --registry "$AREG" 2>&1 | grep ' VFX-asset-001 ' | head -1; }
+got=$(trace_line)
+[ "$got" = "HUMAN_REQUIRED VFX-asset-001 approval present but not committed/signed" ] \
+  && ok "artifact-trace: the uncommitted record is HUMAN_REQUIRED (present but not committed/signed)" || no "artifact-trace before commit: $got"
+if [ $KEYOK -eq 1 ] && agit add vfx/assets/fire-bolt.md approvals/VFX-asset-001 \
+   && agit -c gpg.format=ssh -c user.signingkey="$AW/approver" commit -S -qm "Approve VFX-asset-001 vfx-visual-review" >/dev/null 2>&1; then
+  got=$(trace_line)
+  [ "$got" = "PASS VFX-asset-001 trace and approvals verified" ] \
+    && ok "artifact-trace: the record committed with the approver's SSH signature passes (trace and approvals verified)" \
+    || no "artifact-trace after the signed commit: $got"
+  [ "$(vplan_review)" = DONE ] && ok "approve-record: the committed record keeps step 7 DONE" || no "review step after commit: $(vplan_review)"
+else echo "SKIP  artifact-trace with a signed approval commit: ssh-keygen or git SSH signing unavailable"; fi
 
 # -- nothing was written: fixtures, scripts and the state dir are byte for byte as before
 snapshot > "$TMP/after.txt"

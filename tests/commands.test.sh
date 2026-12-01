@@ -238,7 +238,7 @@ python3 -B "$CMD" assetgen defringe --run "$TMP/x-001" >/dev/null 2>"$TMP/err"; 
 python3 -B "$CMD" assetgen finalize --run "$TMP/x-001" >/dev/null 2>"$TMP/err"; rc=$?
 [ $rc -eq 2 ] && grep -q "finalize writes into a run directory" "$TMP/err" && ok "assetgen finalize is not exposed through factory-cmd (exit 2)" || no "assetgen finalize rc=$rc: $(head -2 "$TMP/err")"
 python3 -B "$CMD" assetgen "approve-record --run $TMP/x-001 --by Dana" >/dev/null 2>"$TMP/err"; rc=$?
-[ $rc -eq 2 ] && grep -q "approve-record writes a person's approval record: the asset-gen skill runs it only on that person's explicit word" "$TMP/err"   && ok "assetgen approve-record is not exposed through factory-cmd (exit 2, only on the person's explicit word)" || no "assetgen approve-record rc=$rc: $(head -2 "$TMP/err")"
+[ $rc -eq 2 ] && grep -q "approve-record writes a person's approval record: the asset-gen skill runs it only on that person's explicit word" "$TMP/err"   && grep -q "vfx-visual-review of a vfx-asset: scripts/assetgen/approval.py approve-record --artifact" "$TMP/err"   && ok "assetgen approve-record is not exposed through factory-cmd (exit 2, only on the person's explicit word; names approval.py for a vfx-asset)" || no "assetgen approve-record rc=$rc: $(head -2 "$TMP/err")"
 # style lock: drift is read-only and forwarded (--authoring defaults to the workspace authoring repo);
 # review-cmd --run RUN-ID resolves under the workspace authoring repo (--authoring defaulted), from any directory
 rd="$WS/game-authoring/assetgen/runs/cmd-icon-001"; mkdir -p "$rd"
@@ -291,7 +291,8 @@ python3 -B "$CMD" help --json | jq -e '.commands[] | select(.verb == "assetgen")
 # -- vfx-plan and vfx-lint: read-only VFX verbs (help with an example, --json, vfx-lint refuses every writing option)
 VL="$ROOT/tests/fixtures/vfx/lint"; VP="$ROOT/tests/fixtures/vfx/style/profile.json"
 python3 -B "$CMD" help --json | jq -e '[.commands[] | select(.verb == "vfx-plan" or .verb == "vfx-lint")] as $v | ($v | length) == 2
-  and all($v[]; .verb as $n | .read_only and (.example | startswith($n)) and (.claude == "/rpg-factory:" + .verb) and (.args | test("--json")))' >/dev/null \
+  and all($v[]; .verb as $n | .read_only and (.example | startswith($n)) and (.claude == "/rpg-factory:" + .verb) and (.args | test("--json")))
+  and ([$v[] | select(.verb == "vfx-lint") | .args | contains("--golden <dir>")] | all)' >/dev/null \
   && ok "help lists vfx-plan and vfx-lint as read-only with an example and their slash commands" || no "help lacks vfx-plan or vfx-lint"
 out=$(python3 -B "$CMD" help); grep -q '^- vfx-plan ' <<<"$out" && grep -q '^- vfx-lint ' <<<"$out" && grep -q 'e.g. /rpg-factory:vfx-lint --style ' <<<"$out" \
   && ok "help text: vfx-plan and vfx-lint with an e.g. line" || no "help text lacks the vfx verbs"
@@ -308,6 +309,13 @@ python3 -B "$CMD" vfx-plan --json Fix the failing unit test | jq -e '.status == 
 out=$(python3 -B "$CMD" vfx-lint --json --style "$VP" --recipe "$VL/good.vfxrecipe.json"); rc=$?
 [ $rc -eq 0 ] && jq -e '.schema == "rpg-factory.vfx-lint/1" and .status != "FAIL" and (.inputs.recipe.sha256 | length) == 64' >/dev/null <<<"$out" \
   && ok "vfx-lint --json: rpg-factory.vfx-lint/1 of a good recipe (exit 0)" || no "vfx-lint good rc=$rc: $(head -c 300 <<<"$out")"
+out=$(python3 -B "$CMD" vfx-lint --json --style "$VP" --recipe "$VL/good.vfxrecipe.json" --stats "$VL/good.stats.json" --golden "$ROOT/tests/fixtures/vfx/golden"); rc=$?
+[ $rc -eq 0 ] && jq -e '.inputs.golden | endswith("tests/fixtures/vfx/golden")' >/dev/null <<<"$out" \
+  && jq -e '.rows[] | select(.id == "golden-histogram") | .state != "NOT_AVAILABLE"' >/dev/null <<<"$out" \
+  && ok "vfx-lint --golden passes anchor directory through and grades golden-histogram" || no "vfx-lint golden rc=$rc: $(head -c 300 <<<"$out")"
+python3 -B "$CMD" vfx-lint --style "$VP" --recipe "$VL/good.vfxrecipe.json" --golden >/dev/null 2>"$TMP/err"; rc=$?
+[ $rc -eq 2 ] && grep -q "vfx-lint --golden needs a value" "$TMP/err" \
+  && ok "vfx-lint --golden missing value is a usage error" || no "vfx-lint missing --golden value rc=$rc: $(head -c 200 "$TMP/err")"
 out=$(python3 -B "$CMD" vfx-lint "--style $VP --recipe $VL/good.vfxrecipe.json"); rc=$?
 [ $rc -eq 0 ] && grep -qE "^vfx-lint: (PASS|WARN) - [0-9]+ PASS, [0-9]+ WARN, 0 FAIL, [0-9]+ NOT_AVAILABLE" <<<"$out" \
   && ok "vfx-lint (one quoted string): short summary with counts, exit 0" || no "vfx-lint summary rc=$rc: $(head -c 300 <<<"$out")"

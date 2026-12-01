@@ -3,7 +3,12 @@
 `tests/assetgen.test.sh` renders every core purpose (`templates/assetgen/purposes/*.json`) with the style
 `stylized-painterly` and compares the rendered `workflow.json` with a golden file. A new core purpose or template
 needs no edit of the test: add its golden file (run `tests/assetgen.test.sh --update-golden` and review the diff)
-and, only when its render needs more than the resolved defaults, a cases file here.
+and, only when its render needs more than the resolved defaults, a cases file here. Each core purpose's default
+template and rendered run must also pass graph-lint with zero warnings and zero failures; explicit legacy
+template variants still have golden coverage without relaxing that default requirement.
+
+`vfx-albedo-variation.json` supplies the approved shape's reference-image name for the `staged-edit` default.
+The other VFX purposes use `staged-vfx`, which saves the raw generated image for the consuming import tool.
 
 ## Cases file of a purpose
 

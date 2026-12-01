@@ -3,7 +3,7 @@
  "title": "VFX flipbook sheet",
  "description": "Opaque pure-black sprite sheet of one effect animation, a 4 x 4 grid of equal frames in reading order, for additive-blend particle flipbooks.",
  "handoff_domain": "vfx",
- "default_template": "image-generate",
+ "default_template": "staged-vfx",
  "default_family": "vfx",
  "dimensions": [
   "palette",

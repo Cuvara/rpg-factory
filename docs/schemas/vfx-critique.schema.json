@@ -54,12 +54,24 @@
       "items": {
         "$ref": "#/$defs/row"
       }
+    },
+    "grader_model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Model that graded the capture; record the concrete model identifier when available."
+    },
+    "independence": {
+      "enum": [
+        "CROSS_MODEL",
+        "SAME_MODEL"
+      ],
+      "description": "CROSS_MODEL uses a different model family from the builder. SAME_MODEL uses a fresh context of the builder's model family because the other family was unavailable; grader_session must still differ from builder_session."
     }
   },
   "additionalProperties": false,
   "$defs": {
     "required_rows": {
-      "description": "Authoritative required checklist IDs and fixed tiers, read by vfx-critique. Corresponds to skills/vfx-graph/references/critique.md sections A and B; additional C/D rows remain advisory.",
+      "description": "Authoritative required checklist IDs and fixed tiers, read by vfx-critique. Corresponds to skills/vfx-graph/references/critique.md sections A and B; additional C/D/E rows remain advisory.",
       "const": {
         "A1": "A",
         "A2": "A",
@@ -67,6 +79,8 @@
         "A4": "A",
         "A5": "A",
         "A6": "A",
+        "A7": "A",
+        "A8": "A",
         "B1": "B",
         "B2": "B",
         "B3": "B",
@@ -80,7 +94,9 @@
         "B11": "B",
         "B12": "B",
         "B13": "B",
-        "B14": "B"
+        "B14": "B",
+        "B15": "B",
+        "B16": "B"
       }
     },
     "sha256": {
@@ -105,9 +121,10 @@
             "A",
             "B",
             "C",
-            "D"
+            "D",
+            "E"
           ],
-          "description": "critique row class: A and B rows must be graded on evidence, C and D rows are advisory"
+          "description": "Critique row class: A and B require evidence; C (build), D (VFX Graph) and E (budget/performance) are advisory. D remains valid for legacy budget rows."
         },
         "grade": {
           "enum": [

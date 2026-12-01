@@ -118,6 +118,47 @@ From plan vfx-graph-production (task reports):
 - `vfx-asset-capture` passes on format alone when no `stats.json` is found, and the relint uses the first linked
   vfx-spec only.
 - A capture with `characters` null is untested because the artifact-lint mini validator cannot evaluate that anyOf.
+- `scripts/factory-cmd.py` and `tests/commands.test.sh` still use `vfx/styles/`; the registered path is `vfx/style/`
+  (report, Follow-ups).
+- `.github/scripts/check_package_json.py` (UnityVFX) does not check `files`, so the `Sandbox~` exclusion has no CI gate.
+- Owner decision before a public UnityVFX release: the Quaternius QAL page against the CC0 archive licence, and the
+  Rql DLLs under PolyForm Shield 1.0.0.
+- UnityVFX test and sample gaps: `apply` and `describe` on an old-version asset, `ShowcaseOverlay.cs` stepping and
+  replay, the Station 1 caster out of frame in `close` and `side` presets, `Library/Grid/CuvaraVfxGrid.shader`
+  `UniversalForwardOnly` tag.
+- `skill-citations.py --fix` for `go-backend` and `server-services` (drift against rpg-mmo-server `develop`), in a
+  separate task right before a release gate.
+- `tests/fixtures/assetgen/agserver.py` writes `ID.rc` in text mode (CRLF on Windows); `assetgen` is not in the
+  Windows CI suite list.
+- `scripts/README.md` does not list `scripts/lib/routing_engine.py`; `scripts/factory-pipeline.py` still passes
+  `--argjson files` to `resolve.jq` through argv.
+- `dogfood tech-vfx` and `evals/vfx-graph-effect` were syntax-checked only, never run live.
+
+### vfx-showcase-effects-followups
+
+From plan vfx-showcase-effects (`docs/plans/vfx-showcase-effects/report.md`, Limitations and Follow-ups):
+
+- `artifact-lint` misses array item types of the kind schema, and `asset-manifest.py` checks 0 records of
+  `vfx/assets/*.md`.
+- Spec revision 3 in game-authoring: record the deviations (ShockBand 512x128 against 512x256, one strip per segment
+  and 6x12 CPU forks against 12x12 GPU forks, erosion by own alpha) and the stale remark that the crack set is
+  1024 px.
+- Distortion offset is raw screen UV; crack decal and distortion are barely visible at night; dust count is
+  GPU-event fed and unreliable per capture (documented in UnityVFX AUTHORING.md).
+- Strip outputs are `experimental` in VFX Graph 17.6.
+- UnityVFX `Tests/Editor/ProceduralAssetTests.cs` writes `GenerateAll()` into the committed `Library/`; an EditMode
+  run leaves transient folders that fail a concurrent `check_metas`.
+- UnityVFX `THIRD-PARTY.md` lacks a `LucaBiada/vfxagent` entry and has two lines over 120 columns.
+- All reviews were SAME_MODEL although codex-cli answered the asset-gen reviews: the registry agent probe recorded
+  Codex as unavailable.
+- `comfyui_9router` is flagged outdated (installed `5f415e31`, latest `5f0d863a`); unverified.
+- The integration QA verdict files carry no Orca run id and have no lead report.
+
+Covered by plan vfx-production-v2 (not open): the contact reference frames (task references), the independent critic
+and the eight-step loop (flow), critique schema and check, perf lint rows and the procedural texture rule (gates,
+capture-v2), the module library (module-library), client readiness (runtime, client-ready, pilot-specs), sandbox
+robustness and SHOWCASE.md (review-kit), the data-map texture rule (texgen, flow), approve-record by the agent
+(flow), signed-commit review staleness and replacement-lead resume notes (pipeline-fixes).
 
 ## Covered
 

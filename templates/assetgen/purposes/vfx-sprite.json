@@ -3,7 +3,7 @@
  "title": "VFX particle sprite",
  "description": "One centred glow, flare, puff or debris shape on an opaque pure-black background, for additive-blend particle sprites.",
  "handoff_domain": "vfx",
- "default_template": "image-generate",
+ "default_template": "staged-vfx",
  "default_family": "vfx",
  "dimensions": [
   "palette",
