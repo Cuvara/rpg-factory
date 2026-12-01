@@ -59,11 +59,11 @@ Run `python3 -B scripts/checks/artifact-quality.py <authoring-repo> --registry r
 
 ## Failure and recovery
 
-On rejected work, record findings and create a corrected draft revision. On blocked or stale upstream, resolve or refresh the cited source and revalidate downstream artifacts. Humans approve artistic quality, rights, and binding gameplay values; agents never create approval records. Optional image tools are advisory workflow steps only and their absence does not block authoring.
+On rejected work, record findings and create a corrected draft revision. On blocked or stale upstream, resolve or refresh the cited source and revalidate downstream artifacts. Humans approve artistic quality, rights, and binding gameplay values; only the run lead writes an approval record, after the owner's explicit yes in chat. Optional image tools are advisory workflow steps only and their absence does not block authoring.
 
 ## Human gates
 
-Humans approve artistic quality, rights, and binding gameplay values; agents never create approval records.
+Humans approve artistic quality, rights, and binding gameplay values. An approval record is written only by the run lead, after the owner's explicit yes in chat; never by hand and never without that yes. No agent approves on its own.
 
 ## Report additions
 

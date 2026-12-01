@@ -323,8 +323,10 @@ def cmd_assetgen(raw):
                 "scripts/assetgen/assetgen.py directly)" % args[0]
                 if args and args[0] in ("promote-anchor", "reject") else
                 " (approve-record writes a person's approval record: the asset-gen skill runs it only on that person's "
-                "explicit word, with scripts/assetgen/assetgen.py directly; the owner's vfx-visual-review of a vfx-asset: "
-                "scripts/assetgen/approval.py approve-record --artifact)"
+                "explicit word, with scripts/assetgen/assetgen.py directly; approved reference boards: "
+                "scripts/assetgen/approval.py approve-record --reference FILE; the owner's approval of a document: "
+                "approval.py approve-record --artifact FILE, which accepts vfx-asset, vfx-style, vfx-direction and "
+                "vfx-spec documents, gate vfx-artifact-approval for the last three)"
                 if args and args[0] == "approve-record" else
                 " (publish uploads to ComfyUI: the asset-gen skill runs scripts/assetgen/assetgen.py directly)"
                 if args and args[0] == "publish" else "")
