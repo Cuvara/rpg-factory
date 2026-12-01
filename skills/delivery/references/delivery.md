@@ -53,8 +53,8 @@ safety rules, conventions, acceptance, test coverage, edge and failure cases), t
 **QA worker** and **Review worker** - the same checks as two read-only sessions, when only one is needed
 (integration QA, a review without tests); a reviewer runs no suites, only a repro test when a finding needs one.
 
-Task leads and their sessions never redefine the plan's scope, merge, or declare the run
-done. A session reports out-of-scope work to its task lead, and the task lead to the run lead.
+Task leads and their sessions never redefine the plan's scope, merge, or declare the run done. A session reports
+out-of-scope work to its task lead, and the task lead to the run lead.
 
 ## 2. Before delegating
 
@@ -62,6 +62,8 @@ done. A session reports out-of-scope work to its task lead, and the task lead to
 - With Orca, `orca worktree ps` and `orca orchestration run-list` show other coordinators' runs and worktrees: never
   bind to them, message their workers or edit their trees.
 - Tasks and subtasks writing the same file, generated path or contract end run in sequence.
+- **Owned paths cover the whole behaviour:** a task owns the producer, the check that grades it and that check's
+  tests and fixtures. Reason: a missing path blocks the task lead mid-task and costs a plan edit.
 
 ## 3. Task spec (every dispatch)
 
@@ -70,7 +72,7 @@ Objective; in-scope paths; exclusions (paths, repos, actions); base branch and S
 task-lead rules; a sub-session's narrows it to its paths. No step lists.
 
 A spec and every session report are English, as are briefs and messages between sessions. Only the run lead's report
-to the user follows the project's report language (the snapshot `Language:` line; unset means the user's language).
+to the user follows the project's report language (the snapshot `Language:` line; unset: the user's language).
 
 A sub-session reports changed paths; each check with exact counts and log path (or NOT_RUN with command and reason);
 limitations; out-of-scope findings. The task lead's report adds outcome, worktree path, branch, base and HEAD SHA,
@@ -86,29 +88,25 @@ each subtask with its commit, and the verify verdict (state, SHA, model).
   without a task worktree is an error.
 - Never edit another task's worktree. One mutating command per worktree at a time: parallel sub-sessions edit
   disjoint files and run no git write.
-- **No-worktree repos** (section 10; a root file in `no_worktree_markers`, of the pipeline settings or the plan's own,
-  also marks one): the task lead runs on the plan `topic` branch; subtasks and verify run there one at a time,
-  tasks in turn after each verify verdict.
+- **No-worktree repos** (section 10; a root file in `no_worktree_markers` also marks one): the task lead runs on the
+  plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict.
 - **Shared exclusive resources** (settings `exclusive_resources`: an editor or test runner, a container stack, a test
   lab, fixed ports) go to one task at a time; a task without one reports the check `NOT_RUN`.
-- **Full test runs are shared:** one per machine (section 10 "QA tiers"); where the runner checks the shared
-  `.git/config`, never create a worktree or branch while one runs.
+- **Full test runs are shared:** one per machine (section 10 "QA tiers"); create no worktree or branch while one runs.
 - **Orca visibility: a plain git worktree has no Orca lineage.** Create a task worktree with
   `git worktree add --no-track -b <branch> <path> <base>`, never `orca worktree create` (it writes
-  `branch.<name>.base` into the shared `.git/config`, breaking checks that hash it). Unregistered it is hidden in Orca
-  (maintainer rule: never), so before `orca agent launch --worktree path:<path>` its creator runs exactly
+  `branch.<name>.base` into the shared `.git/config`, breaking checks that hash it). Unregistered it is hidden in Orca,
+  so before `orca agent launch --worktree path:<path>` its creator runs exactly
   `orca worktree set --worktree path:<dir> --parent-worktree path:<parent> --display-name <topic>-<task> --workspace-status in-progress`
   (`<parent>`: the integration checkout, else - and for the integration checkout itself - the main checkout; a task
-  lead's child: the task worktree). Every printed worktree creation chains it after
+  lead's child: the task worktree). Each printed worktree creation chains it after
   `factory-pipeline.py orca-wait --worktree <dir> &&` (read-only; not the message waiter `scripts/orca-wait.sh`):
-  Orca lists a foreign worktree late and an earlier set does nothing (exit 1: retry, or
-  set it once `orca worktree list` shows it). If `orca repo list --json` shows
-  `externalWorktreeVisibility` `hide`, first run `orca repo set --repo path:<repo> --external-worktree-visibility show`
-  (printed too) before the worktree add: lineage alone leaves it hidden.
+  Orca lists a foreign worktree late and an earlier set does nothing (exit 1: retry when `orca worktree list` shows it). If `orca repo list --json` shows `externalWorktreeVisibility` `hide`, first run
+  `orca repo set --repo path:<repo> --external-worktree-visibility show` : lineage alone leaves it hidden.
 
 ### Child worktrees
 
-Either level may place a session in an Orca child worktree when that is faster or safer (a task worktree is not a child):
+Either level may place a session in an Orca child worktree (a task worktree is not a child):
 
 <!-- policy:placement-table -->
 | Placement | When | How |
@@ -138,45 +136,38 @@ Never create or remove a child worktree while a full tests/run-all.sh runs (the 
 A dependent task with exactly one in-flight dependency starts from that dependency's tip as a sibling <topic>-<id> worktree, implements in parallel, never verifies before the dependency's review PASS SHA is in its HEAD, merges (never rebases) the dependency branch when told, and is integrated after the dependency.
 
 - It stacks when `status` notes `stackable on <dep>@<sha>`; tier XS and no-worktree repos never stack.
-- Sibling beside the integration checkout, never a child of the dependency's worktree.
 - On a `sync:` note the lead runs `git merge <dep branch>`, never a rebase.
 - Forms and notes: `docs/pipeline-cli.md` ("dispatch", "sync", "gate").
 
+**Same-repo tasks that share owned paths.** The later task's commits in a shared file make the earlier task's review
+STALE unless the later task's review covers them; `status` and `gate` name the later task. The remedy is a delta
+review of the earlier task at the integration HEAD, whose verdict note names the later task.
+
 ## 5. Orca (preferred coordinator when available)
 
-- Detect: `orca status --json`; usable when `result.runtime.reachable` is `true`. Before the first dispatch load
-  the version-matched contract (`orca skills get orchestration`) and follow it.
+- Detect: `orca status --json`; usable when `result.runtime.reachable` is `true`. Before the first dispatch load the
+  contract (`orca skills get orchestration`) and follow it.
 - **No nested workers.** Orca allows one worker level (`nested_worker_depth_exceeded`); never route around it. The
   task lead is a handoff (section 4 "Orca visibility", then `orca agent launch`) that creates its own Run, starts its
   sessions as workers and reports with `--type status` to the run lead's Run (`docs/pipeline-cli.md`, "dispatch").
-- The Orca commands this policy relies on: `docs/pipeline-cli.md`, "Orca commands".
-- **Orca message traps:**
-  - Only a dispatched Orca worker can send `--type escalation` or `worker_done` (else "No active Dispatch belongs to
-    this message sender"): a task lead reports with `--type status` (asks with `--type question`).
-  - `orca orchestration check --wait --types <types>` still returns heartbeats; the run lead's single waiter,
-    `${CLAUDE_PLUGIN_ROOT}/scripts/orca-wait.sh --run <id>`, consumes them and keeps waiting (its default types
-    include `status`: a filter without the sender's type drops its messages).
-  - A multi-line `--prompt` through `cmd.exe` (Windows) is cut at the first newline: send a one-line prompt naming a
-    spec file (`dispatch` does this).
-  - After a start or launch with `--agent codex`, read its terminal (`orca orchestration worker-read`) until it shows
-    the prompt being worked on; `input_accepted` alone is no proof.
-  - A session with no progress a few minutes after launch may have an unsubmitted start prompt: run
-    `factory-pipeline.py nudge plan.json`, then `--send` (`docs/pipeline-cli.md`, "nudge").
+- Orca commands this policy uses: `docs/pipeline-cli.md`, "Orca commands".
+- **Orca message traps** (who may send `escalation` or `worker_done`, heartbeats in `check --wait`, `cmd.exe` prompts,
+  `input_accepted`, `nudge`): factory-core `references/parallel-work.md`, "RPG Orca notes". A task lead reports with
+  `--type status` and asks with `--type question`.
 - **Codex, else Claude.** A Codex session that cannot start or never picks up its prompt is marked down
-  (`agents --down codex`, "Which model") and its role redispatched on Claude; the report names it.
-- Never use `orca orchestration gate-create` for routine work.
+  (`agents --down codex`) and its role redispatched on Claude; the report names it.
+- Never use `orca orchestration gate-create` routinely.
 - **Orca first inside Orca.** In an Orca session (`ORCA_WORKTREE_ID` or `ORCA_AGENT_HOOK_ENDPOINT` set) with the
-  runtime reachable, `factory-pipeline.py planner` and `dispatch` default to `--runner orca` and refuse
-  `--runner agent` (exit 2, naming `--runner orca`) unless `--orca-unavailable <reason>` is given; the reason goes
-  into the session prompt so its report names it (Agent-tool task leads with plain git worktrees
-  are invisible in Orca).
+  runtime reachable, `planner` and `dispatch` default to `--runner orca` and refuse
+  `--runner agent` (exit 2, naming `--runner orca`) unless `--orca-unavailable <reason>` is given; the reason goes into
+  the session prompt (Agent-tool task leads with plain git worktrees are invisible in Orca).
 - **Fallback:** outside Orca, or when it cannot do an operation, use Claude Code background agents (`--runner agent`,
-  Claude only: a session planned for Codex counts as SAME_MODEL) and name the limitation; it never blocks progress.
+  Claude only: a session planned for Codex counts as SAME_MODEL) and name the limitation.
 
 ## 6. Verify (review + QA, one session)
 
-- Verify a **stable candidate commit** (its SHA recorded): the task lead's HEAD with every subtask committed, kept
-  there while the session runs.
+- Verify a **stable candidate commit** (SHA recorded): the task lead's HEAD with every subtask committed, kept there
+  while the session runs.
 - One verify session per candidate, never a review and a QA session in parallel: the diff review, then the task tier
   command once ("QA tiers", re-verify included); it reports counts and log paths.
 - The task lead starts the verify worker, fresh and read-only, in the task's own worktree
@@ -186,11 +177,15 @@ A dependent task with exactly one in-flight dependency starts from that dependen
 - Integration QA is the run lead's: in the existing checkout of the integration branch, or a child of it at the
   integration HEAD (section 4), never in a task worktree; with no such checkout the dispatch is an error and no
   worktree is created.
+- **Time-box the tier run.** The signal is the run's last result line (a runner progress file where the repo has one:
+  parallel-work.md) and the expected time the verify spec states. With no new result for 30 minutes, or past twice the
+  expected time, the verify session stops the run by its own PID, frees its slot and reports QA NOT_RUN with the
+  last output line, the PID and the wait time. Reason: a tier run once stalled 11 h holding a slot.
 - A fix redoes only the old SHA's findings and results.
 - Verdicts: PASS, FAIL, NOT_RUN or BLOCKED; NOT_RUN is never a pass.
 - The leads read the verify report and do not re-run its checks; the run lead keeps only the integration QA on the
-  integrated tree, with the suite the spec names (a registered workspace: also
-  `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/run-checks.py --repo <key> --paths <files> --status`).
+  integrated tree, with the suite the spec names (a registered workspace: also `run-checks.py --repo <key> --paths
+  <files> --status`).
 
 ## 7. Integration checklist (the run lead, per contribution)
 
@@ -201,9 +196,9 @@ A dependent task with exactly one in-flight dependency starts from that dependen
 - [ ] Integrate in dependency order (the gate blocks the other order) with `git merge --no-ff` (section 10 step 5),
       then run the checks on the result.
 - [ ] On a conflict or regression: stop that contribution, diagnose it and dispatch a scoped fix. Never discard
-      work or resolve a conflict by blindly taking one side.
+      work or take one side blindly.
 
-Merging task branches into the integration branch is the run lead's decision; merging into a protected or shared branch
+The run lead decides merges of task branches into the integration branch; merging into a protected or shared branch
 (develop, main, staging, release-*) and pushing stay on the user's request.
 
 ## 8. Cleanup (mandatory when a task is done)
@@ -214,28 +209,25 @@ A task is done when integrated with its review and QA recorded; the run, when th
 1. **Worktrees.** The run lead removes each task worktree its run created once the task is integrated and clean:
    `git worktree remove <path>` (never `--force`), or `orca worktree rm` (asynchronous: run
    `factory-pipeline.py orca-wait --gone --worktree <path>` and `git worktree prune` before `git branch -d`, which
-   else fails 'used by worktree'). Unintegrated work is reported, not removed. Never remove the main
-   checkout, the integration checkout before its PR is open, another coordinator's worktree, or one in use ("Session
-   lifecycle" below).
+   else fails 'used by worktree'). Unintegrated work is reported, not removed. Never remove the main checkout, the
+   integration checkout before its PR is open, another coordinator's worktree, or one in use.
 2. **Task branches.** A task branch whose commits are in the integration branch goes with its worktree
    (`git branch -d`, never `-D`); the integration branch stays until its PR is merged.
 3. **Agent sessions.** Released per "Session lifecycle" below; the run lead ends each task-lead session.
 4. **Check.** `cleanup plan.json` must report CLEAN before the final report (`docs/pipeline-cli.md`, "status and
-   cleanup"); the report's Cleanup column names what was removed or kept, and why.
+   cleanup"); the report's Cleanup column names what was removed or kept.
 5. **After the integration PR is merged into main**, the run lead removes the integration checkout, deletes the
    plan's branches that main contains locally and on origin (`git push origin --delete <branch>`), reports any other,
    releases every worker and starts the next plan from the updated main (`cleanup --after-merge`: CLEAN).
 
 ### Run report and plan edits
 
-- **Run report.** At integration the run lead commits `docs/plans/<plan>/report.md`: sessions per task
-  (role, model, Orca Run), verdicts (phase, SHA, model, result), checks with exact counts, limitations. Verdicts and
-  specs stay per machine.
+- **Run report.** At integration the run lead commits `docs/plans/<plan>/report.md`: sessions per task (role, model,
+  Orca Run), verdicts (phase, SHA, model, result), checks with exact counts, limitations. Verdicts stay per machine.
 - **Cost ledger.** The run report's "Cost" table holds the `cost <plan>` rows (section 10 "Model choice"), else the
-  runtime's figures (`/cost`, Codex usage line, Orca), else `NOT_AVAILABLE`. Never an estimate.
+  runtime's figures, else `NOT_AVAILABLE`. Never an estimate.
 - **Learning loop.** In the integration commit, the report's limitations and follow-ups go to the project's backlog
-  (one topic each) and every new operating lesson to the file its learning-loop rule names (for example
-  `docs/plans/backlog.md`, `CLAUDE.md` Operating lessons).
+  (one topic each) and every new operating lesson to the file its learning-loop rule names.
 - **Plan edits are atomic.** `plan-edit <plan> --from <copy> [--commit]` validates, then swaps.
 
 ### Session lifecycle
@@ -245,18 +237,26 @@ A task is done when integrated with its review and QA recorded; the run, when th
   fresh `--phase lead` session. Verify, review and QA never run in an implementation or lead session.
 - **Release each session as soon as it reports**, in every repo: in the turn of its `worker_done`, final report
   or verdict it is released (`orca orchestration worker-release`, or the agent stopped); the worktree stays. A
-  settled session never waits for a later wave; one with a superseded candidate is released at once.
+  session with a superseded candidate is released at once.
 - **Releasing a session does not stop its test processes** (Windows): a worker stops its own test process tree
-  first; the lead stops leftovers whose cwd is the task worktree. A leftover `codex` CLI keeps the directory busy
-  (`orca worktree rm`: "Delete failed"): remove only with no unreleased worker in the Run, no Orca terminal on the
-  worktree and every released worker's CLI exited. Never kill a process the run did not start: name it (PID, command) to the user.
-- **Few sessions:** memory pressure kills background shells and test runs. A lead keeps only its state (plan or
-  subplan, branch, SHAs, verdicts).
+  first; the lead stops leftovers whose cwd is the task worktree. Never kill a process the run did not start: name it to
+  the user. A leftover `codex` CLI keeps the directory busy (`orca worktree rm`: "Delete failed"): remove only with
+  no unreleased worker in the Run, no Orca terminal on the worktree and every released CLI exited.
+- **Few sessions:** memory pressure kills background shells and test runs; a lead keeps only its state.
 - **The run lead polls, never trusts messages alone:** on each wake and timer it reads `factory-pipeline.py status <plan>`
   (per task: last lead report, READY_FOR_PR); a stalled new session gets `nudge` (section 5). Extra notes for a
   session go through `dispatch --note` or `--note-file`, never appended to `--prompt`.
-- **Handoff.** After a wave, or when its `Context:` line shows HANDOFF, the run lead ends its session with the wave
-  settled; the next resumes from `status plan.json`. Task leads: section 10.
+- **Replacement lead resume.** A task lead records each subtask report as it goes:
+  `factory-pipeline.py report <plan> --task <id> --subtask <sid> --sha <HEAD> --body-file <f>`, and a `report` after
+  each verdict. When its terminal dies, the run lead starts the replacement with
+  `dispatch <plan> --task <id> --phase lead --resume`. The spec names the previous lead report, the newest subtask
+  reports and the uncommitted paths of the task worktree. The replacement never resets, cleans, stashes or discards
+  those paths: it attributes each to a subtask, reviews it and commits it with explicit paths, or hands it to a fresh
+  implementation session.
+- **Task leads save context.** A task lead hands the reading of long diffs, logs and test output to workers or
+  read-only scouts and keeps only their conclusions. Reason: leads reached the 200k context handoff within hours.
+- **Handoff.** After a wave, or at HANDOFF in its `Context:` line, the run lead ends its session with the wave settled;
+  the next resumes from `status plan.json` (task leads: section 10).
 
 ### In-session subagents
 
@@ -264,7 +264,7 @@ A task is done when integrated with its review and QA recorded; the run, when th
 In-session subagents are read-only scouts; parallel writes are subtasks dispatched with --phase implement.
 
 An in-session subagent (the Agent tool, Codex `multi_agent`) is not recorded: its edits get no paired
-review and race the task lead's commits. Registry `pipeline.subagents` holds this table's values.
+review and race the task lead's commits.
 
 | Role | Access | When | Max parallel | Limits |
 |---|---|---|---|---|
@@ -299,8 +299,8 @@ grades state. Plan format: `docs/schemas/pipeline-plan.schema.json`; command for
 A no-worktree repo (registry `worktrees: false` or a configured no-worktree marker, for example a Unity project) never gets a worktree; its task lead and all its sessions run in its main checkout.
 
 **Which model.** A session runs one step of settings `models.routes` on the first chain entry whose agent is
-available and in scope. Its role picks the step; "Prefers" only moves an agent first (a plan task carries a
-`kind`, a subtask an `implementer` or a `kind`). Per phase: `docs/pipeline-cli.md` "Model routing".
+available and in scope. Its role picks the step; "Prefers" only moves an agent first (a task carries a `kind`, a
+subtask an `implementer` or a `kind`). Per phase: `docs/pipeline-cli.md` "Model routing".
 
 <!-- policy:which-model -->
 | Role or kind | Step | Prefers |
@@ -327,7 +327,7 @@ One verify session reviews the whole task diff: a prose subtask written by the v
 
 1. **Tier.** `factory-pipeline.py tier -- --repo <key> --paths <files>` prints XS, S, M or L.
    XS (every owned path prose, within `pipeline.tiers.XS`; `validate` refuses other XS tasks): a plan tier XS has
-   one task, a task tier XS may sit in any plan. The run lead itself changes and commits only its owned paths (explicit paths)
+   one task, a task tier XS may sit in any plan. The run lead itself commits only its owned paths (explicit paths)
    on the `topic` branch, runs `dispatch --phase review --sha <sha>` (implementer: its own model), then the QA tiers
    XS row; no task lead, task worktree or implement session; no dependent stacks on it.
    S: the run lead writes a one-task `plan.json` and dispatches its task lead (step 3); steps 4-8 follow.
@@ -350,7 +350,8 @@ One verify session reviews the whole task diff: a prose subtask written by the v
    (`dispatch ... --task integration:<repo> --phase qa --sha <head>`, "QA tiers" below); a no-worktree repo also per
    task. The worker fills `${CLAUDE_PLUGIN_ROOT}/templates/pipeline/qa-report.md`; the lead records the verdict.
 7. **READY_FOR_PR.** `gate plan.json` is a read-only report (`docs/pipeline-cli.md`, "gate"); fix each blocker and
-   re-run only the affected verify, review or QA.
+   re-run only the affected verify, review or QA. A person's signed approval commit (shape: factory-core
+   parallel-work.md) is the gate's own step: no task review goes STALE, its files are not stray; integration QA reruns.
 8. **PR.** With plan `deliver: "pr"` and READY_FOR_PR, the run lead pushes the integration branch
    and opens the PR with the gate's commands, body = the final report (an exception to "push only on
    request"); merging stays with the user.
@@ -372,36 +373,32 @@ run-checks fast tier). Re-verify flags: `docs/pipeline-cli.md`, "verdict".
 | Integration QA, once per batch before the PR | `tests/run-all.sh --workspace-only --base <plan base>` (what CI cannot run: only the live-workspace suites and checks the change reaches; all of them without a base and in `--release`; suite reuse; exit 6, nothing the change reaches, is NOT_RUN, never a pass: then rerun it without `--base` and grade that run); after the PR opens, `gh pr checks <pr> --watch`: CI green (ci-ok) is the merge gate (pipeline settings `qa_tiers` integration `ci+workspace`) | the run lead's integration QA session | CI in the background; the next task starts |
 | Release | `tests/run-all.sh --release` and `tests/dogfood.sh --installed` | the release session | release only |
 
-- **Test-run slots.** A targeted run (`--affected`, `--within` or `--only-suites`) takes one of a few machine-wide slots,
-  waiting while all are busy; a full run keeps its own lock (section 4). The slot belongs to the run, not the session: stop a QA worker's test run before abandoning it.
-- **Pre-flight and cases.** Read the suite count and case list `dispatch` prints. Frozen suite
-  copies go under a temp dir, never into its folder.
-- **CI is the merge gate and the breadth gate.** CI runs every affected suite on Linux and Windows per PR
-  (`scripts/ci-plan.py`, `--no-workspace`) and every suite through
-  `workflow_dispatch` with `full=true`; `ci-ok`, the single required check, must be green before merging. The
-  suites outside a task's checks are left to it. No full local run before a PR.
+- **Pre-flight:** read the suite count `dispatch` prints.
+- **Test-run slots.** A targeted run takes one of a few machine-wide slots, waiting while all are busy; a full run
+  keeps its own lock (section 4). The slot belongs to the run: stop a QA worker's run before abandoning it.
+- **CI is the merge gate and the breadth gate:** it runs every affected suite per PR; `ci-ok`, the single required
+  check, must be green before merging. The suites outside a task's checks are left to it. No full local run before a PR.
 - **Tier S.** `dispatch` marks a task tier S when the plan or task says so or every owned path is prose
   (`docs/pipeline-cli.md`, "dispatch"). The gate accepts a lead's own QA verdict only for the tier its note starts
   with (`tier S`, `tier XS`), a fresh QA session's PASS for every tier.
-- **Plans.** A task's `checks` name the suites that test the changed behaviour and run
-  in the verify session, which may add a missing suite and reports it; no check or acceptance criterion requires a full run. `validate` warns on a full run or a check that makes an
-  implementer run a suite (`docs/pipeline-cli.md`, "validate").
-- This plugin repo's run-all lock, suite reuse and selection rules: `tests/README.md`.
+- **Plans.** A task's `checks` name the suites that test the changed behaviour and run in the verify session, which
+  may add a missing suite and reports it; no check or acceptance criterion requires a full run. `validate` warns on a
+  full run or a check that makes an implementer run a suite (`docs/pipeline-cli.md`, "validate").
 
 ### Model choice
 
 Every session starts with an explicit model and effort, never the CLI default. Data: settings `models` (`routing
-show` resolves each step); code: `scripts/lib/model_policy.py`; forms: `docs/pipeline-cli.md` "Model flags and
-runners", "Fix rounds", "routing", "context and cost".
+show` resolves each step); forms: `docs/pipeline-cli.md` "Model flags and runners", "Fix rounds", "routing",
+"context and cost".
 
 - **Scope.** `models.scope` lists per agent the models and efforts that may run; nothing outside it is dispatched.
-  A plan may widen it for itself only with `model_scope_widen`: basis `owner-approved` (the owner's word recorded)
-  or `necessary` (the reason recorded). Personal files (an override, a dev-flow routing file) may only narrow it
-  and replace routes; never committed.
+  A plan may widen it only with `model_scope_widen`: basis `owner-approved` (the owner's word recorded) or `necessary`
+  (the reason recorded). Personal files (an override, a routing file) may only narrow it and replace routes; never
+  committed.
 - **Grades.** `light`, `standard` or `heavy` per task or subtask, else the tier's; the lead grades subtasks by
   `models.rubric`, with the reason.
 - **Fix rounds.** Implement runs `fix-1` after a task's first FAIL, `fix-2` after the second; a third FAIL is BLOCKED
-  and goes to the run lead, who may continue with `--fix-round`.
+  and goes to the run lead (`--fix-round` continues).
 - **Lead handoff.** A task lead runs `factory-pipeline.py context` after each subtask commit and verdict; at HANDOFF
   (`models.lead.handoff_at`) it writes its handoff state, records it with `report` and asks the run lead for a fresh
   lead.

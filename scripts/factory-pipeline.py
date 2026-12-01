@@ -76,6 +76,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         --note-file FILE (repeatable) adds the file's text verbatim as its own "Session note file <path>:" section
         (nothing collapsed, so parentheses, quotes, & | and newlines survive). A missing, unreadable or blank file
         exits 2 before anything is written or printed. A lead forwards both to every session it dispatches.
+  dispatch <plan.json> --task ID --phase lead --resume
+        replacement lead: append the branch tip, previous lead report, newest five subtask reports, recorded subtask
+        implementers and uncommitted paths to the lead spec. Requires an existing task worktree (main checkout in a
+        no-worktree repo). Verdicts and fix round carry over. Other phases: exit 2; missing worktree: exit 1.
   dispatch ... [--grade light|standard|heavy] [--model ID] [--effort LEVEL] [--agent ID]   (every phase, and planner)
         every session resolves through the step routes (registry pipeline.models.routes plus the personal routing file
         and override, lib/model_policy.py resolve_step) over the agents available now: the first chain entry whose
@@ -291,7 +295,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
   gate <plan.json> [--allow-same-model] [--no-run-checks] [--json]
         READY_FOR_PR when every task is integrated, reviewed PASS by its paired model on a commit whose task
         paths did not change since (a path with the same content as at the reviewed commit, and the side commits of
-        a merge of the default branch, never make a review STALE), QA is PASS on each integration HEAD, the
+        a merge of the default branch, never make a review STALE). A signed approve-record commit is the gate's
+        own approval step: task review and task QA stay current, and its approval records are never stray.
+        Integration QA still reruns after approval commits so the checks grade the approval (qa_covers_head is
+        unchanged). QA is PASS on each integration HEAD, the
         integration trees are clean, fast checks are PASS and not STALE, every change sits in some task's owned
         paths (the plan file, its report.md and the backlog beside it, docs/plans/backlog.md, belong to the run lead
         and are never stray, nor is a file a merge of the default branch brought in), verdicts match the current
@@ -318,11 +325,12 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         Then prints the push, `gh pr create`, and `gh pr checks <pr> --watch` commands (run them only when the user authorized
         `deliver: pr` in this task; merging stays with the user). Exit 0 READY, 1 not ready.
 
-  report <plan.json> --task ID --sha SHA (--body TEXT | --body-file FILE)
+  report <plan.json> --task ID [--subtask SID] --sha SHA (--body TEXT | --body-file FILE)
         the task lead's durable report: <state dir>/pipeline/<plan id>/<task>__lead-report.json (at, sha, summary = the
         first line capped at 200 characters, the full body). The lead runs it before its Orca `status` message, so the
         run lead's `status` shows completion even when the message never arrives. Exit 2 on an unknown task, a bad
-        --sha or an empty body.
+        --sha or an empty body. With --subtask, writes <task>@<sid>__report.json with the same fields plus subtask;
+        SID must match ^[A-Za-z0-9][A-Za-z0-9_.-]*$. Record each subtask report as it arrives for a replacement lead.
   sync <plan.json> --task ID [--send]
         after task ID moved (its task branch tip, else its review PASS), per stacked dependent whose HEAD lacks that SHA:
         prints the `git merge` it needs and records <dependent>__sync.json, which status shows until the dependent's
@@ -358,8 +366,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
   status <plan.json> [--orca-run RUN_ID]... [--json]
         how far each task got (pending, implementing, candidate, reviewed, integrated, qa), derived from git and
         the recorded verdicts, with the next command per task and the ready wave: how a new lead session resumes a
-        run. Schema docs/schemas/pipeline-status.schema.json. Exit 1 when the plan is invalid. Each task row lists
-        its leftover Orca child worktrees (`children`: branch or directory `<task branch>--*`) with a note: merge, then
+        run. Schema docs/schemas/pipeline-status.schema.json. Exit 1 when the plan is invalid. A signed, status-only
+        approve-record commit never makes a task review or task QA STALE; integration QA still reruns at the HEAD after
+        it, so its checks grade the signed approval. Each task row lists its leftover Orca child worktrees (`children`: branch or directory `<task branch>--*`) with a note: merge, then
         `orca worktree rm --worktree path:<child>`.
         A tier XS task, as the gate sees it: its branch is plan.topic (the run lead's edits and commit), a candidate
         names `--phase review`, after the review PASS the run lead's task tier command and QA record at the topic
@@ -2728,12 +2737,15 @@ def lead_prompt(plan, task, spec, info, impl, reviewer, where, report_to=None, p
         "fix-2 (heavy: the -risk steps); after the third FAIL dispatch refuses with BLOCKED: report to the run lead. "
         "For tier S and docs-only tasks, the lead runs the tier command after the review and records QA." + sync_out,
         "5. Release each session the moment it reports, its candidate is superseded or it stops - not at task end: "
+        f"first record each subtask report as it arrives with `<pipeline> report <plan> --task {task['id']} "
+        "--subtask <id> --sha <HEAD> --body-file <file>`. Then release it with "
         "`orca orchestration worker-release --dispatch <id>`; `<pipeline> status <plan> --orca-run <your run id>` lists the "
         "unreleased ones. At each boundary (after each subtask commit and each verdict) run `<pipeline> context`; once it "
         "prints HANDOFF, write the handoff state (subtasks, SHAs, open sessions, next step) to your report file, record it "
         f"with `<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file>` and ask the run lead for a "
         "fresh lead session instead of continuing.",
-        f"6. Record verdicts with `<pipeline> verdict <plan> ...`. Write your report to a file and record it with "
+        f"6. Record verdicts with `<pipeline> verdict <plan> ...` and each subtask report with `report --subtask` as "
+        "you go. Write your lead report to a file and record it with "
         f"`<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file>` (the run lead's `status` shows it "
         "and READY_FOR_PR; a message alone can be lost), then report to the run lead (`orca orchestration send --to "
         f"run:{run_id or '<run lead run id>'} --type status --subject \"task done: {task['id']}\" --body <report>`): branch "
@@ -3039,6 +3051,8 @@ def verify_run_stop(reg, plan_path):
 
 
 def cmd_dispatch(a, reg):
+    if a.resume and a.phase != "lead":
+        die("--resume goes only with --phase lead")
     session_notes(a)  # reject empty --note even when no spec is written
     session_note_files(a)  # reject a missing, unreadable or blank --note-file before anything is written or printed
     resolve_runner(a)
@@ -3145,6 +3159,7 @@ def cmd_dispatch(a, reg):
     if placement == "child" and not info["worktrees"]:
         die(f"--placement child: repo {task['repo']} takes no worktree ({info['reason']}); nothing was printed")
     branch = plan["topic"] if xs else task_branch(plan, info, task)
+    resume = resume_lead_block(plan, task, info, branch) if a.resume else ""
     # a new task lead (worktree repo, not XS, no task branch yet) may stack on its one in-flight dependency: decided
     # once here, recorded below; an existing task branch keeps its record (start_base reads it)
     fresh = (a.phase == "lead" and not xs and info["worktrees"] and bool(info["path"])
@@ -3220,6 +3235,8 @@ def cmd_dispatch(a, reg):
         prompt = lead_prompt(plan, task, spec, info, impl, reviewer, where, a.report_to, a.policy, reg,
                              subagent_rule(a, reg, "lead", lead), notes=session_notes(a),
                              note_files=[p for p, _ in session_note_files(a)])
+        if resume:
+            prompt += "\n" + resume
         prompt = with_session_lines(a, prompt, reg)
         if a.agent and a.agent != lead:
             print(f"factory-pipeline: the task lead is {lead} (step lead: {lead_r['why']}); --agent {a.agent} "
@@ -3741,6 +3758,39 @@ def uncovered_changes(plan, reg, task, sha, target, checking=(), cache=None):
     return list(cache[key])
 
 
+def stale_review_details(plan, reg, task, sha, target, changed):
+    """Explain existing stale paths using later owners; never change coverage decisions."""
+    path = repo_info(plan, reg, task["repo"])["path"]
+    by_id = {t["id"]: t for t in plan["tasks"]}
+    later = []
+    for t in plan["tasks"]:
+        if not depends(by_id, t["id"], task["id"]) or not same_repo(plan, reg, t["repo"], task["repo"]):
+            continue
+        rv = verdict_of(plan, reg, t["id"], "review")[0]
+        branch = task_branch(plan, repo_info(plan, reg, t["repo"]), t)
+        tip, _ = git(path, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+        tips = [s for s in (rv.get("sha") if rv else None, tip) if s]
+        later.append((t, tips))
+    details, owners = [], set()
+    for filename in changed:
+        commits, rc = git(path, "log", "--format=%H", f"{sha}..{target}", "--", *specs([filename]))
+        names = []
+        for t, tips in later:
+            if (rc == 0 and inside_owned(filename, t["paths"])
+                    and not excluded_by(filename, t.get("exclusions", []))
+                    and any(is_ancestor(path, c, tip) for c in commits.splitlines() for tip in tips)):
+                names.append(t["id"])
+                owners.add(t["id"])
+        details.append(filename + (" (changed by later task " + ", ".join(names) + ")" if names else ""))
+    remedy = ""
+    if owners:
+        note = "delta after " + ", ".join(sorted(owners))
+        remedy = (f"; delta review of {task['id']} at the integration HEAD: "
+                  f"`dispatch <plan> --task {task['id']} --phase review --sha {target}` then "
+                  f"`verdict <plan> --task {task['id']} --phase review --sha {target} --by <reviewer> --state PASS --note '{note}'`")
+    return ", ".join(details) + remedy, bool(owners)
+
+
 def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
     """Owned files changed since sha without current later-task review/QA coverage.
 
@@ -3879,6 +3929,8 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
             commits = [merge]
         for commit in commits:
             if is_ancestor(path, commit, sha):
+                continue
+            if is_approval_commit(path, commit):
                 continue
             parent_text, rc = git(path, "show", "-s", "--format=%P", commit)
             if rc != 0:
@@ -4202,6 +4254,118 @@ def default_branch_names(reg, info, key):
                               if b and not re.fullmatch(r"[0-9a-f]{7,40}", b)))
 
 
+def is_approval_commit(repo_path, sha):
+    """Recognize only signed approve-record changes; artifact-trace owns signature trust.
+
+    Read bytes without newline conversion: apart from the two status values, every
+    byte of a modified manifest must be unchanged. Immutable commit IDs cache the result.
+    """
+    cache = is_approval_commit.__dict__.setdefault("cache", {})
+    key = (os.path.normcase(os.path.realpath(repo_path)), sha)
+    if key in cache:
+        return cache[key]
+    cache[key] = False
+
+    def raw(*args):
+        r = subprocess.run(["git", "-C", repo_path, *args], capture_output=True,
+                           timeout=60, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            raise ValueError("git read failed")
+        return r.stdout
+
+    def manifest(data, approved=False):
+        text = data.decode("utf-8")
+        front = re.match(r"\A---json[ \t]*\r?\n(.*?)\r?\n---(?:[ \t]*\r?\n|\Z)", text, re.S)
+        if not front:
+            raise ValueError("missing JSON front matter")
+        source = front[1]
+        obj = json.loads(source)
+        if not isinstance(obj, dict) or not isinstance(obj.get("status"), str):
+            raise ValueError("missing status")
+        if approved and obj["status"] != "approved":
+            raise ValueError("not approved")
+        # Locate only the top-level status token, preserving formatting and every other byte.
+        decoder = json.JSONDecoder()
+        pos, spans = source.index("{") + 1, []
+        while True:
+            pos = re.match(r"\s*", source[pos:]).end() + pos
+            if source[pos] == "}":
+                break
+            name, pos = decoder.raw_decode(source, pos)
+            pos += re.match(r"\s*:\s*", source[pos:]).end()
+            start = pos
+            _, pos = decoder.raw_decode(source, pos)
+            if name == "status":
+                spans.append((start, pos))
+            pos += re.match(r"\s*", source[pos:]).end()
+            if source[pos] == ",":
+                pos += 1
+        if len(spans) != 1:
+            raise ValueError("ambiguous status")
+        start, end = spans[0]
+        body = text[front.end():]
+        lines = list(re.finditer(r"^- Status: ([^\s]+)(?=\r?$)", body, re.M))
+        if len(lines) != 1 or (approved and lines[0][1] != "approved"):
+            raise ValueError("missing approved body status")
+        line = lines[0]
+        body = body[:line.start(1)] + "STATUS" + body[line.end(1):]
+        return text[:front.start(1)] + source[:start] + '"STATUS"' + source[end:] + text[front.end(1):front.end()] + body
+
+    try:
+        header = raw("cat-file", "commit", sha).split(b"\n\n", 1)[0]
+        parents = re.findall(rb"^parent ([0-9a-f]+)$", header, re.M)
+        if len(parents) != 1 or not re.search(rb"^gpgsig(?:-sha256)? ", header, re.M):
+            return False
+        entries = raw("diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "--no-renames",
+                      parents[0].decode("ascii"), sha).decode("utf-8").split("\0")
+        if entries[-1] != "" or len(entries) % 2 != 1:
+            return False
+        records, runs = set(), {}
+        for status, path in zip(entries[0:-1:2], entries[1:-1:2]):
+            approval = re.fullmatch(r"(.*?)(?:approvals/AGEN-)([a-z0-9][a-z0-9-]*-[0-9]{3})/assetgen-approval-([0-9a-f]{40}|[0-9a-f]{64})\.json", path)
+            run = re.fullmatch(r"(.*?)assetgen/runs/([a-z0-9][a-z0-9-]*-[0-9]{3})/run\.md", path)
+            if status == "A" and approval:
+                prefix, rid, rev = approval.groups()
+                if prefix and not prefix.endswith("/"):
+                    return False
+                record = json.loads(raw("show", f"{sha}:{path}"))
+                blob = raw("rev-parse", f"{sha}:{prefix}assetgen/runs/{rid}/run.md").strip().decode("ascii")
+                if not isinstance(record, dict) or (record.get("gate"), record.get("artifact"), record.get("rev")) != ("assetgen-approval", "AGEN-" + rid, rev) or blob != rev:
+                    return False
+                records.add((prefix, rid))
+            elif status == "M" and run:
+                prefix, rid = run.groups()
+                if prefix and not prefix.endswith("/"):
+                    return False
+                runs[(prefix, rid)] = path
+            else:
+                return False
+        if not records:
+            return False
+        # An already-approved run may add a new record without modifying run.md.
+        for prefix, rid in records:
+            path = f"{prefix}assetgen/runs/{rid}/run.md"
+            current = manifest(raw("show", f"{sha}:{path}"), approved=True)
+            if (prefix, rid) in runs and current != manifest(raw("show", f"{parents[0].decode('ascii')}:{path}")):
+                return False
+        if not set(runs) <= records:
+            return False
+        cache[key] = True
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError, TypeError):
+        pass
+    return cache[key]
+
+
+def approval_stray(repo_path, base, head, stray):
+    """Drop a path only when every non-merge commit touching it is an approval step."""
+    kept = []
+    for path in stray:
+        commits, rc = git(repo_path, "log", "--no-merges", "--format=%H", f"{base}..{head}", "--", path)
+        if rc != 0 or not commits or not all(is_approval_commit(repo_path, c) for c in commits.splitlines()):
+            kept.append(path)
+    return kept
+
+
 def default_merge_stray(info, key, reg, head, stray):
     """The files of `stray` (changed between the plan base and head) that a merge of the default branch did not bring
     in. A file is credited when head has the content of the merge-base of head and a default branch ref (origin/<b> or
@@ -4475,6 +4639,7 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                      and not any(o in ("", ".") or norm_path(f) == o or norm_path(f).startswith(o + "/") for o in owned)]
             if rc == 0 and stray:  # what a merge of the default branch brought in is nobody's task work
                 stray = default_merge_stray(info, key, reg, head, stray)
+                stray = approval_stray(info["path"], mb, head, stray)
             if rc != 0 or stray:
                 blockers.append(f"{key}: changes outside every task's owned paths: {', '.join(stray[:5]) or 'git diff failed'}")
         xs_task = next((t for t in plan["tasks"] if t.get("repo") == key and pr.xs_plan(plan, t)
@@ -4621,8 +4786,9 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                             f"(git merge --no-ff {task_branch(plan, info, dep)}), then {t['id']}")
         changed = uncovered_changes(plan, reg, t, rv["sha"], heads[key], cache=coverage_cache)
         if changed:
+            details, _ = stale_review_details(plan, reg, t, rv["sha"], heads[key], changed[:5])
             blockers.append(f"{t['id']}: review is STALE - owned paths changed after {rv['sha'][:10]}: "
-                            + ", ".join(changed[:5]))
+                            + details)
     if unverified and not blockers:
         notes.append("fast checks were not graded (--no-run-checks) for " + ", ".join(unverified) + ": no delivery")
     ready = not blockers and not unverified
@@ -5724,8 +5890,10 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
     if row["sha"] != review_target and not is_ancestor(path, row["sha"], rv["sha"]):
         changed = sorted(set(changed) | set(uncovered_changes(plan, reg, task, rv["sha"], row["sha"])))
     if changed:
-        row["notes"].append(f"review at {rv['sha'][:10]} is STALE: owned paths changed since: " + ", ".join(changed[:5]))
-        row["stale"]["review"] = f"review at {rv['sha'][:10]} is STALE: owned paths changed since"
+        details, attributed = stale_review_details(plan, reg, task, rv["sha"], review_target, changed[:5])
+        message = f"review at {rv['sha'][:10]} is STALE: owned paths changed since"
+        row["notes"].append(message + ": " + details)
+        row["stale"]["review"] = message + (": " + details if attributed else "")
         return row, info
     row["phase"] = "reviewed"
     if rv.get("state") != "PASS" or not is_ancestor(path, rv["sha"], topic_head):
@@ -5805,6 +5973,63 @@ READY_PHASES = ("candidate", "reviewed", "integrated", "qa")
 def lead_report_file(plan, task):
     """The task lead's durable report: <task>__lead-report.json beside the verdicts (`report` writes it, status reads it)."""
     return os.path.join(verdict_dir(plan), f"{safe_name(task)}__lead-report.json")
+
+
+def subtask_report_file(plan, task, subtask):
+    """Durable latest report of a subtask, separate from the task lead's report."""
+    return os.path.join(verdict_dir(plan), f"{safe_name(task)}@{subtask}__report.json")
+
+
+def resume_lead_block(plan, task, info, branch):
+    """Read-only recovery context; never create a worktree or modify reports/verdicts."""
+    home = (worktree_for(info["path"], branch)[0] if info["path"] else None) if info["worktrees"] else info["path"]
+    if not home or not os.path.isdir(home):
+        die(f"task {task['id']}: no task worktree to resume; run `dispatch {plan['_path']} "
+            f"--task {task['id']} --phase lead` without --resume first", 1)
+    tip, rc = git(home, "rev-parse", "--verify", f"refs/heads/{branch}")
+    if rc or not tip:
+        die(f"task {task['id']}: no task branch tip to resume; run `dispatch --phase lead` without --resume first", 1)
+    # NUL-delimited porcelain retains spaces, quoted names and both sides of renames. Do not use git(), whose
+    # whitespace stripping loses the first status column. -z also expands every untracked path, including directories.
+    try:
+        status = subprocess.run(["git", "-C", home, "status", "--porcelain", "--untracked-files=all", "-z"],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                                stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        die(f"cannot read uncommitted paths in {home}: {e}", 1)
+    if status.returncode:
+        die(f"cannot read uncommitted paths in {home}: {status.stderr.strip()}", 1)
+    paths = set()
+    entries = iter(status.stdout.split("\0"))
+    for entry in entries:
+        if not entry:
+            continue
+        paths.add(entry[3:])
+        if "R" in entry[:2] or "C" in entry[:2]:
+            paths.add(next(entries, ""))
+    if not info["worktrees"]:
+        paths = {p for p in paths if inside_owned(p, task["paths"]) and not excluded_by(p, task.get("exclusions", []))}
+    lead = fstate.read_json(lead_report_file(plan, task["id"]), {})
+    reports = []
+    pattern = os.path.join(glob.escape(verdict_dir(plan)), glob.escape(safe_name(task["id"])) + "@*__report.json")
+    for path in glob.glob(pattern):
+        rec = fstate.read_json(path, {})
+        if isinstance(rec, dict) and rec.get("subtask"):
+            reports.append({k: rec.get(k) for k in ("subtask", "at", "sha", "summary")})
+    reports.sort(key=lambda r: (str(r.get("at") or ""), str(r["subtask"])), reverse=True)
+    implementers = []
+    for sid, agent in subtask_implementers(plan, task["id"]).items():
+        rec = pr.recorded(plan, task["id"], sid, "implementer") or {}
+        implementers.append({"subtask": sid, "agent": agent, "at": rec.get("at")})
+    context = {"task_branch": branch, "task_branch_tip": tip,
+               "previous_lead_report": ({k: lead.get(k) for k in ("at", "sha", "summary")}
+                                        if isinstance(lead, dict) and lead else None),
+               "newest_subtask_reports": reports[:5], "subtask_implementers": implementers,
+               "uncommitted_paths": sorted(p for p in paths if p)}
+    return ("Resume (replacement task lead)\n" + spec_json(context)
+            + "\nNever reset, clean, stash or discard those paths; attribute each to a subtask from the reports, "
+              "review the diff, then commit it with explicit paths or hand it to a fresh implement session. "
+              "The task's verdicts and fix round carry over.")
 
 
 def task_progress_since(plan, reg, task, ts):
@@ -6545,13 +6770,16 @@ def cmd_cost(a, reg):
 
 
 def cmd_report(a, reg):
-    """The task lead's durable report: <state dir>/pipeline/<plan id>/<task>__lead-report.json (at, sha, summary, body).
+    """Durable lead report (<task>__lead-report.json) or subtask report (<task>@<sid>__report.json, plus subtask).
+    Both keep at, sha, summary and body under <state dir>/pipeline/<plan id>/.
     Written before the Orca message, so the run lead's `status` shows completion even when the message is lost."""
     plan = read_plan(a.plan, reg)
     plan["_path"] = a.plan
     if a.task.startswith("integration:"):
         die("report is per plan task: --task <id>")
     task = find_task(plan, a.task)
+    if a.subtask is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", a.subtask):
+        die("--subtask must match ^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     if a.body is not None:
         body = a.body
     else:
@@ -6569,9 +6797,12 @@ def cmd_report(a, reg):
         die(f"--sha {a.sha} is not a commit of repo {task['repo']}")
     rec = {"plan": plan.get("id"), "task": a.task, "sha": full, "at": now_utc(), "summary": lead_report_summary(body),
            "body": body}
-    path = lead_report_file(plan, a.task)
+    if a.subtask:
+        rec["subtask"] = a.subtask
+    path = subtask_report_file(plan, a.task, a.subtask) if a.subtask else lead_report_file(plan, a.task)
     fstate.write_json(path, rec, indent=2)
-    print(f"recorded lead report for {a.task} at {full[:10]}: {path}")
+    label = f"subtask report for {a.task}/{a.subtask}" if a.subtask else f"lead report for {a.task}"
+    print(f"recorded {label} at {full[:10]}: {path}")
     return 0
 
 
@@ -7020,6 +7251,7 @@ def main():
             d.add_argument("--sha")
             d.add_argument("--paths", nargs="+")
             d.add_argument("--report-to")
+            d.add_argument("--resume", action="store_true")
             d.add_argument("--placement", choices=PLACEMENTS)
             d.add_argument("--subplan")
             d.add_argument("--subtask")
@@ -7072,6 +7304,7 @@ def main():
     rp = sub.add_parser("report", parents=[common])
     rp.add_argument("plan")
     rp.add_argument("--task", required=True)
+    rp.add_argument("--subtask")
     rp.add_argument("--sha", required=True)
     body = rp.add_mutually_exclusive_group(required=True)
     body.add_argument("--body")

@@ -14,7 +14,9 @@ A repo with registry `repos.<key>.worktrees: false` (the client) or a `ProjectSe
 import. Its task lead runs in the main checkout on the plan `topic` branch (`orca agent launch --worktree
 path:<main checkout>`); its subtasks, review and QA run one after another in that checkout and its tasks run in
 sequence. Package, server, tool and plugin repos use worktrees and parallelise well. `subplan validate` and
-`dispatch` refuse `placement: child` for a no-worktree repo.
+`dispatch` refuse `placement: child` for a no-worktree repo. Serial tasks there share CHANGELOG and AUTHORING files:
+see delivery.md section 4 "Same-repo tasks that share owned paths" (delta review), and section 10 step 7 for a signed
+assetgen approval commit.
 
 ## Shared exclusive resources (delivery.md section 4)
 
@@ -34,6 +36,11 @@ on this plugin names its own checkout: `"plugin": {"path": "<this checkout>"}` (
 plugin"). `run-checks.py --repo <key> --paths <files> --status` regrades the fast checks the gate reads. The snapshot
 of delivery.md section 2 is `factory-context.sh`.
 
+**Plan rules of this repo.** A plan task that adds a test suite owns its registration: its owned paths include
+`tests/run-all.sh`, `tests/affected.py` and `tests/ci-windows-suites.txt`. Reason: a new suite is not run, selected or
+run on Windows CI until it is listed in these three files, and a task without these paths needs a plan edit mid-task
+(delivery.md section 2, "Owned paths cover the whole behaviour": the producer, its check, tests and fixtures).
+
 ## Human gates, git safety and releases (delivery.md sections 7, 8 and 9)
 
 - The consequential actions of delivery.md section 9 are registry `human_gates` and keep their rules.
@@ -43,6 +50,10 @@ of delivery.md section 2 is `factory-context.sh`.
 - Tags and releases only with explicit release authorization from the user in the current task (`git-safety.md`
   rule 5, `.claude/CLAUDE.md` "Releases", `docs/releasing.md`): without it a task stops at READY_TO_TAG.
 - One mutating command per worktree at a time is `git-safety.md` rule 14.
+- **Signed approval commit** (delivery.md section 10 step 7): a person's gen-run approval through `approve-record`, the
+  run.md status line plus `approvals/AGEN-*/assetgen-approval-<rev>.json` in one signed commit and nothing else. The gate
+  takes it as its own step: no task review goes STALE and its files are not stray; integration QA reruns after it.
+  Reason: in vfx-showcase-effects such a commit made the texture tasks' reviews STALE and `approvals/` an unowned change.
 - Worktrees an Orca run created are removed with `orca worktree rm`, which also deletes the checked-out local branch
   when Orca can prove it is merged: merge a child into its parent first (delivery.md section 4, "Child worktrees").
 
@@ -57,8 +68,17 @@ reuse, `--affected` and `--within` selection, test-run slots and case selection.
   does not reach still runs). A suite the change reaches outside the list prints `left to CI: N suites (...)` and is
   not run. A plan's task `checks` name the suites that test the changed behaviour; the plan author picks them and the
   verify session may add one it finds missing and says so.
-- **CI is the breadth gate:** it runs every affected suite on Linux and Windows per PR, and `ci-ok` must be green
-  before merging (`gh pr checks <pr> --watch`).
+- **CI is the breadth gate:** it runs every affected suite on Linux and Windows per PR (`scripts/ci-plan.py`,
+  `--no-workspace`) and every suite through `workflow_dispatch` with `full=true`; `ci-ok` must be green before
+  merging (`gh pr checks <pr> --watch`).
+- **The task lead may run targeted cases between subtask commits:** after it commits a code subtask it may run only the
+  cases of the changed behaviour (`<suite> --case <name>`, `--list-cases` names them). This is not a tier run and not
+  QA: it records no verdict, never replaces the verify session's one tier command, and implementer sessions still run
+  no suites. Reason: with no run between commits, stale fixtures piled up unseen (vfx-workflow stayed red for several
+  commits until the fourth verify).
+- **Time-box signal:** the run's slot `progress` file (`updated=`, `check=`, `result=`; `slot_progress` in
+  `tests/run-all.sh`) is the "last result" delivery.md section 6 times; `factory-pipeline.py status` shows its age. A
+  stall like this was once a real defect: a test here-document above 64 KiB hung Git Bash (task pipeline-fixes).
 - **Integration QA is scoped too:** `tests/run-all.sh --workspace-only --base <plan base>` runs only the workspace
   checks whose declared inputs in `tests/affected.py` the change reaches (unsure or a global input runs the check;
   without `--base` all of them). Exit 6 (nothing the change reaches) is NOT_RUN, never a pass: then run
@@ -115,6 +135,13 @@ lessons of this repo behind it, each with its reason.
 - Codex runs the rpg-factory hooks only after the user has trusted them once in Codex (a one-time step outside the
   run; `AGENTS.md`). A Codex session that stops at that trust prompt follows the "Codex, else Claude" fallback.
 - The run lead's waiter is `scripts/orca-wait.sh --run <id>`; its suite runs inside `tests/parallel-policy.test.sh`.
+  `orca orchestration check --wait --types <types>` still returns heartbeats; the waiter consumes them and keeps
+  waiting. Its default types include `status`: a filter without the sender's type drops that sender's messages.
+- Only a dispatched Orca worker can send `--type escalation` or `worker_done` (else "No active Dispatch belongs to this
+  message sender"): a task lead reports with `--type status` and asks with `--type question`.
+- A multi-line `--prompt` through `cmd.exe` (Windows) is cut at the first newline: `dispatch` sends a one-line prompt
+  naming a spec file. After a start or launch with `--agent codex`, read its terminal
+  (`orca orchestration worker-read`) until it shows the prompt being worked on.
 - Claude Code stops that waiter under memory pressure (workflow-slim twice, path-audit, owner-policy) and may not
   restart it on its own, so messages waited for an owner nudge. On every wake (task notification, owner message, "You
   have N orchestration messages") run `orca orchestration check --run <id>` and `factory-pipeline.py status <plan>`;
