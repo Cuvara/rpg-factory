@@ -8,6 +8,7 @@ RC="$ROOT/scripts/release-check.py"
 TMP="$(mktemp_win)" || exit 1; [ -d "$TMP" ] || exit 1; trap 'rm -rf "$TMP"' EXIT
 R="$TMP/repo"; O="$TMP/origin.git"
 gc() { git -C "$R" -c user.email=t@t -c user.name=t "$@"; }
+sync() { gc add -A; gc commit -qm "$1"; gc push -q origin main 2>/dev/null; gc fetch -q origin; }
 pass=0; fail=0
 # expect <name> <rc> <grep-regex|-> <args...>: exit code and (optionally) a line of the combined output
 expect() {
@@ -33,6 +34,88 @@ notes=$(python3 -B "$RC" --repo "$R" --no-remote --notes 2>/dev/null); rc=$?
 if [ $rc -eq 0 ] && [ "$(head -1 <<<"$notes")" = "### Fixed" ] && grep -q '^- \*\*Thing.\*\* Fixed it.$' <<<"$notes" && ! grep -qE '^(OK|FAIL|release-check)|2\.0\.0|Old' <<<"$notes"; then
   pass=$((pass + 1)); echo "PASS  --notes prints only the 2.1.0 section body on stdout"
 else fail=$((fail + 1)); echo "FAIL  --notes (rc=$rc): $notes"; fi
+
+echo "-- release notes over GitHub's body limit"
+# notes_run <tag> <args...>: release-check --notes, stdout to $TMP/<tag>.out and stderr to $TMP/<tag>.err
+# (CR stripped: Python on Windows writes CRLF to a redirected stdout); exit code in $nrc.
+notes_run() {
+  local t="$1"; shift
+  python3 -B "$RC" --repo "$R" "$@" >"$TMP/$t.raw" 2>"$TMP/$t.errraw"; nrc=$?
+  tr -d '\r' <"$TMP/$t.raw" >"$TMP/$t.out"; tr -d '\r' <"$TMP/$t.errraw" >"$TMP/$t.err"
+}
+# verdict <name> <condition-status> <tag>: count it; on FAIL show the head of stdout and stderr
+verdict() {
+  if [ "$2" = 0 ]; then pass=$((pass + 1)); echo "PASS  $1"
+  else fail=$((fail + 1)); echo "FAIL  $1 (rc=$nrc)"; head -c 2000 "$TMP/$3.out" | sed 's/^/      out: /'; sed 's/^/      err: /' "$TMP/$3.err"; fi
+}
+nchars() { python3 -B -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$1" | tr -d '\r'; }
+# big_changelog <summary|"">: a 2.1.0 section over 125000 characters (summary paragraph, then ### Added), 2.0.0 after it
+big_changelog() {
+  python3 -B -c '
+import sys
+summary, path = sys.argv[1], sys.argv[2]
+lines = ["# Changelog", "", "## [Unreleased]", "", "## [2.1.0] - 2026-10-22", ""]
+if summary:
+    lines += [summary, ""]
+lines += ["### Added"] + ["- **Entry %d.** %s" % (i, "x" * 100) for i in range(1500)]
+lines += ["", "## [2.0.0] - 2026-10-01", "", "- Old.", ""]
+open(path, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
+' "$1" "$R/CHANGELOG.md"
+}
+FORM_SHORT='^notes: short body [(]section [0-9]+ characters, limit 125000, budget 120000[)]'
+NOLINK='Full release notes: the `## [2.1.0]` section of CHANGELOG.md at tag v2.1.0 and the attached file `rpg-factory-2.1.0-notes.md`'
+LINK='Full release notes: the [2.1.0] section of [CHANGELOG.md at v2.1.0](https://github.com/Acme/demo-plugin/blob/v2.1.0/CHANGELOG.md) and the attached file `rpg-factory-2.1.0-notes.md`'
+# short_ok <tag> <pointer-prefix>: rc 0, stdout <= 120000 characters, summary / blank / pointer, no ### Added, stderr form line
+short_ok() {
+  local n; n=$(nchars "$TMP/$1.out")
+  [ "$nrc" = 0 ] && [ "$n" -le 120000 ] && [ "$(wc -l <"$TMP/$1.out" | tr -d ' ')" = 3 ] \
+    && [ "$(sed -n 1p "$TMP/$1.out")" = "Big release summary." ] && [ -z "$(sed -n 2p "$TMP/$1.out")" ] \
+    && sed -n 3p "$TMP/$1.out" | grep -qF -- "$2" && ! grep -q '^### Added' "$TMP/$1.out" \
+    && grep -qE -- "$FORM_SHORT" "$TMP/$1.err" \
+    && [ "$(grep -oE 'section [0-9]+ characters' "$TMP/$1.err" | grep -oE '[0-9]+')" -gt 120000 ]
+}
+cp "$R/CHANGELOG.md" "$TMP/changelog.small"
+
+notes_run small --no-remote --notes
+[ "$nrc" = 0 ] && [ "$(cat "$TMP/small.out")" = "$(printf '### Fixed\n- **Thing.** Fixed it.')" ] \
+  && grep -qE '^notes: full section [(][0-9]+ characters[)]$' "$TMP/small.err" && ! grep -q '^notes: short body' "$TMP/small.err"
+verdict "a section under the limit prints unchanged; stderr says full section" $? small
+
+big_changelog "Big release summary."; sync big-notes
+notes_run local --no-remote --notes
+short_ok local "$NOLINK" && ! grep -q 'https://' "$TMP/local.out" \
+  && sed -n 3p "$TMP/local.out" | grep -qF "over GitHub's 125000-character release body limit"
+verdict "over the limit, origin not GitHub: summary + the section named without a link + the attached file" $? local
+
+gc remote set-url origin https://github.com/Acme/demo-plugin.git
+notes_run https --no-remote --notes; short_ok https "$LINK"
+verdict "over the limit, https origin: github.com blob link at the tag" $? https
+gc remote set-url origin git@github.com:Acme/demo-plugin.git
+notes_run ssh --no-remote --notes; short_ok ssh "$LINK"
+verdict "over the limit, ssh origin: the same github.com blob link" $? ssh
+gc remote set-url origin "$O"
+
+notes_run file --no-remote --notes --notes-file "$TMP/full-notes.md"
+python3 -B -c '
+import sys
+cl = open(sys.argv[1], encoding="utf-8", newline="").read().split("\n")
+start = next(i for i, l in enumerate(cl) if l.startswith("## [2.1.0]")) + 1
+end = next(i for i in range(start, len(cl)) if cl[i].startswith("## "))
+want = "\n".join(cl[start:end]).strip("\n") + "\n"
+got = open(sys.argv[2], encoding="utf-8", newline="").read()
+sys.exit(0 if got == want and "### Added" in got else 1)
+' "$R/CHANGELOG.md" "$TMP/full-notes.md" \
+  && [ "$nrc" = 0 ] && sed -n 3p "$TMP/file.out" | grep -qF 'and the attached file `full-notes.md`' \
+  && grep -qE -- "$FORM_SHORT" "$TMP/file.err" && grep -qE 'full notes written to .*full-notes\.md$' "$TMP/file.err"
+verdict "--notes-file writes the full section; the pointer and stderr name that file" $? file
+
+big_changelog ""; sync big-notes-nosummary
+notes_run nosum --no-remote --notes
+[ "$nrc" = 0 ] && [ "$(wc -l <"$TMP/nosum.out" | tr -d ' ')" = 1 ] && grep -qF -- "$NOLINK" "$TMP/nosum.out" \
+  && grep -qE -- "$FORM_SHORT" "$TMP/nosum.err"
+verdict "over the limit, no summary paragraph: stdout is only the pointer line" $? nosum
+
+cp "$TMP/changelog.small" "$R/CHANGELOG.md"; sync small-notes
 gc checkout -q --detach; expect "detached at the merge commit is main" 0 - --no-remote; gc checkout -q main
 
 cp "$R/README.md" "$TMP/readme"; sed -i 's/^Version 2.1.0/Version 2.0.9/' "$R/README.md"; gc commit -qam readme; gc push -q origin main 2>/dev/null; gc fetch -q origin
@@ -53,7 +136,6 @@ expect "an unreleased fragment fails" 1 "FAIL +changelog.d/ holds no unreleased 
 gc rm -q "changelog.d/pending-fix.md"; gc commit -qm fr2; gc push -q origin main 2>/dev/null; gc fetch -q origin
 
 echo "-- Codex packaging (only when present)"
-sync() { gc add -A; gc commit -qm "$1"; gc push -q origin main 2>/dev/null; gc fetch -q origin; }
 expect "no Codex files: not part of the version check" 0 "OK +version 2.1.0: VERSION == plugin.json == marketplace.json == README$" --no-remote
 mkdir -p "$R/.codex-plugin" "$R/.agents/plugins"
 echo '{"name":"rpg-factory","version":"2.1.0","skills":"./skills/"}' > "$R/.codex-plugin/plugin.json"; sync codex
