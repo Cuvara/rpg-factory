@@ -3787,7 +3787,7 @@ def stale_review_details(plan, reg, task, sha, target, changed):
         note = "delta after " + ", ".join(sorted(owners))
         remedy = (f"; delta review of {task['id']} at the integration HEAD: "
                   f"`dispatch <plan> --task {task['id']} --phase review --sha {target}` then "
-                  f"`verdict <plan> --task {task['id']} --phase review --sha {target} --note '{note}'`")
+                  f"`verdict <plan> --task {task['id']} --phase review --sha {target} --by <reviewer> --state PASS --note '{note}'`")
     return ", ".join(details) + remedy, bool(owners)
 
 

@@ -986,6 +986,8 @@ if case in ('enum-copy-original', 'enum-copy-subplan', 'enum-copy-registry'):
         assert result.returncode == 0, (result.stdout, result.stderr)
 print('routing assertions passed')
 ROUTING
+# Keep each here-document below 64 KiB: Git Bash (MSYS bash 5.2) hung on a larger one (the multiwave script at
+# 65569 bytes stalled every run at the next here-document), so the multiwave script is written in two parts.
 cat > "$TMP/multiwave.py" <<'MULTIWAVE'
 import copy, importlib.util, json, os, pathlib, shutil, subprocess, sys
 root, tmp, case = sys.argv[1:]
@@ -1215,6 +1217,8 @@ if case == 'topic-start-no-deps':
     assert aff.changed(rb2) == ['shared.txt'], aff.changed(rb2)
     print(case + ' assertions passed')
     sys.exit(0)
+MULTIWAVE
+cat >> "$TMP/multiwave.py" <<'MULTIWAVE'
 git('switch', '--no-track', '-c', 'topic-a')
 a = commit('a')
 if case in ('shared-path-branch', 'shared-path-review'):
@@ -1235,18 +1239,18 @@ if case in ('shared-path-branch', 'shared-path-review'):
     if case == 'shared-path-review':
         git('branch', '-D', 'topic-b')
     assert m.uncovered_changes(plan, reg, plan['tasks'][0], a, head) == ['CHANGELOG.md']
-    row = next(r for r in m.status(plan, reg)['tasks'] if r['id'] == 'a')
+    row = m.task_status(plan, reg, plan['tasks'][0], len(plan['tasks']))[0]  # status() rows omit the internal 'stale'
     blocker = next(x for x in m.gate(plan, reg)['blockers'] if x.startswith('a: review is STALE'))
     for text in (blocker, row['stale']['review'], *[n for n in row['notes'] if n.startswith('review at')]):
         assert 'CHANGELOG.md (changed by later task b)' in text, text
         assert 'delta review of a at the integration HEAD' in text, text
         assert 'dispatch <plan> --task a --phase review --sha ' + head in text, text
         assert 'verdict <plan> --task a --phase review --sha ' + head in text, text
-        assert "--note 'delta after b'" in text, text
+        assert "--by <reviewer> --state PASS --note 'delta after b'" in text, text
     verdict('a', 'review', head, extra=('--note', 'delta after b'))
     assert m.uncovered_changes(plan, reg, plan['tasks'][0], head, head) == []
     assert not any(x.startswith('a: review is STALE') for x in m.gate(plan, reg)['blockers'])
-    row = next(r for r in m.status(plan, reg)['tasks'] if r['id'] == 'a')
+    row = m.task_status(plan, reg, plan['tasks'][0], len(plan['tasks']))[0]  # status() rows omit the internal 'stale'
     assert not row['stale'].get('review'), row
     print(case + ' assertions passed')
     sys.exit(0)
