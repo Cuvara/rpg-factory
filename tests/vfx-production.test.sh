@@ -191,7 +191,7 @@ import glob, os
 stats = sorted(glob.glob(fx + "/lint/*.stats.json")) + [fx + "/vfxgraph/Captures/Sparks/stats.json",
          fx + "/plan/done/project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json"]
 bad = [p for p in stats if errors(load(p), capture)]
-cases.append(("every fixture stats.json (%d, capture v1 and v2) validates against the vfx-capture mirror" % len(stats), not bad and len(stats) == 16))
+cases.append(("every fixture stats.json (%d, capture v1 and v2) validates against the vfx-capture mirror" % len(stats), not bad and len(stats) == 17))
 v2 = load(fx + "/lint/good.stats.json")
 range_cases = load(fx + "/lint/invalid/capture-ranges.json")
 for patch in range_cases:
@@ -208,7 +208,41 @@ cases.append(("vfx-capture mirror rejects a luminance without core", errors(brok
 broken = json.loads(json.dumps(v2)); broken["colors"][0]["srgb"] = "orange"
 cases.append(("vfx-capture mirror rejects a sampled colour that is not #RRGGBB", errors(broken, capture) != []))
 broken = json.loads(json.dumps(v2)); del broken["quality_tiers"]["Low"]["overdraw"]
-cases.append(("vfx-capture mirror rejects a quality pass without overdraw", errors(broken, capture) != []))
+cases.append(("vfx-capture mirror accepts a quality pass without overdraw (left out, not a placeholder)", errors(broken, capture) == []))
+broken = json.loads(json.dumps(v2)); broken["quality_tiers"]["Low"] = {"layers": broken["quality_tiers"]["Low"]["layers"]}
+cases.append(("vfx-capture mirror accepts a quality pass with only layers", errors(broken, capture) == []))
+broken = json.loads(json.dumps(v2)); del broken["quality_tiers"]["Low"]["overdraw"]["p99"]
+cases.append(("vfx-capture mirror rejects an overdraw without p99", errors(broken, capture) != []))
+broken = json.loads(json.dumps(v2)); del broken["luminance"]["fringe"]
+cases.append(("vfx-capture mirror accepts a luminance without fringe (left out when every lit pixel is core)", errors(broken, capture) == []))
+broken = json.loads(json.dumps(v2)); del broken["luminance"]["near_white_threshold"]
+cases.append(("vfx-capture mirror rejects a luminance without near_white_threshold", errors(broken, capture) != []))
+broken = json.loads(json.dumps(v2))
+for pas in broken["quality_tiers"].values(): del pas["overdraw"]
+cases.append(("vfx-capture mirror accepts good.stats.json with overdraw left out of every quality tier (the lint case of the budget-overdraw NOT_AVAILABLE row)", errors(broken, capture) == []))
+broken = json.loads(json.dumps(v2)); broken["camera"] = "client"
+cases.append(("vfx-capture mirror accepts camera client", errors(broken, capture) == []))
+broken = json.loads(json.dumps(v2)); broken["camera"] = "top"
+cases.append(("vfx-capture mirror rejects camera top", errors(broken, capture) != []))
+play = load(fx + "/lint/good-v2-play.stats.json")
+cases.append(("vfx-capture mirror accepts hit, stage, sequences with contact, play and bounds_coverage (good-v2-play.stats.json)",
+              errors(play, capture) == [] and play["camera"] == "client"
+              and all(k in play for k in ("hit", "stage", "sequences", "play", "bounds_coverage"))
+              and all("overdraw" not in p for p in play["quality_tiers"].values())
+              and all("contact" in s for s in play["sequences"])
+              and all(k in play["play"] for k in ("scrambled_blocks_max", "scrambled_block_share_max", "tear"))))
+broken = json.loads(json.dumps(play)); broken["play"]["scrambled_block_share_max"] = 1.5
+cases.append(("vfx-capture mirror rejects play.scrambled_block_share_max above 1", errors(broken, capture) != []))
+broken = json.loads(json.dumps(play)); broken["play"]["scrambled_blocks_max"] = -1
+cases.append(("vfx-capture mirror rejects a negative play.scrambled_blocks_max", errors(broken, capture) != []))
+broken = json.loads(json.dumps(play)); broken["sequences"][0]["name"] = "fps120"
+cases.append(("vfx-capture mirror rejects a sequence name other than fps30, fps60 or play", errors(broken, capture) != []))
+broken = json.loads(json.dumps(play)); del broken["sequences"][0]["contact"]["dropped"]
+cases.append(("vfx-capture mirror rejects a contact without dropped", errors(broken, capture) != []))
+broken = json.loads(json.dumps(play)); broken["hit"]["source"] = "guess"
+cases.append(("vfx-capture mirror rejects a hit source other than input, phases or default", errors(broken, capture) != []))
+broken = json.loads(json.dumps(play)); broken["stage"]["file"] = "empty.png"
+cases.append(("vfx-capture mirror rejects a stage file other than stage.png", errors(broken, capture) != []))
 anchors = sorted(glob.glob(fx + "/golden/*/histogram.json"))
 cases.append(("golden anchor fixtures: rpg-factory.vfx-luma-histogram/1 (the authoring vfx/golden format) with method.bins.count = len(aggregate.bins)",
               len(anchors) == 2 and all(load(p)["schema"] == "rpg-factory.vfx-luma-histogram/1"
@@ -585,6 +619,25 @@ lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/nogpu.stats.json"
 [ "$(state_of budget-gpu-ms)" = NOT_AVAILABLE ] && [ "$(state_of budget-overdraw)" = PASS ] \
   && ok "lint stats without gpu_platform: budget-gpu-ms NOT_AVAILABLE, budget-overdraw still graded" \
   || no "lint no gpu_platform: gpu=$(state_of budget-gpu-ms) overdraw=$(state_of budget-overdraw)"
+# a measure the capture could not take is left out (never a placeholder): overdraw absent from every tier, fringe absent
+jq '.quality_tiers |= map_values(del(.overdraw))' "$L/good.stats.json" > "$TMP/no-overdraw.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/no-overdraw.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of budget-overdraw)" = NOT_AVAILABLE ] && ev_of budget-overdraw | grep -q 'overdraw.p99' \
+  && [ "$(state_of budget-gpu-ms)" = PASS ] && [ "$(q '.counts.FAIL')" = 0 ] \
+  && ok "lint stats without overdraw in every tier: budget-overdraw NOT_AVAILABLE naming the missing overdraw.p99, budget-gpu-ms still graded, no FAIL" \
+  || no "lint no overdraw: rc=$rc overdraw=$(state_of budget-overdraw) gpu=$(state_of budget-gpu-ms) $(ev_of budget-overdraw)"
+jq 'del(.luminance.fringe)' "$L/good.stats.json" > "$TMP/nofringe.stats.json"
+lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/nofringe.stats.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of value-structure)" = NOT_AVAILABLE ] && [ "$(state_of white-reserved)" = PASS ] && [ "$(q '.counts.FAIL')" = 0 ] \
+  && ok "lint luminance without fringe: value-structure NOT_AVAILABLE, white-reserved still graded, no FAIL" \
+  || no "lint no fringe: rc=$rc vs=$(state_of value-structure) wr=$(state_of white-reserved) $(ev_of value-structure)"
+# the capture v2 play fixture (overdraw left out of every tier, hit/sequences/play): the lint still reads it, the budget rows grade as above
+# (its camera is client, which the gameplay profile's capture-conditions row does not accept: not asserted here)
+lint --recipe "$G_R" --inspect "$G_I" --stats "$L/good-v2-play.stats.json"
+[ "$(state_of budget-overdraw)" = NOT_AVAILABLE ] && ev_of budget-overdraw | grep -q 'has no overdraw.p99' && [ "$(state_of budget-gpu-ms)" = PASS ] \
+  && [ "$(state_of layer-count)" = PASS ] \
+  && ok "lint good-v2-play.stats.json (sequences, play): budget-overdraw NOT_AVAILABLE, budget-gpu-ms and layer-count graded, hit/stage/sequences/play not graded" \
+  || no "lint v2 play fixture: overdraw=$(state_of budget-overdraw) gpu=$(state_of budget-gpu-ms) layers=$(state_of layer-count) $(ev_of budget-overdraw)"
 jq '.gpu_platform = "linux"' "$L/good.stats.json" > "$TMP/linux.stats.json"
 lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/linux.stats.json"; rc=$?
 [ $rc -eq 0 ] && [ "$(state_of budget-gpu-ms)" = WARN ] && ev_of budget-gpu-ms | grep -q 'no GPU time for platform linux' \
