@@ -11,7 +11,16 @@ The eight steps of an effect (rules and texts: data/plan.json):
   2 look-target approved reference frames for anticipation, contact, spread and decay (a ref.json with status
               approved counts only when an approval record approvals/<ref id>/*.json names its current bytes: status
               approved without a record, or with a record of another revision, is NEEDS_APPROVAL), together with
-              approved gen-runs or procedural textures with provenance; one owner approval of the board and textures
+              approved gen-runs or procedural textures with provenance; one owner approval of the board and textures.
+              The spec's '## Textures to make' table, when it has a Kind column, is resolved row by row through
+              data/texture-sources.json (the texture source ladder, skills/vfx/references/production-loop.md section
+              'Texture sources'): a row ends in one source (procedural or gen-run) and its exact texgen command,
+              editor-procedural generator or asset-gen purpose, printed in evidence and in context.texture_rows
+              {id, kind, class, source, generator, command, purpose, reason, gen_run, state, problems}. An unknown
+              kind, a source the kind's class does not allow (a data kind made by a gen-run) or an unknown generator
+              is FAIL; a shape gen-run without a recorded reason is FAIL once the spec is past draft (a warning in
+              evidence while it is draft); only gen rows are NEEDS_APPROVAL (the owner approves the gen-run),
+              procedural rows never are. A table without a Kind column keeps the old grading and is noted in evidence.
   3 compose   <Name>.vfxeffect.json composed from modules into <Name>.vfxrecipe.json, then built to <Name>.vfx
   4 capture   stats.json under --captures (default <project>/Captures), bound to the current recipe SHA-256
   5 critic    critique.json bound to this capture's stats_hash, graded by a different session, with no FAIL rows
@@ -394,6 +403,176 @@ def procedural_state(tex, root, project, evidence):
     return "DONE"
 
 
+# ---------------------------------------------------------------- texture source ladder
+
+
+def load_texture_sources(r):
+    """(routing config from data/plan.json, the kind table from its file or None when unreadable)."""
+    cfg = r.get("texture_routing") or {}
+    return cfg, read_json(os.path.join(HERE, "data", cfg.get("file", "texture-sources.json")))
+
+
+def split_row(line):
+    cells = re.split(r"(?<!\\)\|", line.strip())
+    if cells and not cells[0].strip():
+        cells = cells[1:]
+    if cells and not cells[-1].strip():
+        cells = cells[:-1]
+    return [c.strip().replace("\\|", "|") for c in cells]
+
+
+def texture_table(body, heading):
+    """(lower-cased header cells, rows) of the first Markdown table under the heading, or (None, [])."""
+    lines = body.splitlines()
+    start = next((i + 1 for i, line in enumerate(lines)
+                  if re.match(r"^#{1,6}\s+" + re.escape(heading), line, re.I)), None)
+    if start is None:
+        return None, []
+    header, rows = None, []
+    for line in lines[start:]:
+        if re.match(r"^#{1,6}\s", line):
+            break
+        if not line.lstrip().startswith("|"):
+            if header is not None:
+                break
+            continue
+        cells = split_row(line)
+        if header is None:
+            header = [c.strip("`* ").lower() for c in cells]
+        elif not (cells and all(re.fullmatch(r":?-+:?", c.replace(" ", "")) for c in cells if c)):
+            rows.append(cells)
+    return header, rows
+
+
+def spec_body(data):
+    """The Markdown after the ---json front matter of a spec file ('' for a JSON spec or unreadable bytes)."""
+    try:
+        text = data.decode("utf-8-sig")
+    except (UnicodeDecodeError, AttributeError):
+        return ""
+    m = FRONT.match(text)
+    return text[m.end():] if m else ""
+
+
+def route_textures(spec_item, spec_obj, r, evidence):
+    """Resolve the spec's 'Textures to make' rows through the kind table. Returns (rows, states): one dict per row
+    (keys in the module docstring) and the step states its FAIL and NEEDS_APPROVAL rows contribute. A table without
+    a Kind column is only noted in evidence and keeps the old grading."""
+    cfg, table = load_texture_sources(r)
+    if not spec_item or not spec_item[2] or not cfg:
+        return [], []
+    header, raw = texture_table(spec_body(spec_item[2]), cfg["heading"])
+    if header is None:
+        return [], []
+    cols = {name: next((i for i, h in enumerate(header) if h in aliases), None) for name, aliases in cfg["columns"].items()}
+    if cols["kind"] is None:
+        evidence.append(f"texture table has no Kind column: see {cfg['ladder_ref']}")
+        return [], []
+    if not table or not isinstance(table.get("kinds"), dict):
+        evidence.append(f"{cfg['file']} is unreadable: texture rows not resolved")
+        return [], []
+    kinds, classes = table["kinds"], table.get("classes") or {}
+    past_draft = (spec_obj or {}).get("status") != cfg["draft_status"]
+    rows, states = [], []
+
+    def cell(cells, name):
+        i = cols.get(name)
+        v = cells[i].strip().strip("`").strip() if i is not None and i < len(cells) else ""
+        return "" if v.lower() in cfg["empty_cells"] else v
+
+    for n, cells in enumerate(raw, 1):
+        row = {"id": cell(cells, "id") or f"row-{n}", "kind": cell(cells, "kind"), "class": None, "source": None,
+               "generator": None, "command": None, "purpose": None, "reason": cell(cells, "reason") or None,
+               "gen_run": next(iter(re.findall(r"AGEN-[A-Za-z0-9][A-Za-z0-9-]*", " ".join(cells))), None),
+               "state": None, "problems": []}
+        rows.append(row)
+
+        def fail(msg):
+            row["problems"].append(msg)
+            row["state"] = "FAIL"
+            states.append("FAIL")
+
+        def settle(msg):
+            """A problem that fails once the spec is past draft and is a warning while it is draft."""
+            if past_draft:
+                fail(msg)
+            else:
+                row["problems"].append("warning: " + msg)
+            return past_draft
+
+        kdef = kinds.get(row["kind"])
+        if not kdef:
+            fail(f"unknown kind {row['kind']!r}: the kinds are listed in {cfg['file']}")
+            continue
+        cdef = classes.get(kdef["class"]) or {}
+        row["class"] = kdef["class"]
+        allowed = kdef.get("sources") or cdef.get("sources") or []
+        want = cell(cells, "source").lower()
+        source = allowed[0] if not want and allowed else None
+        if want:
+            hits = [k for k, pat in cfg["source_patterns"].items() if re.search(pat, want)]
+            source = want if want in cfg["source_patterns"] else (hits[0] if len(hits) == 1 else None)
+        if not source:
+            fail(f"source {want!r} is neither procedural nor gen-run")
+            continue
+        row["source"] = source
+        if source not in allowed:
+            fail(f"source {source} is not allowed for {row['kind']} (class {row['class']}: allowed {', '.join(allowed)})"
+                 + ("; a data map is never made by a gen-run" if source == "gen-run" and row["class"] == "data" else ""))
+            continue
+        gen = cell(cells, "generator")
+        if source == "procedural":
+            texspec = re.search(r"[\w./~-]+\.texspec\.json", gen)
+            editor = re.search(r"editor-procedural:([a-z][a-z0-9-]*)", gen)
+            if gen and texspec:
+                row["generator"] = texspec.group(0)
+                row["command"] = cfg["texgen_command"].format(texspec=texspec.group(0))
+            elif gen and editor:
+                if editor.group(1) not in kinds:
+                    fail(f"generator editor-procedural:{editor.group(1)} names no known kind")
+                    continue
+                row["generator"] = "editor-procedural:" + editor.group(1)
+                row["command"] = cfg["editor_command"].format(kind=editor.group(1))
+            elif gen:
+                fail(f"unknown generator {gen!r}: name a texgen texspec path (<name>.texspec.json) or editor-procedural:<kind>")
+                continue
+            elif "texgen" in kdef:
+                row["generator"] = "texgen"
+                row["command"] = cfg["texgen_command"].format(texspec=cfg["texspec_placeholder"])
+            elif "editor" in kdef:
+                row["generator"] = kdef["editor"]
+                row["command"] = cfg["editor_command"].format(kind=kdef["editor"].split(":", 1)[1])
+            else:
+                settle(f"procedural {row['kind']} names no generator and the kind has no default"
+                       + (f" (candidate: {kdef['procedural_candidate']})" if kdef.get("procedural_candidate") else "")
+                       + ": name a texspec path or editor-procedural:<kind>")
+                continue
+            row["state"] = "TODO"
+        else:
+            if re.search(r"\.texspec\.json|editor-procedural:", gen):
+                fail(f"gen-run row names the procedural generator {gen!r}: a gen-run names an asset-gen purpose")
+                continue
+            row["purpose"] = gen or kdef.get("purpose") or cfg["default_purpose"]
+            row["generator"] = "asset-gen:" + row["purpose"]
+            if cdef.get("gen_run") == "reason" and (not row["reason"] or re.match(r"tbd\b", row["reason"], re.I)):
+                if settle(f"{row['kind']} is a shape kind: a gen-run needs a recorded reason that names the procedural "
+                          "candidate and the critic or side-by-side row it failed"):
+                    continue
+            row["state"] = "NEEDS_APPROVAL"
+    return rows, states
+
+
+def describe_row(row):
+    head = f"texture {row['id']}: kind {row['kind'] or '-'} ({row['class'] or '-'}), source {row['source'] or '-'}"
+    if row["command"]:
+        head += f", make with: {row['command']}"
+    elif row["purpose"]:
+        head += f", asset-gen purpose {row['purpose']}"
+    elif row["generator"]:
+        head += f", generator {row['generator']}"
+    return head + f" [{row['state'] or 'unresolved'}]" + "".join("; " + p for p in row["problems"])
+
+
 def grade_critic(path, ref, stats_hash, r, evidence):
     obj = read_json(path) if path else None
     if not obj or obj.get("schema") != r["schemas"]["critique"]:
@@ -468,7 +647,7 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
     plan = {"schema": SCHEMA, "request": request, "status": "PLAN", "effect": None,
             "context": {"root": None, "root_source": None, "project": None, "paths": {k: v[0] for k, v in dirs.items()},
                         "path_sources": {k: v[1] for k, v in dirs.items()}, "style": None, "spec": None, "asset": None,
-                        "recipe": None, "built_asset": None, "capture": None, "lint": None, "gen_runs": [],
+                        "recipe": None, "built_asset": None, "capture": None, "lint": None, "gen_runs": [], "texture_rows": [],
                         "effect_file": None, "references": [], "critique": None},
             "steps": [], "current_step": None, "missing": [],
             "lead": {"skill": lead_skill, "route": ["--domain", r["registry"]["domain"]]}, "next": []}
@@ -686,9 +865,13 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
         states = [board_state]
         procedural = [t for t in textures if t.get("source") == "procedural"]
         states += [procedural_state(t, root, project, sg["evidence"]) for t in procedural]
+        routed, route_states = route_textures(spec_item, spec_obj, r, sg["evidence"])
+        ctx["texture_rows"] = routed
+        states += route_states
+        sg["evidence"] += [describe_row(row) for row in routed]
         if not run_ids and not procedural:
             states.append("TODO")
-            sg["evidence"].append("no texture sources: cite approved AGEN-<run id> gen-runs or procedural textures with provenance")
+            sg["evidence"].append(r["texture_routing"]["no_sources_text"])
         for aid in run_ids:
             path = os.path.join(root, dirs["gen_run"][0], aid[len("AGEN-"):], "run.md")
             obj, data = read_artifact(path)
@@ -711,6 +894,19 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
             ctx["gen_runs"].append(entry)
             sg["evidence"] += ev
             states.append(entry["state"])
+        # A gen row is covered only by an approved gen-run it cites (AGEN id in the row); every other gen row waits for
+        # the owner's approval of its gen-run. A procedural row never needs approval: it is DONE once its texture and
+        # provenance (same texture id in spec.textures) bind, else TODO until made.
+        done_runs = {e["id"] for e in ctx["gen_runs"] if e["state"] == "DONE"}
+        made = {t.get("id"): procedural_state(t, root, project, []) for t in procedural if t.get("id")}
+        for row in routed:
+            if row["state"] == "NEEDS_APPROVAL":
+                if row["gen_run"] in done_runs:
+                    row["state"] = "DONE"
+                else:
+                    states.append("NEEDS_APPROVAL")
+            elif row["state"] == "TODO" and made.get(row["id"]) == "DONE":
+                row["state"] = "DONE"
         sg["state"] = combined_state(states)
 
     # 4 capture (lint and the independent critic are separate steps)

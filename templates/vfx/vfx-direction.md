@@ -62,3 +62,17 @@ schema allows no others, so the per-phase match goes in the matching `constraint
 
 TBD: replace each row before the direction is proposed. Source and licence of each frame are in its `ref.json`
 (internal moodboard frames are never shipped).
+
+## Texture decisions
+
+One row per texture the effect needs, decided here and made in the spec's "Textures to make" table. The `Kind` is a
+kind of `scripts/vfx/data/texture-sources.json`; its class decides the `Source` (data kinds are procedural only, shape
+kinds are procedural first, organic kinds take a gen-run through `rpg-factory:asset-gen`, `albedo-variation` is a
+gen-run). `Generator` is a texspec path built with `python Tools~/texgen/texgen.py build <spec>` in UnityVFX,
+`editor-procedural:<kind>`, or an asset-gen purpose. `Reason` is required for a shape kind made by a gen-run: name the
+procedural candidate and the critic or side-by-side row it failed. The rule: `skills/vfx/references/production-loop.md`
+section "Texture sources". These columns live in this body table only: the `spec` keys stay as above.
+
+| Texture | Kind | Source | Generator | Reason | Used by layer |
+|---|---|---|---|---|---|
+| TBD: texture id | TBD: kind from texture-sources.json | procedural or gen-run | TBD: texspec path, editor-procedural:<kind> or purpose | - | TBD |

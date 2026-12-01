@@ -24,3 +24,7 @@ not accepted until the engine schema defines it.
 optional critic model metadata, draft or incomplete boards, raw recipes without composition, missing perf/golden
 rows, wrong or stale human approvals, explicit reference selection, and procedural provenance. It snapshots the
 source fixtures, planner directory and state directory to enforce read-only operation.
+
+The texture source ladder cases (`Textures to make` table with a Kind column, resolved through
+`scripts/vfx/data/texture-sources.json`) write the table into the body of a temporary copy of the `done` spec: no
+fixture file carries such a table, so every other case keeps its table-free spec.
