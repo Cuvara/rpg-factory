@@ -1,7 +1,7 @@
 {
  "schema": "rpg-factory.assetgen-purpose/1",
  "title": "VFX tileable noise",
- "description": "Legacy purpose retained for existing gen-run references. Do not use for new runs: UnityVFX procedural generators produce noise and other VFX data maps. The purpose loader has no retirement flag.",
+ "description": "Legacy purpose retained so existing gen-runs resolve. Do not use for new runs: noise is a data kind, always procedural (skills/vfx/references/production-loop.md, section 'Texture sources'; table scripts/vfx/data/texture-sources.json). The purpose loader has no retirement flag.",
  "handoff_domain": "vfx",
  "default_template": "staged-vfx",
  "default_family": "vfx",

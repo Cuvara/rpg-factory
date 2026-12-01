@@ -1,6 +1,6 @@
 {
   "schema": "rpg-factory.vfx-texture-sources/1",
-  "description": "Texture source ladder of the VFX production loop: which source may make each kind of effect texture. Simple textures are made by algorithm, organic art by ComfyUI (asset-gen), decided by this table and graded by the vfx-asset-textures check, never by session judgement. This file is the single canonical kind list; UnityVFX Tools~/texgen/kinds.json uses the same kind names. Kind names are kebab-case and stable. All textures are luminance; colour comes from the style profile ramp. The rule in prose: skills/vfx/references/textures.md.",
+  "description": "Texture source ladder of the VFX production loop: which source may make each kind of effect texture. Simple textures are made by algorithm, organic art by ComfyUI (asset-gen), decided by this table and graded by the vfx-asset-textures check, never by session judgement. This file is the single canonical kind list; UnityVFX Tools~/texgen/kinds.json uses the same kind names. Kind names are kebab-case and stable. All textures are luminance; colour comes from the style profile ramp. The rule in prose: skills/vfx/references/production-loop.md, section 'Texture sources'.",
   "classes": {
     "data": {
       "description": "Data maps the shader samples as numbers (noise, masks, erosion, ramps, height, normal, distortion, flow, six-way light, cracks). An algorithm makes them exactly and repeatably; a gen-run cannot.",
