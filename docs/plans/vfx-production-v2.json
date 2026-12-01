@@ -537,7 +537,7 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. `vfxcli review <effect>`: opens the Showcase at the effect's station and shows the side-by-side sheet, critique, lint and per-tier perf, with replay controls. Sandbox robustness: an editor startup script that dismisses 'Scene Backup Detected', keeps runInBackground from rewriting ProjectSettings, and setup-sandbox.py closing a stale editor by PID. Update Documentation~/SHOWCASE.md (stale stations 1 and 3).",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. `vfxcli review <effect>`: opens the Showcase at the effect's station and shows the side-by-side sheet, critique, lint and per-tier perf, with replay controls. Sandbox robustness: an editor startup script that dismisses 'Scene Backup Detected', keeps runInBackground from rewriting ProjectSettings, and setup-sandbox.py closing a stale editor by PID. Update Documentation~/SHOWCASE.md (stale stations 1 and 3). Runtime follow-ups (UnityVFX 08802f9 lead report): commit the Fill Effect Files result so Samples~/Showcase/ShowcaseLibrary.asset names each station effectFile (the Sandbox auto-fills it and it is restored each time); Editor/Capture/VfxCaptureCast binds only ChainLightningBinder: bind the generic VfxTargetsBinder so any effect with targets captures.",
       "paths": [
         "Tools~/",
         "Editor/",
