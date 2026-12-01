@@ -149,6 +149,36 @@
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$",
                 "description": "SHA-256 of the game texture the transform wrote (import-texture output_sha256)"
+              },
+              "use": {
+                "enum": [
+                  "color",
+                  "luminance"
+                ],
+                "default": "color",
+                "description": "how the effect uses the texture: color (default) or luminance (used as luminance only and coloured from a profile ramp: it must name gradient)"
+              },
+              "gradient": {
+                "type": "object",
+                "required": [
+                  "element",
+                  "ramp_order"
+                ],
+                "additionalProperties": false,
+                "description": "the profile palette ramp that colours a luminance texture: the element must exist in the profile palette and ramp_order must equal that element's ramp_order (absent there = over-life); vfx-asset-textures FAILs a missing or mismatched gradient",
+                "properties": {
+                  "element": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "palette element name of the style profile"
+                  },
+                  "ramp_order": {
+                    "enum": [
+                      "over-life",
+                      "luminance"
+                    ]
+                  }
+                }
               }
             },
             "additionalProperties": false
@@ -184,6 +214,36 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "path of the provenance JSON {generator, version, params, sha256} that made the texture (relative to a repo root or the texture's folder)"
+              },
+              "use": {
+                "enum": [
+                  "color",
+                  "luminance"
+                ],
+                "default": "color",
+                "description": "how the effect uses the texture: color (default) or luminance (used as luminance only and coloured from a profile ramp: it must name gradient)"
+              },
+              "gradient": {
+                "type": "object",
+                "required": [
+                  "element",
+                  "ramp_order"
+                ],
+                "additionalProperties": false,
+                "description": "the profile palette ramp that colours a luminance texture: the element must exist in the profile palette and ramp_order must equal that element's ramp_order (absent there = over-life); vfx-asset-textures FAILs a missing or mismatched gradient",
+                "properties": {
+                  "element": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "palette element name of the style profile"
+                  },
+                  "ramp_order": {
+                    "enum": [
+                      "over-life",
+                      "luminance"
+                    ]
+                  }
+                }
               }
             },
             "additionalProperties": false

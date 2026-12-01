@@ -11,6 +11,15 @@ schemas (`Schemas~/vfx-recipe`, `vfx-inspect`, `vfx-capture`) and the `.vfx-spec
 `bad-profile-band.style.json` pass it (the schema cannot check that ramp names exist in `colors` or that a band's
 `min` is not above its `max`; `vfx_style.py` does).
 
+Loop timing and gradient order (task loop-lint): `style/loop-profile.json` is `profile.json` plus `timing.loop` with the
+style profile rev 3 values (onset 0.2..0.6 s, period 1.5..4 s, fade-out 0.3..1.2 s, ratio 1), `good-loop.vfxrecipe.json` is
+`good.vfxrecipe.json` as a loop (phases onset 0.4, sustain 2, fade-out 1 s; `meta.looping` true) and
+`bad-timing-loop.vfxrecipe.json` the same with fade-out 2.5 s. `style/luminance-profile.json` is `profile.json` plus
+the element `fire-ramp` with `ramp_order` luminance, and `bad-profile-ramp-order.style.json` is that profile with the ramp
+out of luma order (exit 3, like the other `bad-profile-*.style.json`; it passes the vfx-style schema, only `vfx_style.py`
+compares the luma). A loop recipe is only graded against a profile that has `timing.loop`: against `profile.json`
+`timing-loop` FAILs naming the missing field. These recipes carry no inspect or stats (their hash is not in the good files).
+
 `good.inspect.json` and `good.stats.json` carry the SHA-256 of the bytes of `good.vfxrecipe.json`
 (`90e40473da6c49fe17e07e05c61757033988975b8ac3d845e78e75d26a57fb02`). `.gitattributes` keeps every file here
 byte for byte (`-text`), so a checkout with `core.autocrlf true` does not change that hash. Editing
@@ -39,9 +48,11 @@ values and absent measurements separately.
 
 | Case | Arguments after `lint --style <profile>` | Rows |
 |---|---|---|
-| all inputs | `--recipe good.vfxrecipe.json --inspect good.inspect.json --stats good.stats.json --spec good.vfx-spec.md` | 28 PASS (the 19 v1 rows and the 9 capture v2 rows) |
-| recipe only | `--recipe good.vfxrecipe.json` | 11 PASS, 17 NOT_AVAILABLE (texture-size, texture-color-space, shader, budget-texture-memory, budget-alive, capture-conditions, recipe-hash, spec-match and the 9 capture v2 rows need their input; hdr-intensity, output-type, blend-mode, budget-capacity, budget-systems fall back to the recipe) |
-| artifact profile | `--style tests/fixtures/vfx/style/profile.md` with the all-inputs arguments minus `--spec` | 27 PASS, 1 NOT_AVAILABLE (spec-match) |
+| all inputs | `--recipe good.vfxrecipe.json --inspect good.inspect.json --stats good.stats.json --spec good.vfx-spec.md` | 28 PASS (the 19 v1 rows and the 9 capture v2 rows), 1 NOT_AVAILABLE (`timing-loop`: the recipe is a one-shot effect) |
+| recipe only | `--recipe good.vfxrecipe.json` | 11 PASS, 18 NOT_AVAILABLE (timing-loop, texture-size, texture-color-space, shader, budget-texture-memory, budget-alive, capture-conditions, recipe-hash, spec-match and the 9 capture v2 rows need their input; hdr-intensity, output-type, blend-mode, budget-capacity, budget-systems fall back to the recipe) |
+| artifact profile | `--style tests/fixtures/vfx/style/profile.md` with the all-inputs arguments minus `--spec` | 27 PASS, 2 NOT_AVAILABLE (timing-loop, spec-match) |
+| good loop | `--style style/loop-profile.json --recipe good-loop.vfxrecipe.json` | `timing-loop` PASS (onset 0.4 s in 0.2..0.6, sustain 2 s in 1.5..4, fade-out 1 s in 0.3..1.2, 1 <= 1 x 2.4), `timing-ratios` NOT_AVAILABLE (a loop is not graded by the one-shot shares), status PASS |
+| luminance ramp in order | `--style style/luminance-profile.json --recipe good.vfxrecipe.json` | status PASS; the profile's element `fire-ramp` (ember `#4A1A0F`, edge `#B5441F`, body `#EE9A45`, core `#F6E6C8`, `ramp_order` luminance) lists its colours by ascending luma (0.139, 0.350, 0.650, 0.907) |
 | output event (edge) | `--recipe edge-output-event.vfxrecipe.json` | as recipe only; the good recipe plus a `VFXOutputEvent` context, which renders nothing: output-type and blend-mode grade only `output` |
 
 ## Bad cases (exit 1, exactly the named rule FAILs)
@@ -58,6 +69,7 @@ good.vfxrecipe.json`; a bad stats file also with `--inspect good.inspect.json`. 
 | `bad-vfx-graph-version-unparsable.vfxrecipe.json` | `--recipe <file>` | `vfx-graph-version` | `vfx_graph` `latest`, not a major.minor version |
 | `bad-timing-sum.vfxrecipe.json` | `--recipe <file>` | `timing-sum` | phases sum to 0.8 s, duration 1 s (ratios stay inside the bands) |
 | `bad-timing-ratios.vfxrecipe.json` | `--recipe <file>` | `timing-ratios` | anticipation 0.4 of 1 s, band 0..0.25 |
+| `bad-timing-loop.vfxrecipe.json` | `--style style/loop-profile.json --recipe <file>` | `timing-loop` | a loop (onset 0.4 s, sustain 2 s, fade-out 2.5 s, duration 4.9 s): fade-out above its band 0.3..1.2 and above 1 x (onset + period) = 2.4 s; `timing-ratios` is NOT_AVAILABLE (not graded) |
 | `bad-hdr-intensity.vfxrecipe.json` | `--recipe <file>` | `hdr-intensity` | `Tint` is 32 times the flame colour: intensity 5, primary band 1..4 (recipe fallback, no inspect) |
 | `bad-palette.vfxrecipe.json` | `--recipe <file>` | `palette` | a colour-over-life key is green (hue 127 deg), far from every fire colour |
 | `bad-texture-flipbook-grid.vfxrecipe.json` | `--recipe <file>` | `texture-flipbook-grid` | `flipBookSize` 3x3, allowed 2x2, 4x4, 8x8 |
@@ -116,5 +128,7 @@ good.vfxrecipe.json`; a bad stats file also with `--inspect good.inspect.json`. 
 | a profile with a malformed capture v2 field (`layer_count.primary` min above max, a `perf_budgets` quality tier not High, Medium or Low) | 3 |
 | `lint --style bad-profile-vfx-graph.style.json --recipe good.vfxrecipe.json` (profile `vfx_graph` `latest`, not a major.minor version) | 3 |
 | `lint` or `show` with `--style bad-profile-ramp.style.json` (`palette.elements.fire.ramp` names `ember_glow`, not in fire's `colors`) | 3 |
+| `lint` or `show` with `--style bad-profile-ramp-order.style.json` (`palette.elements.fire-ramp` has `ramp_order` luminance, but its ramp ember, body, edge, core is not in ascending luma: 0.139, 0.650, 0.350, 0.907; same colours as `style/luminance-profile.json`, which passes) | 3 |
+| a profile whose `timing.loop` is malformed (`phases` not onset, sustain, fade-out; `period_seconds.min` 0; a band with min above max; no `max_fade_out_to_build_up_ratio`), or an element with a `ramp_order` that is not over-life or luminance | 3 |
 | `lint --style bad-profile-band.style.json --recipe good.vfxrecipe.json` (`hdr_intensity.primary` min 4.0 above max 1.0; every `hdr_intensity` and `timing` band must be an object with numeric `min` <= `max`, timing shares in 0..1) | 3 |
 | no command, an unknown command, an unknown option, an option without a value, `lint` without `--recipe`, `show` without `--style` | 2 |

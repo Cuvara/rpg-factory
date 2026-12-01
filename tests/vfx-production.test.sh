@@ -17,9 +17,12 @@ no() { fail=$((fail + 1)); echo "FAIL  $1"; }
 STYLE="$ROOT/scripts/vfx/vfx_style.py"
 ADAPTER="$ROOT/scripts/adapters/vfx/vfxgraph.py"
 FX="$ROOT/tests/fixtures/vfx"; L="$FX/lint"; PROFILE="$FX/style/profile.json"; PROFILE_MD="$FX/style/profile.md"
+LOOP_PROFILE="$FX/style/loop-profile.json"; LUMA_PROFILE="$FX/style/luminance-profile.json"
 V2_RULES="layer-count,value-structure,white-reserved,palette-values,brightness-area,budget-gpu-ms,budget-overdraw,tier-parity,golden-histogram"
-RULES="recipe-schema,vfx-graph-version,timing-sum,timing-ratios,hdr-intensity,palette,texture-size,texture-flipbook-grid,texture-color-space,output-type,blend-mode,shader,budget-capacity,budget-systems,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match,$V2_RULES"
-NRULES=28
+RULES="recipe-schema,vfx-graph-version,timing-sum,timing-ratios,timing-loop,hdr-intensity,palette,texture-size,texture-flipbook-grid,texture-color-space,output-type,blend-mode,shader,budget-capacity,budget-systems,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match,$V2_RULES"
+NRULES=29
+# the one-shot good recipe: every rule PASS except timing-loop (a loop recipe's row; NOT_AVAILABLE on a one-shot recipe)
+ONESHOT_PASS="${RULES/timing-loop,/}"
 
 # Every Python run of the scripts goes through a sitecustomize that makes any socket or subprocess use fail:
 # a script that reaches the network or launches Unity (or any other program) errors instead of passing.
@@ -146,6 +149,44 @@ lite = json.loads(json.dumps(profile))
 for k in ("layer_count", "value_structure", "white_reserved", "value_bands", "brightness_area", "perf_budgets", "golden"):
     del lite[k]
 cases.append(("vfx-style schema accepts a profile without the optional capture v2 fields", errors(lite, style) == []))
+# Loop timing and the gradient ramp order (task loop-lint): style timing.loop and element ramp_order, spec loop, asset texture use/gradient
+loop_profile = load(fx + "/style/loop-profile.json")
+cases.append(("loop-profile.json (timing.loop with the rev 3 bands) validates against vfx-style.schema.json", errors(loop_profile, style) == []))
+cases.append(("luminance-profile.json (an element with ramp_order luminance) validates against vfx-style.schema.json",
+              errors(load(fx + "/style/luminance-profile.json"), style) == []))
+cases.append(("bad-profile-ramp-order.style.json passes the vfx-style schema (only vfx_style.py grades the luma order)",
+              errors(load(fx + "/lint/bad-profile-ramp-order.style.json"), style) == []))
+broken = json.loads(json.dumps(loop_profile)); broken["timing"]["loop"]["phases"] = ["sustain", "onset", "fade-out"]
+cases.append(("vfx-style schema rejects timing.loop phases in another order", errors(broken, style) != []))
+broken = json.loads(json.dumps(loop_profile)); del broken["timing"]["loop"]["period_seconds"]
+cases.append(("vfx-style schema rejects a timing.loop without period_seconds", errors(broken, style) != []))
+broken = json.loads(json.dumps(loop_profile)); broken["timing"]["loop"]["bogus"] = 1
+cases.append(("vfx-style schema rejects an unknown timing.loop field", errors(broken, style) != []))
+broken = json.loads(json.dumps(loop_profile)); broken["palette"]["elements"]["fire"]["ramp_order"] = "random"
+cases.append(("vfx-style schema rejects a ramp_order that is not over-life or luminance", errors(broken, style) != []))
+spec_schema = root + "/docs/schemas/kinds/vfx-spec.schema.json"
+loop_spec = load(fx + "/lint/good.vfx-spec.md")["spec"]
+loop_spec["loop"] = {"onset_seconds": 0.4, "period_seconds": 2.0, "fade_out_seconds": 1.0, "steady_brightness": 0.6}
+cases.append(("vfx-spec schema accepts a loop {onset_seconds, period_seconds, fade_out_seconds, steady_brightness}", errors(loop_spec, spec_schema) == []))
+broken = json.loads(json.dumps(loop_spec)); del broken["loop"]["steady_brightness"]
+cases.append(("vfx-spec schema rejects a loop without steady_brightness", errors(broken, spec_schema) != []))
+broken = json.loads(json.dumps(loop_spec)); broken["loop"]["period_seconds"] = 0
+cases.append(("vfx-spec schema rejects a loop period of 0 s", errors(broken, spec_schema) != []))
+broken = json.loads(json.dumps(loop_spec)); broken["loop"]["steady_brightness"] = 1.5
+cases.append(("vfx-spec schema rejects a steady_brightness above 1", errors(broken, spec_schema) != []))
+asset = json.load(open(root + "/docs/schemas/kinds/vfx-asset.schema.json", encoding="utf-8"))
+def texture_errors(entry):
+    return al.schema_errors([entry], asset["properties"]["textures"], asset)
+sha = "a" * 64
+gen_tex = {"gen_run_id": "AGEN-heal-ring-001", "output_hash": sha, "transform": "luminance_to_alpha", "game_texture_hash": sha}
+proc_tex = {"source": "procedural", "path": "Textures/ember-noise.png", "sha256": sha, "provenance": "Textures/ember-noise.json"}
+gradient = {"element": "fire", "ramp_order": "luminance"}
+cases.append(("vfx-asset schema accepts a gen-run texture without use (colour, as before)", texture_errors(gen_tex) == []))
+cases.append(("vfx-asset schema accepts a gen-run texture with use luminance and a gradient", texture_errors(dict(gen_tex, use="luminance", gradient=gradient)) == []))
+cases.append(("vfx-asset schema accepts a procedural texture with use luminance and a gradient", texture_errors(dict(proc_tex, use="luminance", gradient=gradient)) == []))
+cases.append(("vfx-asset schema rejects a texture use that is not color or luminance", texture_errors(dict(gen_tex, use="alpha")) != []))
+cases.append(("vfx-asset schema rejects a gradient without ramp_order", texture_errors(dict(gen_tex, use="luminance", gradient={"element": "fire"})) != []))
+cases.append(("vfx-asset schema rejects a gradient with an unknown ramp_order", texture_errors(dict(proc_tex, use="luminance", gradient=dict(gradient, ramp_order="random"))) != []))
 import glob, os
 stats = sorted(glob.glob(fx + "/lint/*.stats.json")) + [fx + "/vfxgraph/Captures/Sparks/stats.json",
          fx + "/plan/done/project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json"]
@@ -281,8 +322,9 @@ STATS_SHA="$(python3 -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.ar
   && ok "lint JSON has the rpg-factory.vfx-lint/1 keys in order" || no "lint keys: $(q 'keys_unsorted')"
 [ "$(q '[.rows[].id] | join(",")')" = "$RULES" ] && ok "lint: one row per rule, the $NRULES rule ids in order" \
   || no "lint rule ids: $(q '[.rows[].id] | join(",")')"
-[ "$(ids_in PASS)" = "$RULES" ] && [ "$(q '.counts | tojson')" = "{\"PASS\":$NRULES,\"FAIL\":0,\"WARN\":0,\"NOT_AVAILABLE\":0}" ] \
-  && ok "lint good: PASS case of all $NRULES rules (counts $NRULES PASS), capture v2 rows included" || no "lint good: not PASS: $(q '[.rows[] | select(.state != "PASS") | .id]') counts $(q .counts)"
+[ "$(ids_in PASS)" = "$ONESHOT_PASS" ] && [ "$(ids_in NOT_AVAILABLE)" = timing-loop ] \
+  && [ "$(q '.counts | tojson')" = "{\"PASS\":$((NRULES - 1)),\"FAIL\":0,\"WARN\":0,\"NOT_AVAILABLE\":1}" ] \
+  && ok "lint good: PASS case of every rule of a one-shot effect ($((NRULES - 1)) PASS, timing-loop NOT_AVAILABLE), capture v2 rows included" || no "lint good: not PASS: $(q '[.rows[] | select(.state != "PASS") | .id]') counts $(q .counts)"
 [ "$(q '[.rows[] | select((.evidence | type) == "array" and (.evidence | length) > 0 and all(.evidence[]; type == "string"))] | length')" = "$NRULES" ] \
   && ok "lint: every row carries a list of evidence strings" || no "lint evidence shape"
 [ "$(q '.effect + " " + .element + " " + .tier')" = "fire-burst fire primary" ] && ok "lint: effect, element and tier from recipe meta.tags" \
@@ -290,15 +332,15 @@ STATS_SHA="$(python3 -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.ar
 
 # NOT_AVAILABLE when an optional input is absent; the recipe fallback rules say so
 lint --recipe "$L/good.vfxrecipe.json"; rc=$?
-NA="texture-size,texture-color-space,shader,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match,$V2_RULES"
+NA="timing-loop,texture-size,texture-color-space,shader,budget-texture-memory,budget-alive,capture-conditions,recipe-hash,spec-match,$V2_RULES"
 [ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "$NA" ] && [ "$(q '.counts.PASS')" = 11 ] && [ "$(q '.status')" = PASS ] \
-  && ok "lint recipe only: 11 PASS, NOT_AVAILABLE for the 17 rules whose input is absent" \
+  && ok "lint recipe only: 11 PASS, NOT_AVAILABLE for the 18 rules whose input is absent or that grade a loop (timing-loop)" \
   || no "lint recipe only: rc=$rc NA=$(ids_in NOT_AVAILABLE) counts=$(q .counts)"
 [ "$(q '[.rows[] | select(.id == ("hdr-intensity","output-type","blend-mode","budget-capacity","budget-systems")) | select(.state == "PASS" and any(.evidence[]; test("recipe")))] | length')" = 5 ] \
   && ok "lint recipe only: hdr-intensity, output-type, blend-mode, budget-capacity, budget-systems fall back to the recipe" \
   || no "lint fallback evidence: $(q '[.rows[] | select(.id == ("hdr-intensity","output-type","blend-mode","budget-capacity","budget-systems")) | [.id,.state,.evidence[0]]]')"
 lint --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json"; rc=$?
-[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "budget-alive,capture-conditions,spec-match,$V2_RULES" ] \
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "timing-loop,budget-alive,capture-conditions,spec-match,$V2_RULES" ] \
   && ok "lint without --stats and --spec: budget-alive, capture-conditions, spec-match and the capture v2 rows NOT_AVAILABLE" \
   || no "lint recipe+inspect: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
 [ "$(q '.inputs.stats')" = null ] && ok "lint without --stats: inputs.stats is null (no capture digest)" \
@@ -308,8 +350,8 @@ lint --recipe "$L/good.vfxrecipe.json" --stats "$L/good.stats.json"; rc=$?
   && ok "lint with --stats alone: budget-alive, capture-conditions, recipe-hash graded from the capture" \
   || no "lint recipe+stats: rc=$rc $(q '[.rows[] | select(.state != "PASS") | [.id,.state]]')"
 run "$STYLE" lint --style "$PROFILE_MD" --recipe "$L/good.vfxrecipe.json" --inspect "$L/good.inspect.json" --stats "$L/good.stats.json"; rc=$?
-[ $rc -eq 0 ] && [ "$(q '.counts.PASS')" = 27 ] && [ "$(ids_in NOT_AVAILABLE)" = spec-match ] && [ "$(q '.style.artifact.id')" = VFX-style-001 ] \
-  && ok "lint with the artifact profile (profile.md): 27 PASS, spec-match NOT_AVAILABLE, style artifact named" \
+[ $rc -eq 0 ] && [ "$(q '.counts.PASS')" = 27 ] && [ "$(ids_in NOT_AVAILABLE)" = timing-loop,spec-match ] && [ "$(q '.style.artifact.id')" = VFX-style-001 ] \
+  && ok "lint with the artifact profile (profile.md): 27 PASS, timing-loop and spec-match NOT_AVAILABLE, style artifact named" \
   || no "lint profile.md: rc=$rc counts=$(q .counts) artifact=$(q .style.artifact.id)"
 
 # WARN: a recipe without vfx_graph warns, status WARN, exit 0
@@ -327,6 +369,7 @@ BAD=(
   "bad-vfx-graph-version-unparsable.vfxrecipe.json recipe vfx-graph-version"
   "bad-timing-sum.vfxrecipe.json recipe timing-sum"
   "bad-timing-ratios.vfxrecipe.json recipe timing-ratios"
+  "bad-timing-loop.vfxrecipe.json loop timing-loop"
   "bad-hdr-intensity.vfxrecipe.json recipe hdr-intensity"
   "bad-palette.vfxrecipe.json recipe palette"
   "bad-texture-flipbook-grid.vfxrecipe.json recipe texture-flipbook-grid"
@@ -364,6 +407,7 @@ for c in "${BAD[@]}"; do
     inspect) lint --recipe "$G_R" --inspect "$L/$file" ;;
     stats)   lint --recipe "$G_R" --inspect "$G_I" --stats "$L/$file" ;;
     spec)    lint --recipe "$G_R" --spec "$L/$file" ;;
+    loop)    run "$STYLE" lint --style "$LOOP_PROFILE" --recipe "$L/$file" ;;
   esac; rc=$?
   if [ $rc -eq 1 ] && [ "$(q .status)" = FAIL ] && [ "$(ids_in FAIL)" = "$rule" ] && [ "$(q '.counts.FAIL')" = 1 ]; then
     ok "lint FAIL $rule: $file (exit 1, only $rule FAILs)"; failed_rules="$failed_rules$rule,"
@@ -388,6 +432,49 @@ lint --recipe "$L/edge-output-event.vfxrecipe.json"; rc=$?
 row_of() { q "[.rows[] | select(.id == \"$1\")][0]"; }
 state_of() { q "[.rows[] | select(.id == \"$1\") | .state][0]"; }
 ev_of() { q "[.rows[] | select(.id == \"$1\") | .evidence[]] | join(\" ; \")"; }
+
+# -- loop timing: a loop recipe is graded by timing-loop against the profile's timing.loop, never by timing-ratios
+run "$STYLE" lint --style "$LOOP_PROFILE" --recipe "$L/good-loop.vfxrecipe.json"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of timing-loop)" = PASS ] && [ "$(state_of timing-ratios)" = NOT_AVAILABLE ] && [ "$(state_of timing-sum)" = PASS ] \
+  && [ "$(q .status)" = PASS ] && [ "$(q '.counts.FAIL')" = 0 ] \
+  && ev_of timing-loop | grep -q 'onset 0.4 s, band 0.2..0.6 s ; sustain (one period) 2 s, band 1.5..4 s ; fade-out 1 s, band 0.3..1.2 s ; fade-out 1 s <= 1 x build-up (onset + period = 2.4 s) = 2.4 s' \
+  && ev_of timing-ratios | grep -q 'graded by timing-loop' \
+  && ok "lint good loop: timing-loop PASS with the phase seconds and bands, timing-ratios not graded (NOT_AVAILABLE), status PASS" \
+  || no "lint good loop: rc=$rc loop=$(state_of timing-loop) ratios=$(state_of timing-ratios) $(ev_of timing-loop)"
+run "$STYLE" lint --style "$LOOP_PROFILE" --recipe "$L/bad-timing-loop.vfxrecipe.json"; rc=$?
+[ $rc -eq 1 ] && [ "$(state_of timing-loop)" = FAIL ] && [ "$(state_of timing-ratios)" = NOT_AVAILABLE ] \
+  && ev_of timing-loop | grep -q 'fade-out 2.5 s, band 0.3..1.2 s: outside the band' && ev_of timing-loop | grep -q 'fade-out 2.5 s > 1 x build-up' \
+  && ok "lint bad loop: timing-loop FAIL names the fade-out band and the build-up ratio, timing-ratios not graded" \
+  || no "lint bad loop: rc=$rc loop=$(state_of timing-loop) $(ev_of timing-loop)"
+jq '.timing.loop.max_fade_out_to_build_up_ratio = 0.3' "$LOOP_PROFILE" > "$TMP/loop-ratio.json"
+run "$STYLE" lint --style "$TMP/loop-ratio.json" --recipe "$L/good-loop.vfxrecipe.json"; rc=$?
+[ $rc -eq 1 ] && [ "$(ids_in FAIL)" = timing-loop ] && ev_of timing-loop | grep -q 'fade-out 1 s > 0.3 x build-up (onset + period = 2.4 s) = 0.72 s' \
+  && ok "lint loop: a fade-out inside its band but above ratio x (onset + period) FAILs timing-loop" || no "lint loop ratio: rc=$rc $(ev_of timing-loop)"
+run "$STYLE" lint --style "$PROFILE" --recipe "$L/good-loop.vfxrecipe.json"; rc=$?
+[ $rc -eq 1 ] && [ "$(ids_in FAIL)" = timing-loop ] && ev_of timing-loop | grep -q 'the profile has no timing.loop' \
+  && ok "lint loop recipe against a profile without timing.loop: timing-loop FAIL naming the missing field" || no "lint loop without profile loop: rc=$rc $(ev_of timing-loop)"
+lint --recipe "$G_R"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of timing-ratios)" = PASS ] && [ "$(state_of timing-loop)" = NOT_AVAILABLE ] && ev_of timing-loop | grep -q 'graded by timing-ratios' \
+  && ok "lint one-shot recipe: timing-ratios graded as before, timing-loop NOT_AVAILABLE" || no "lint one-shot vs loop: rc=$rc ratios=$(state_of timing-ratios) loop=$(state_of timing-loop)"
+run "$STYLE" lint --style "$LOOP_PROFILE" --recipe "$G_R"; rc=$?
+[ $rc -eq 0 ] && [ "$(state_of timing-ratios)" = PASS ] && [ "$(state_of timing-loop)" = NOT_AVAILABLE ] \
+  && ok "lint one-shot recipe against a profile with timing.loop: the one-shot shares still grade it" || no "lint one-shot with loop profile: rc=$rc"
+for bad in '.timing.loop.phases = ["onset", "sustain"]' '.timing.loop.period_seconds.min = 0' '.timing.loop.fade_out_seconds = {"min": 1.2, "max": 0.3}' 'del(.timing.loop.max_fade_out_to_build_up_ratio)'; do
+  jq "$bad" "$LOOP_PROFILE" > "$TMP/bad-loop-profile.json"
+  run "$STYLE" show --style "$TMP/bad-loop-profile.json"; rc=$?
+  [ $rc -eq 3 ] && grep -q 'missing or malformed: timing.loop' "$TMP/err" \
+    && ok "show: a malformed timing.loop ($bad) exits 3 and names timing.loop" || no "show bad timing.loop ($bad): rc=$rc $(head -c 200 "$TMP/err")"
+done
+run "$STYLE" show --style "$LOOP_PROFILE"; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.profile.timing.loop.period_seconds | .min == 1.5 and .max == 4')" = true ] && [ "$(q '.profile.palette.elements.fire.ramp_order')" = over-life ] \
+  && ok "show: timing.loop is printed and a palette element without ramp_order resolves to over-life" || no "show loop profile: rc=$rc $(q .profile.timing.loop)"
+
+# -- gradient ramp order: a luminance ramp lists its colours by strictly ascending Rec. 709 luma
+run "$STYLE" show --style "$LUMA_PROFILE"; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.profile.palette.elements["fire-ramp"].ramp_order')" = luminance ] \
+  && run "$STYLE" lint --style "$LUMA_PROFILE" --recipe "$G_R" && [ "$(q .status)" = PASS ] \
+  && ok "luminance ramp in luma order (ember, edge, body, core): the profile resolves, show prints ramp_order luminance, lint PASS" \
+  || no "luminance ramp in order: rc=$rc $(head -c 300 "$TMP/err")"
 # Invalid present measurements FAIL before arithmetic or profile thresholds; omitted measurements stay unavailable.
 py - "$ROOT" "$TMP" <<'PY' > "$TMP/capture-ranges.txt" 2>&1
 import copy, importlib.util, json, pathlib, sys
@@ -461,25 +548,25 @@ grep -qE '^(PASS|FAIL) ' "$TMP/capture-ranges.txt" || no "capture range checks d
 # a capture v1 stats.json (good.stats.json without the v2 fields): every capture v2 row NOT_AVAILABLE, the rest PASS
 jq 'del(.luminance, .colors, .gpu_platform, .quality_tiers)' "$L/good.stats.json" > "$TMP/v1.stats.json"
 lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/v1.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?
-[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "$V2_RULES" ] && [ "$(q '.counts.PASS')" = 19 ] && [ "$(q .status)" = PASS ] \
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "timing-loop,$V2_RULES" ] && [ "$(q '.counts.PASS')" = 19 ] && [ "$(q .status)" = PASS ] \
   && ok "lint capture v1 stats: the 9 capture v2 rows NOT_AVAILABLE (never PASS), the 19 others PASS" \
   || no "lint v1 stats: rc=$rc NA=$(ids_in NOT_AVAILABLE) counts=$(q .counts)"
 # a profile without the capture v2 fields: every capture v2 row NOT_AVAILABLE and says the profile sets no field
 jq 'del(.layer_count, .value_structure, .white_reserved, .value_bands, .brightness_area, .perf_budgets, .golden)' "$PROFILE" > "$TMP/v1-profile.json"
 run "$STYLE" lint --style "$TMP/v1-profile.json" --recipe "$G_R" --inspect "$G_I" --stats "$L/good.stats.json" --spec "$L/good.vfx-spec.md"; rc=$?
-[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "${V2_RULES/,tier-parity/}" ] && [ "$(state_of tier-parity)" = PASS ] \
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "timing-loop,${V2_RULES/,tier-parity/}" ] && [ "$(state_of tier-parity)" = PASS ] \
   && [ "$(q '[.rows[] | select(.state == "NOT_AVAILABLE") | select(.evidence[0] | test("^the profile (sets no|perf_budgets set no max_(gpu_ms_p95|overdraw_p99)$)"))] | length')" = 8 ] \
   && ok "lint profile without capture v2 fields: the 8 rows graded against a profile field NOT_AVAILABLE, tier-parity (no profile field) graded" \
   || no "lint v1 profile: rc=$rc NA=$(ids_in NOT_AVAILABLE) parity=$(state_of tier-parity)"
 # one capture v2 field missing makes only its rows NOT_AVAILABLE
 jq 'del(.luminance)' "$L/good.stats.json" > "$TMP/nolum.stats.json"
 lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/nolum.stats.json"; rc=$?
-[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "spec-match,value-structure,white-reserved,brightness-area,golden-histogram" ] \
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "timing-loop,spec-match,value-structure,white-reserved,brightness-area,golden-histogram" ] \
   && ok "lint stats without luminance: value-structure, white-reserved, brightness-area, golden-histogram NOT_AVAILABLE" \
   || no "lint no luminance: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
 jq 'del(.colors, .quality_tiers)' "$L/good.stats.json" > "$TMP/notiers.stats.json"
 lint --recipe "$G_R" --inspect "$G_I" --stats "$TMP/notiers.stats.json"; rc=$?
-[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "spec-match,layer-count,palette-values,budget-gpu-ms,budget-overdraw,tier-parity" ] \
+[ $rc -eq 0 ] && [ "$(ids_in NOT_AVAILABLE)" = "timing-loop,spec-match,layer-count,palette-values,budget-gpu-ms,budget-overdraw,tier-parity" ] \
   && ok "lint stats without colors and quality_tiers: layer-count, palette-values, budget rows, tier-parity NOT_AVAILABLE" \
   || no "lint no tiers: rc=$rc NA=$(ids_in NOT_AVAILABLE)"
 jq '.quality_tiers |= {High}' "$L/good.stats.json" > "$TMP/high.stats.json"
@@ -589,6 +676,17 @@ exit3 "style whose palette ramp names a colour not in its element's colors" \
   'missing or malformed: palette.elements.fire.ramp \(names not in its colors: ember_glow\)' \
   -- lint --style "$L/bad-profile-ramp.style.json" --recipe "$G_R"
 exit3 "show: style whose palette ramp names an unknown colour" 'palette.elements.fire.ramp' -- show --style "$L/bad-profile-ramp.style.json"
+exit3 "luminance ramp out of luma order" \
+  "palette.elements.fire-ramp.ramp \(ramp_order luminance needs strictly ascending Rec. 709 luma Y', got ember #4A1A0F Y'=0.139, body #EE9A45 Y'=0.650, edge #B5441F Y'=0.350, core #F6E6C8 Y'=0.907\)" \
+  -- lint --style "$L/bad-profile-ramp-order.style.json" --recipe "$G_R"
+exit3 "show: luminance ramp out of luma order" 'ramp_order luminance needs strictly ascending' -- show --style "$L/bad-profile-ramp-order.style.json"
+jq '.palette.elements["fire-ramp"].ramp = ["ember", "ember", "body", "core"]' "$LUMA_PROFILE" > "$TMP/ramp-equal.json"
+exit3 "luminance ramp with an equal luma (a colour listed twice)" 'ramp_order luminance needs strictly ascending' -- show --style "$TMP/ramp-equal.json"
+jq '.palette.elements["fire-ramp"].ramp_order = "over-life"' "$L/bad-profile-ramp-order.style.json" > "$TMP/ramp-overlife.json"
+run "$STYLE" show --style "$TMP/ramp-overlife.json"; rc=$?
+[ $rc -eq 0 ] && ok "the same colours out of luma order are valid as an over-life ramp (the luma order binds only ramp_order luminance)" || no "over-life ramp: rc=$rc $(head -c 200 "$TMP/err")"
+jq '.palette.elements["fire-ramp"].ramp_order = "random"' "$LUMA_PROFILE" > "$TMP/ramp-unknown.json"
+exit3 "an element with an unknown ramp_order" 'palette.elements.fire-ramp.ramp_order \(over-life or luminance' -- show --style "$TMP/ramp-unknown.json"
 exit3 "style with a malformed band (hdr_intensity.primary min above max)" \
   'missing or malformed: hdr_intensity.primary \(min 4.0 > max 1.0\)' \
   -- lint --style "$L/bad-profile-band.style.json" --recipe "$G_R"
