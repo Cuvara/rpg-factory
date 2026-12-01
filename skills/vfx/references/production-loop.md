@@ -159,12 +159,21 @@ nothing else. Then the run lead (not a worker, not the critic, not the builder) 
      status set by hand, a record of another gate or one without a person's name does not count). It refuses a file
      that is not a `ref.json`, an agent name and a `--by` that is not a registered approver principal of domain
      `vfx`; one refusal writes nothing, also for the other references of the call.
+   - `style` (and the direction and the spec): for each vfx-style profile, vfx-direction or vfx-spec revision the owner
+     approved, `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/approval.py approve-record --artifact
+     <authoring>/vfx/style/<profile>.md --by <principal> [--note <text>]` (a direction: `vfx/directions/`, a spec:
+     `vfx/specs/`). It sets the document's status from `review` or `reviewed` to `approved` (no other byte changes) and
+     writes `approvals/<id>/vfx-artifact-approval-<rev>.json` = `{artifact, gate, scope, rev, date, by, note}`, where
+     `rev` is the git blob id of the approved document: the record the plan's `style` step counts for a binding
+     profile and `artifact-trace` verifies. It refuses a document of another kind, a draft (it goes to `review`
+     first), an agent name and a `--by` that is not a registered approver principal of domain `vfx`; a refusal writes
+     nothing.
    - `review`: for the vfx-asset revision the owner saw, `python3 -B ${CLAUDE_PLUGIN_ROOT}/scripts/assetgen/approval.py
      approve-record --artifact <authoring>/vfx/assets/<effect>.md --by <principal> [--note <text>]`. It sets the
      asset's status from `review` or `reviewed` to `approved` and writes
      `approvals/<VFX id>/vfx-visual-review-<rev>.json` = `{artifact, gate, scope, rev, date, by, note}`, where `rev`
      is the git blob id of the approved asset: the record `artifact-trace` verifies and the plan's `review` step
-     reads. It refuses a document that is not a `vfx-asset`, an agent name and a `--by` that is not a registered
+     reads. It refuses a document that is not a `vfx-asset` (or one of the three kinds above), an agent name and a `--by` that is not a registered
      approver principal of domain `vfx` (registry `domains.vfx.approvers`); a refusal writes nothing.
 2. Commit it: stage only the changed artifacts and their new records, and commit them together with `git commit -S`,
    signed with the owner's key (the approver key registered for the domain; its principal is `--by`). The message

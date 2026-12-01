@@ -6,7 +6,8 @@ Usage: vfx_plan.py [--json] [--effect ID] [--root AUTHORING] [--project DIR] [--
 
 The eight steps of an effect (rules and texts: data/plan.json):
   1 style     the project's vfx-style profile is present and approved (status approved or later and, when it carries
-              binding_values, an approval record approvals/<id>/*.json for its current revision)
+              binding_values, an approval record approvals/<id>/*.json for its current revision: the owner's
+              vfx-artifact-approval record that approval.py approve-record --artifact writes for a profile)
   2 look-target approved reference frames for anticipation, contact, spread and decay (a ref.json with status
               approved counts only when an approval record approvals/<ref id>/*.json names its current bytes: status
               approved without a record, or with a record of another revision, is NEEDS_APPROVAL), together with

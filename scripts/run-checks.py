@@ -36,7 +36,8 @@ and ignored) is snapshotted before and after; any difference adds a FAIL row (ru
 Every check runs with PYTHONDONTWRITEBYTECODE=1 and PYTHONPYCACHEPREFIX=<state tmp> so no .pyc lands in a checkout.
 Evidence: <state root>/evidence/<workspace>/<repo>/ (lib/fstate.py; never inside a repo).
 Exit: 0 all executed checks PASS; 1 any FAIL/BLOCKED/NOT_AVAILABLE among required checks; 2 usage
-      (unknown --repo/--tier/--only name, bad --timeout, path outside the repo).
+      (unknown --repo/--tier/--only name, bad --timeout, path outside the repo,
+      --paths of more than one domain); every exit 2 prints its reason on stderr.
       --status: 0 only when every fast check is PASS on the current tree.
 """
 import json
@@ -229,8 +230,14 @@ def context(a, paths):
     if r.returncode != 0:
         if "no path left to route" in r.stderr:  # every --paths entry is outside the repo and its worktrees
             usage_error(f"path(s) outside the {a['repo']} checkout and its worktrees: {r.stderr.strip()}")
-        print(r.stderr, file=sys.stderr)
-        sys.exit(2)
+        if r.returncode == 3 and r.stdout.startswith("AMBIGUOUS"):  # paths of several domains: routing prints on stdout, exit 3
+            claims = [ln for ln in r.stdout.splitlines()[1:] if ln.strip()]
+            domains = sorted({ln.split(":", 1)[0] for ln in claims})
+            usage_error(f"--paths belong to more than one domain ({', '.join(domains)}); the checks of one run are graded "
+                        f"for one domain: split the call and run run-checks once per domain with only that domain's paths. "
+                        f"Routing said: " + " | ".join(claims))
+        detail = r.stderr.strip() or r.stdout.strip() or "no output"
+        usage_error(f"factory-context failed (exit {r.returncode}): {detail}")
     repo = json.loads(r.stdout)["repos"][0]
     if repo.get("error"):
         usage_error(repo["error"])

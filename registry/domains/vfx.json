@@ -237,7 +237,9 @@
         "asset-manifest"
       ],
       "human_gates": [
-        "vfx-visual-review"
+        "vfx-visual-review",
+        "vfx-artifact-approval",
+        "vfx-reference-approval"
       ],
       "handoffs": [
         "assetgen-to-vfx",
@@ -346,7 +348,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-artifact-approval"
+          ]
         },
         "in-implementation": {
           "needs_trace": [
@@ -459,7 +463,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-artifact-approval"
+          ]
         },
         "in-implementation": {
           "needs_trace": [
@@ -575,7 +581,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-visual-review"
+          ]
         },
         "in-implementation": {
           "needs_trace": [
@@ -691,7 +699,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-artifact-approval"
+          ]
         },
         "in-implementation": {
           "needs_trace": [

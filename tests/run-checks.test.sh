@@ -442,6 +442,14 @@ jq -e '.evidence.server[] | select(.check == "server.shared/t-dup") | .state == 
 cp "$TMP/registry.bak" "$P/registry.json"
 # nothing verified is never a silent success: unknown names and outside paths are usage errors (exit 2)
 RC="$P/scripts/run-checks.py"
+# --paths of two domains (assetgen + vfx) in one call: exit 2 with a stderr message naming both domains and the split, never silent
+A="$WS/game-authoring"; mkdir -p "$A/assetgen/runs" "$A/vfx/specs"; touch "$A/assetgen/runs/x.json" "$A/vfx/specs/y.json"
+git -C "$A" init -q -b develop; git -C "$A" -c user.email=t@t -c user.name=t add -A; git -C "$A" -c user.email=t@t -c user.name=t commit -qm init
+python3 -B "$RC" --repo authoring --paths assetgen/runs/x.json vfx/specs/y.json --dry-run >"$TMP/rc.out" 2>"$TMP/rc.err"; mrc=$?
+[ "$mrc" = 2 ] && grep -q "assetgen" "$TMP/rc.err" && grep -q "vfx" "$TMP/rc.err" && grep -q "split the call" "$TMP/rc.err" \
+  && okk "mixed assetgen + vfx --paths: exit 2 with a stderr message naming both domains" || nok "mixed domains: rc=$mrc $(tail -3 "$TMP/rc.err")"
+python3 -B "$RC" --repo authoring --paths vfx/specs/y.json --dry-run >"$TMP/rc.out" 2>"$TMP/rc.err"; src=$?
+[ "$src" != 2 ] && ! grep -q "more than one domain" "$TMP/rc.err" && okk "single-domain --paths is unchanged (no domain error)" || nok "single domain: rc=$src $(tail -3 "$TMP/rc.err")"
 [ "$(rc_of python3 -B "$RC" --repo server --paths backend/gateway/x.go --tier bogus)" = 2 ] && grep -q "unknown --tier" "$TMP/rc.out" && okk "--tier bogus: exit 2" || nok "--tier bogus: $(cat "$TMP/rc.out" | tail -2)"
 [ "$(rc_of python3 -B "$RC" --repo server --paths backend/gateway/x.go --only t-typo)" = 2 ] && grep -q "t-typo" "$TMP/rc.out" && okk "--only typo: exit 2" || nok "--only typo: $(tail -2 "$TMP/rc.out")"
 [ "$(rc_of python3 -B "$RC" --repo server --paths backend/gateway/x.go --timeout abc)" = 2 ] && ! grep -q Traceback "$TMP/rc.out" && okk "--timeout abc: exit 2, no traceback" || nok "--timeout abc: $(tail -2 "$TMP/rc.out")"

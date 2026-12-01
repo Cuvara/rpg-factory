@@ -93,7 +93,7 @@ are graded by the vfx-lint rows named in its `RULES`; until a capture reports a 
 
 #### Capture v2 lint rows
 
-Nine vfx-lint rows (`scripts/vfx/vfx_lint_rules.py`, fields of `docs/schemas/vfx-capture.schema.json`) measure what
+Ten vfx-lint rows (`scripts/vfx/vfx_lint_rules.py`, fields of `docs/schemas/vfx-capture.schema.json`) measure what
 the rubric used to leave to the eye. Run `vfx-lint` with `--stats` (and `--golden <dir>` for the last row), copy each
 row's state and evidence into the critique row it feeds, and never regrade it by eye: PASS, WARN and FAIL carry
 over, and a `NOT_AVAILABLE` row (profile field or capture field absent) is `NOT_RUN` here with the row's own
@@ -109,6 +109,7 @@ divided by 255 (not linearized, alpha ignored), over every captured frame of the
 | `brightness-area` | `luminance.mean_lit` x `luminance.lit_fraction`; the recipe tag `tier:` | `brightness_area.<tier>.max` | A2 |
 | `budget-gpu-ms` | `quality_tiers.<q>.gpu_ms.p95`, `gpu_platform` | `perf_budgets.<platform>.<q>.max_gpu_ms_p95` | D9 |
 | `budget-overdraw` | `quality_tiers.<q>.overdraw.p99` | `perf_budgets.<platform>.<q>.max_overdraw_p99` | D8 |
+| `timing-loop` | `meta.phases` (exactly `onset`, `sustain`, `fade-out`: a loop recipe), `meta.duration_seconds` | `timing.loop` (bands of the three phases); `timing-ratios` is NOT_AVAILABLE for a loop recipe | A4 |
 | `tier-parity` | `quality_tiers.<q>.layers[]` of two or more passes | none | A8 |
 | `golden-histogram` | `luminance.histogram` (equal-width luma bins, all frames summed) | `golden` (`max_histogram_distance`, `dir`) | A3 (look drift) |
 
@@ -269,7 +270,7 @@ still active" [Keyser].
   the game's real spacing: capture cannot stage them, so this is a human-review item in the Showcase [Keyser:
   context sets the amount].
 - **A4 In and out in time.** `stats.json` `duration_seconds` close to `meta.duration_seconds`; `alive.samples`
-  reach 0 when the effect ends; vfx-lint `timing-sum` and `timing-ratios` PASS. A loop ends when its gameplay state
+  reach 0 when the effect ends; vfx-lint `timing-sum` and `timing-ratios` PASS (a loop recipe: `timing-sum` and `timing-loop`). A loop ends when its gameplay state
   ends; lingering makes players wonder whether it still deals damage [Keyser].
 - **A5 Value and contrast at the head.** The hottest, most contrasted point is where gameplay acts: the bolt core,
   the impact point, a projectile's head; the trail or glow falls off behind it, stays attached and fades [added,

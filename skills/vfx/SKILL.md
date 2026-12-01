@@ -54,8 +54,7 @@ recipes, textures in the package and captures stay in paths owned by Engineering
       Art only (shapes, flipbooks, albedo variation); data maps (masks, gradients, distortion) never go through AI:
       they are procedural, with provenance. Show the owner the board and the textures together: one approval. **Stop
       at gates `assetgen-approval` and `vfx-reference-approval`.** After the owner's explicit yes the run lead records
-      both: `assetgen.py approve-record --run` per gen-run and `approval.py approve-record --reference` per ref.json
-      (Rules); then cite each gen-run ID in the spec's `sources` (`assetgen-to-vfx`). Invoke `rpg-factory:comfyui`
+      both (Rules); then cite each gen-run ID in the spec's `sources` (`assetgen-to-vfx`). Invoke `rpg-factory:comfyui`
       to inspect a run's template, params and returned size.
    3. **`compose`.** Hand the approved spec, profile, references and gen-run IDs (output paths and SHA-256) through
       `vfx-spec-to-impl` to the `unity-package` leg, which invokes `rpg-factory:vfx-graph`. The leg composes
@@ -83,8 +82,7 @@ recipes, textures in the package and captures stay in paths owned by Engineering
       (or procedural provenance), critique and `lint` evidence, the source spec ID and revision; the engine,
       project-relative asset path, content hash, per-platform measured or declared stats and the checks performed.
 5. Use the matching skeleton under `templates/vfx/`, retain `schema_version`, `sources`, and `authors`, and author
-   valid draft JSON before advancing lifecycle state. Write an approval record only as the run lead, with
-   `approve-record`, after the owner's explicit yes (Rules); never by hand and never without that yes.
+   valid draft JSON before advancing lifecycle state. Never write an approval record by hand (Rules).
 6. Run artifact schema/lifecycle/trace checks and `artifact-quality.py --domain vfx`; resolve every `FAIL` and rerun
    until none remain. A Shuriken prefab in an available Unity project: `scripts/adapters/vfx/unity.py <project-root>
    <prefab-path>`; a `.vfx` asset: `scripts/adapters/vfx/vfxgraph.py` (both read text only).
@@ -108,10 +106,8 @@ recipes, textures in the package and captures stay in paths owned by Engineering
 - Every art texture traces to an approved gen-run that recorded its output hash; never use an unapproved image. A
   data map is procedural with provenance and never comes from AI.
 - A record, an approval commit or a signature is never left to the owner to type: after the owner's explicit yes in
-  chat the run lead runs `approve-record` (gen-runs: `assetgen.py approve-record --run`; each approved reference
-  board: `approval.py approve-record --reference <ref.json>`; the asset review: `approval.py approve-record
-  --artifact`) and the SSH-signed commit with the owner's key (loop reference, "Approval
-  after the owner's yes"). Without that yes nothing is approved, and no agent approves on its own.
+  chat the run lead runs `approve-record` and the SSH-signed commit with the owner's key (per kind: loop reference,
+  "Approval after the owner's yes"). Without that yes nothing is approved, and no agent approves on its own.
 - The builder never grades its own effect: the critic is a fresh session that never saw the recipe or the builder's
   report; Codex when available, else `SAME_MODEL` fresh context, recorded in the critique.
 - A lint result is bound to one recipe, one capture and one profile revision; any of them changes: lint again.
@@ -134,7 +130,8 @@ in a new draft revision; resolve blockers and stale upstream references before r
   (`look-target`, step 4.2).
 - `vfx-visual-review`: a person judges look, readability, overdraw and frame time in Play mode (`review`, step 4.7);
   these stay `HUMAN_REQUIRED` in every check, and the agent never forms the judgment itself.
-- A person approves the style profile, the spec and the record by a yes in chat; the run lead records it (Rules).
+- `vfx-artifact-approval`: the owner approves a style profile, a direction or a spec by a yes in chat; the run lead
+  records it with `approve-record --artifact` (Rules; the profile is step 4.1).
 
 ## Review checklist
 
