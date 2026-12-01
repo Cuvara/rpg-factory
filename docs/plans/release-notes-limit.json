@@ -1,0 +1,44 @@
+{
+  "schema": "rpg-factory.pipeline-plan/1",
+  "id": "release-notes-limit",
+  "title": "Release notes over GitHub's 125000-character body limit: a short body plus an attached full-notes file",
+  "topic": "release-notes-limit",
+  "deliver": "pr",
+  "tier": "S",
+  "repos": {
+    "plugin": {
+      "path": "../..",
+      "base": "main"
+    }
+  },
+  "tasks": [
+    {
+      "id": "notes-limit",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "one read-only release script option, its docs and tests; a wrong body breaks the release step",
+      "objective": "Releasing 1.10.0, `python3 -B scripts/release-check.py --verify-tag --notes > notes.md` produced 135379 characters and `gh release create v1.10.0 --verify-tag -F notes.md` failed with HTTP 422 (body is too long, maximum is 125000 characters). The run lead worked around it by hand: release body = the summary paragraph plus a sentence linking the [1.10.0] section of CHANGELOG.md at the tag, full notes attached as the asset rpg-factory-1.10.0-notes.md. Make that the supported path in scripts/release-check.py (docstring usage, argument parsing in main, the final `if notes and section` print). (1) Name the GitHub limit once as a constant with a safety margin (e.g. a limit of 125000 and a budget below it). When the section fits under the budget, --notes behaves exactly as today. When it does not, --notes prints a short body: the summary paragraph of the section (the text before the first `### ` heading; when there is none, no summary line), then a line pointing to the CHANGELOG section at the tag, `https://github.com/<owner>/<repo>/blob/vX.Y.Z/CHANGELOG.md` (owner and repo derived from the origin URL, both https and ssh/scp forms, with or without .git; when origin is missing or not a GitHub URL, name the `## [X.Y.Z]` section of CHANGELOG.md at tag vX.Y.Z without a link), and to the attached full-notes file (default name rpg-factory-X.Y.Z-notes.md). The short body must itself stay under the budget. (2) A new option `--notes-file PATH` writes the full section to PATH (UTF-8, read-only towards the repo: the path is the caller's, typically outside the checkout) so the release is `gh release create vX.Y.Z --verify-tag -F notes.md <PATH>`; when given, the pointer line names that file's basename. (3) On stderr, one line says which form was printed (full section, or short body with the character count of the section and the limit). Exit codes and the check lines are unchanged. (4) docs/releasing.md step 7: add the command for the long case. (5) Tests in tests/release-check.test.sh on the existing throwaway repo: a section under the limit prints unchanged; a section over the limit prints the short body with the summary, the github.com blob link derived from an https and an ssh origin URL, and the attached file name; --notes-file writes the full section; with an origin that is not GitHub (the local bare origin) the short body names the section without a link; the stderr form line in both cases. Changelog fragment changelog.d/release-notes-limit.md (### Fixed).",
+      "paths": [
+        "scripts/release-check.py",
+        "docs/releasing.md",
+        "tests/release-check.test.sh",
+        "changelog.d/release-notes-limit.md"
+      ],
+      "exclusions": [
+        "CHANGELOG.md"
+      ],
+      "deps": [],
+      "checks": [
+        "tests/release-check.test.sh"
+      ],
+      "acceptance": [
+        "under the limit --notes prints the section exactly as before",
+        "over the limit --notes prints a short body under the limit with the summary, the CHANGELOG pointer (a github.com blob link at the tag when origin is GitHub, else the section named without a link) and the attached file name",
+        "--notes-file PATH writes the full section",
+        "stderr says which form was printed; exit codes and check lines are unchanged",
+        "docs/releasing.md step 7 has the long-case command"
+      ]
+    }
+  ]
+}
