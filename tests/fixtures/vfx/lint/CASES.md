@@ -28,6 +28,8 @@ every `*.stats.json` to match.
 
 `good-characters.stats.json` is `good.stats.json` plus the optional `characters` and `binders` fields of the capture schema (added 2026-11-27); it only feeds the schema cases of `tests/vfx-production.test.sh`.
 
+`good-v2-play.stats.json` is `good.stats.json` shaped like a GroundSlamImpact capture of capture v2 (2026-12): camera `client`, no `overdraw` in any quality tier (six-way lit outputs cannot be debug-rendered), the per-pass `baseline_gpu_ms`, `quality_scale`, `spawn_rate_scale`, `alive_peak` and `timed_frames`, and the evidence objects `hit`, `stage`, `sequences` (with `contact`), `play` (`scrambled_blocks_max`, `scrambled_block_share_max`, `tear`) and `bounds_coverage`. It feeds the schema cases and one lint case of `tests/vfx-production.test.sh`; its camera is not the profile's, so it is not a lint-clean capture.
+
 `good.stats.json` also carries the optional capture v2 fields (`luminance`, `colors`, `gpu_platform`,
 `quality_tiers` High, Medium and Low; names and meaning in the docstring of `scripts/vfx/vfx_lint_rules.py`), and
 `profile.json` the optional profile fields of the capture v2 rows (`layer_count`, `value_structure`,
