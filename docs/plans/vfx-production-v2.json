@@ -212,7 +212,7 @@
       "kind": "code",
       "grade": "standard",
       "grade_reason": "two schema fields and a lint row with fixtures",
-      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Follow-ups found by pilot-specs against VFX-style-001 rev 3 (game-authoring vfx/style/realistic.md): (1) a timing.loop field in the vfx-style kind schema and the vfx-spec timing (loop period, fade-in, fade-out, steady-state brightness) and a lint row in scripts/vfx/vfx_lint_rules.py so a looping effect is graded on its loop instead of the one-shot timing-ratios row (timing-ratios FAILs every loop recipe today); (2) a gradient ramp-order field for luminance-only textures (a texture used as luminance and coloured from a profile ramp names the ramp and its order), read by vfx-asset-textures and the lint. Fixtures and tests for loop PASS/FAIL and ramp-order PASS/FAIL. Changelog fragment.",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Follow-ups found by pilot-specs against VFX-style-001 rev 3 (game-authoring vfx/style/realistic.md): (1) a timing.loop field in the vfx-style kind schema and the vfx-spec timing (loop period, fade-in, fade-out, steady-state brightness) and a lint row in scripts/vfx/vfx_lint_rules.py so a looping effect is graded on its loop instead of the one-shot timing-ratios row (timing-ratios FAILs every loop recipe today); (2) a gradient ramp-order field for luminance-only textures (a texture used as luminance and coloured from a profile ramp names the ramp and its order), read by vfx-asset-textures and the lint. Fixtures and tests for loop PASS/FAIL and ramp-order PASS/FAIL. Changelog fragment. Also close the flow follow-ups: (3) scripts/checks/domains/vfx.py vfx-critique requires grader_model and independence like vfx_plan.py does; vfx_plan.py counts a ref.json with status approved only when an approval record exists. (4) Approval wording: docs/architecture/vfx-production.md, docs/architecture/domains/vfx.md, docs/architecture/domains.md, registry/core.json, skills/vfx/references/style-profile.md and design.json still say agents never write approval records; the owner rule (2026-11-28) is that after the owner's explicit yes the agent runs approve-record and the SSH-signed commit with the owner's key, and no agent approves on its own. Align them with skills/vfx/SKILL.md (task flow). Rebuild registry.json.",
       "paths": [
         "docs/schemas/kinds/vfx-style.schema.json",
         "docs/schemas/kinds/vfx-spec.schema.json",
@@ -222,7 +222,15 @@
         "tests/vfx-production.test.sh",
         "tests/vfx-workflow.test.sh",
         "tests/fixtures/vfx/",
-        "changelog.d/vfx-loop-lint.md"
+        "changelog.d/vfx-loop-lint.md",
+        "scripts/vfx/vfx_plan.py",
+        "docs/architecture/vfx-production.md",
+        "docs/architecture/domains/vfx.md",
+        "docs/architecture/domains.md",
+        "registry/core.json",
+        "registry.json",
+        "skills/vfx/references/style-profile.md",
+        "design.json"
       ],
       "exclusions": [],
       "deps": [
