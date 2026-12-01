@@ -49,18 +49,19 @@ verdict() {
   else fail=$((fail + 1)); echo "FAIL  $1 (rc=$nrc)"; head -c 2000 "$TMP/$3.out" | sed 's/^/      out: /'; sed 's/^/      err: /' "$TMP/$3.err"; fi
 }
 nchars() { python3 -B -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$1" | tr -d '\r'; }
-# big_changelog <summary|"">: a 2.1.0 section over 125000 characters (summary paragraph, then ### Added), 2.0.0 after it
+# big_changelog <summary|""> [entries]: a 2.1.0 section (summary paragraph, then ### Added with <entries> lines,
+# default 1500: over 125000 characters; 1040: between 120000 and 125000), 2.0.0 after it
 big_changelog() {
   python3 -B -c '
 import sys
-summary, path = sys.argv[1], sys.argv[2]
+summary, path, count = sys.argv[1], sys.argv[2], int(sys.argv[3])
 lines = ["# Changelog", "", "## [Unreleased]", "", "## [2.1.0] - 2026-10-22", ""]
 if summary:
     lines += [summary, ""]
-lines += ["### Added"] + ["- **Entry %d.** %s" % (i, "x" * 100) for i in range(1500)]
+lines += ["### Added"] + ["- **Entry %d.** %s" % (i, "x" * 100) for i in range(count)]
 lines += ["", "## [2.0.0] - 2026-10-01", "", "- Old.", ""]
 open(path, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
-' "$1" "$R/CHANGELOG.md"
+' "$1" "$R/CHANGELOG.md" "${2:-1500}"
 }
 FORM_SHORT='^notes: short body [(]section [0-9]+ characters, limit 125000, budget 120000[)]'
 NOLINK='Full release notes: the `## [2.1.0]` section of CHANGELOG.md at tag v2.1.0 and the attached file `rpg-factory-2.1.0-notes.md`'
@@ -114,6 +115,32 @@ notes_run nosum --no-remote --notes
 [ "$nrc" = 0 ] && [ "$(wc -l <"$TMP/nosum.out" | tr -d ' ')" = 1 ] && grep -qF -- "$NOLINK" "$TMP/nosum.out" \
   && grep -qE -- "$FORM_SHORT" "$TMP/nosum.err"
 verdict "over the limit, no summary paragraph: stdout is only the pointer line" $? nosum
+
+# section length from the stderr form line; stdout length without print()'s final newline
+secchars() { grep -oE 'section [0-9]+ characters' "$TMP/$1.err" | grep -oE '[0-9]+'; }
+bodychars() { python3 -B -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read().rstrip("\n")))' "$1" | tr -d '\r'; }
+
+big_changelog "Big release summary." 1040; sync big-notes-budget
+notes_run budget --no-remote --notes
+s=$(secchars budget)
+short_ok budget "$NOLINK" && [ "$s" -gt 120000 ] && [ "$s" -le 125000 ] \
+  && ! grep -qF "over GitHub's" "$TMP/budget.out" \
+  && sed -n 3p "$TMP/budget.out" | grep -qF "over the 120000-character release body budget, below GitHub's 125000-character limit"
+verdict "over the budget, under the limit: the pointer names the budget, not GitHub's limit" $? budget
+
+python3 -B -c '
+import sys
+lines = ["# Changelog", "", "## [Unreleased]", "", "## [2.1.0] - 2026-10-22", "", ("word " * 26000).strip(), "",
+         "## [2.0.0] - 2026-10-01", "", "- Old.", ""]
+open(sys.argv[1], "w", encoding="utf-8", newline="\n").write("\n".join(lines))
+' "$R/CHANGELOG.md"; sync big-notes-summarycut
+notes_run cut --no-remote --notes
+[ "$nrc" = 0 ] && [ "$(bodychars "$TMP/cut.out")" -le 120000 ] && [ "$(wc -l <"$TMP/cut.out" | tr -d ' ')" = 3 ] \
+  && sed -n 1p "$TMP/cut.out" | grep -qE '^word word .* [.][.][.]$' && [ -z "$(sed -n 2p "$TMP/cut.out")" ] \
+  && tail -n 1 "$TMP/cut.out" | grep -qF -- "$NOLINK" \
+  && tail -n 1 "$TMP/cut.out" | grep -qF "over GitHub's 125000-character release body limit" \
+  && grep -qE -- "$FORM_SHORT" "$TMP/cut.err" && [ "$(secchars cut)" -gt 125000 ]
+verdict "no ### heading, summary over the budget: the summary is cut, stdout fits and ends with the pointer" $? cut
 
 cp "$TMP/changelog.small" "$R/CHANGELOG.md"; sync small-notes
 gc checkout -q --detach; expect "detached at the merge commit is main" 0 - --no-remote; gc checkout -q main
