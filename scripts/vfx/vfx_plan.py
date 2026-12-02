@@ -10,7 +10,9 @@ The eight steps of an effect (rules and texts: data/plan.json):
               vfx-artifact-approval record that approval.py approve-record --artifact writes for a profile)
   2 look-target approved reference frames for anticipation, contact, spread and decay (a ref.json with status
               approved counts only when an approval record approvals/<ref id>/*.json names its current bytes: status
-              approved without a record, or with a record of another revision, is NEEDS_APPROVAL), together with
+              approved without a record, or with a record of another revision, is NEEDS_APPROVAL; so is a record that is
+              not committed in the authoring repo or whose adding commit fails artifact-trace's signature rule, see
+              reference_signature), together with
               approved gen-runs or procedural textures with provenance; one owner approval of the board and textures.
               The spec's '## Textures to make' table, when it has a Kind column, is resolved row by row through
               data/texture-sources.json (the texture source ladder, skills/vfx/references/production-loop.md section
@@ -36,9 +38,13 @@ holds the effect folder) has no default.
 Output: Markdown, or with --json the rpg-factory.vfx-plan/1 object {schema, request, status: PLAN|NEEDS_CONTEXT|
 NOT_VFX, effect, context, steps, current_step, missing, lead, next}. Never guesses an effect id, root, project or
 profile: a required item that is absent or ambiguous is listed in `missing` (status NEEDS_CONTEXT).
-Exit 0 = PLAN or NOT_VFX, 3 = NEEDS_CONTEXT, 2 = usage. Writes nothing (no files, no state, no git call).
+Exit 0 = PLAN or NOT_VFX, 3 = NEEDS_CONTEXT, 2 = usage. Writes no files outside the temp dir (no state, no git
+write; artifact-trace's approval() writes a temporary allowed-signers file there): the only git use is read-only
+(rev-parse, log, verify-commit through scripts/checks/artifact-trace.py) to verify the approval record of an
+approved reference; RPG_FACTORY_REGISTRY names another registry.json (as in scripts/lib/context.py).
 """
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -65,7 +71,8 @@ def rules():
 
 def registry():
     try:
-        with open(os.path.join(PLUGIN_ROOT, "registry.json"), encoding="utf-8") as f:
+        with open(os.environ.get("RPG_FACTORY_REGISTRY") or os.path.join(PLUGIN_ROOT, "registry.json"),
+                  encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -310,6 +317,45 @@ def combined_state(states):
                  if s in states), "TODO")
 
 
+REF_GATE = "vfx-reference-approval"
+_TRACE = None
+
+
+def artifact_trace():
+    """scripts/checks/artifact-trace.py as a module (its file name has a hyphen); loaded once."""
+    global _TRACE
+    if _TRACE is None:
+        spec = importlib.util.spec_from_file_location(
+            "artifact_trace", os.path.join(PLUGIN_ROOT, "scripts", "checks", "artifact-trace.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _TRACE = module
+    return _TRACE
+
+
+def reference_signature(root, ref_path, rid, domain):
+    """Is the approval record of an approved ref.json committed and signed? Applies artifact-trace's own rule
+    (artifact_trace().approval): the record is in HEAD, added by exactly one commit, never modified, and that commit is
+    signed by a trusted approver of registry domains.<domain> whose principal is the record's `by`.
+    Returns ("verified", None), ("pending", reason) or ("unverified", reason). "pending" is every reason
+    artifact-trace gives (it reports them as HUMAN_REQUIRED: a person must commit and sign the record, or fix the keys
+    in the registry); "unverified" means git or artifact-trace cannot run here (no git binary, a root that is not the
+    top of a git work tree), so nothing was checked."""
+    try:
+        trace = artifact_trace()
+        top = trace.run(root, "rev-parse", "--show-toplevel")
+    except Exception as exc:  # no git binary, a blocked subprocess, an unreadable plugin script
+        return "unverified", f"git or artifact-trace cannot run ({type(exc).__name__}: {exc})"
+    key = lambda p: os.path.normcase(os.path.realpath(p))  # noqa: E731
+    if top.returncode or key(top.stdout.strip()) != key(root):
+        return "unverified", f"{posix(root)} is not the top of a git work tree"
+    try:
+        reason = trace.approval(root, rel(ref_path, root), {"id": rid, "domain": domain}, REF_GATE, registry())
+    except Exception as exc:
+        return "unverified", f"artifact-trace cannot run ({type(exc).__name__}: {exc})"
+    return ("verified", None) if reason is None else ("pending", reason)
+
+
 def reference_board(root, effect, spec_item, dirs, r, skip, evidence):
     """Resolve the spec/direction's stored board, falling back to references collected for this effect."""
     adir = dirs["approvals"][0]
@@ -358,9 +404,22 @@ def reference_board(root, effect, spec_item, dirs, r, skip, evidence):
             # git blob of this ref.json, gate vfx-reference-approval, by a person (approval.py approve-record
             # --reference). A status written by hand, or a record of another gate or an agent, is not an approval.
             found, record, _ = approval_state(root, adir, aid, read_bytes(path) or b"",
-                                              gate="vfx-reference-approval", person=True)
+                                              gate=REF_GATE, person=True)
             if found == "ok":
-                state = "DONE"
+                # The record is not an approval until it is committed and signed (artifact-trace walks front-matter
+                # artifacts only, never a ref.json): apply its signature rule to the record here.
+                sig, reason = reference_signature(root, path, aid, r["registry"]["domain"])
+                if sig == "pending":
+                    evidence.append(f"reference {aid}: approval present but not committed/signed ({record})"
+                                    + ("" if reason == artifact_trace().PENDING else f": {reason}"))
+                    state = "NEEDS_APPROVAL"
+                elif sig == "unverified":
+                    evidence.append(f"reference {aid}: approval record {record} not verified as committed and signed: "
+                                    f"{reason}; artifact-trace verifies it in the authoring repo")
+                    state = "DONE"
+                else:
+                    evidence.append(f"reference {aid}: approval record {record} is committed and signed (artifact-trace rule)")
+                    state = "DONE"
             elif found == "stale":
                 evidence.append(f"reference {aid}: status approved, but approval record {record} names another revision of its ref.json")
             else:
@@ -454,6 +513,13 @@ def spec_body(data):
     return text[m.end():] if m else ""
 
 
+def editor_command(cfg, kinds, kind):
+    """The vfxcli command of an editor-procedural kind: the verb's own kind name (UnityVFX ProceduralVerb 'kind' argument)
+    comes from the kind's editor_verb_kind in the table, passed as the verb's JSON arguments."""
+    verb_kind = (kinds.get(kind) or {}).get("editor_verb_kind") or kind
+    return cfg["editor_command"].format(kind=kind, args=json.dumps({"kind": verb_kind}))
+
+
 def route_textures(spec_item, spec_obj, r, evidence):
     """Resolve the spec's 'Textures to make' rows through the kind table. Returns (rows, states): one dict per row
     (keys in the module docstring) and the step states its FAIL and NEEDS_APPROVAL rows contribute. A table without
@@ -531,8 +597,13 @@ def route_textures(spec_item, spec_obj, r, evidence):
                 if editor.group(1) not in kinds:
                     fail(f"generator editor-procedural:{editor.group(1)} names no known kind")
                     continue
+                if not kinds[editor.group(1)].get("editor_verb_kind"):
+                    fail(f"generator editor-procedural:{editor.group(1)}: the procedural verb has no generator for kind "
+                         f"{editor.group(1)} (kinds with one: "
+                         + ", ".join(k for k, v in kinds.items() if v.get("editor_verb_kind")) + ")")
+                    continue
                 row["generator"] = "editor-procedural:" + editor.group(1)
-                row["command"] = cfg["editor_command"].format(kind=editor.group(1))
+                row["command"] = editor_command(cfg, kinds, editor.group(1))
             elif gen:
                 fail(f"unknown generator {gen!r}: name a texgen texspec path (<name>.texspec.json) or editor-procedural:<kind>")
                 continue
@@ -541,7 +612,7 @@ def route_textures(spec_item, spec_obj, r, evidence):
                 row["command"] = cfg["texgen_command"].format(texspec=cfg["texspec_placeholder"])
             elif "editor" in kdef:
                 row["generator"] = kdef["editor"]
-                row["command"] = cfg["editor_command"].format(kind=kdef["editor"].split(":", 1)[1])
+                row["command"] = editor_command(cfg, kinds, kdef["editor"].split(":", 1)[1])
             else:
                 settle(f"procedural {row['kind']} names no generator and the kind has no default"
                        + (f" (candidate: {kdef['procedural_candidate']})" if kdef.get("procedural_candidate") else "")
@@ -907,7 +978,8 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
                     states.append("NEEDS_APPROVAL")
             elif row["state"] == "TODO" and made.get(row["id"]) == "DONE":
                 row["state"] = "DONE"
-            elif row["state"] == "TODO":
+            elif row["state"] in ("TODO", None):
+                # None: a draft spec's procedural row that names no generator (settle() only warns); it is unresolved.
                 states.append("TODO")
         sg["state"] = combined_state(states)
 

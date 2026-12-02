@@ -76,6 +76,7 @@
       "class": "data",
       "description": "Screen-space distortion offset map or mesh bake for shockwaves and heat haze.",
       "editor": "editor-procedural:distortion",
+      "editor_verb_kind": "distortion",
       "texgen": "texgen noise with a tileable vector pair when a texture is enough"
     },
     "flow": {
@@ -86,12 +87,14 @@
     "sixway": {
       "class": "data",
       "description": "Six-way lightmap baked from smoke or fire volume lighting; bakes light, not colour.",
-      "editor": "editor-procedural:sixway"
+      "editor": "editor-procedural:sixway",
+      "editor_verb_kind": "sixway"
     },
     "crack": {
       "class": "data",
       "description": "Crack albedo, height and normal set for ground impacts, never a glowing line drawn by a model.",
-      "editor": "editor-procedural:crack"
+      "editor": "editor-procedural:crack",
+      "editor_verb_kind": "cracks"
     },
     "glow": {
       "class": "shape",
