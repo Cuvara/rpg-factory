@@ -204,7 +204,7 @@
   "draft_status": "draft",
   "texgen_command": "python Tools~/texgen/texgen.py build {texspec} (run in UnityVFX)",
   "texspec_placeholder": "<texspec>",
-  "editor_command": "python Tools~/vfxcli.py procedural (kind {kind}; editor-procedural:{kind}, run in UnityVFX)",
+  "editor_command": "python Tools~/vfxcli.py procedural --json '{args}' (editor-procedural:{kind}, run in UnityVFX)",
   "default_purpose": "vfx-sprite",
   "no_sources_text": "no texture sources: the ladder is procedural first (texgen build <texspec> or editor-procedural:<kind>), gen-runs only for organic and albedo kinds or a shape kind with a recorded reason (see skills/vfx/references/production-loop.md section 'Texture sources'); cite approved AGEN-<run id> gen-runs or procedural textures with provenance"
  }

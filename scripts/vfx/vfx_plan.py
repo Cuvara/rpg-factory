@@ -454,6 +454,13 @@ def spec_body(data):
     return text[m.end():] if m else ""
 
 
+def editor_command(cfg, kinds, kind):
+    """The vfxcli command of an editor-procedural kind: the verb's own kind name (UnityVFX ProceduralVerb 'kind' argument)
+    comes from the kind's editor_verb_kind in the table, passed as the verb's JSON arguments."""
+    verb_kind = (kinds.get(kind) or {}).get("editor_verb_kind") or kind
+    return cfg["editor_command"].format(kind=kind, args=json.dumps({"kind": verb_kind}))
+
+
 def route_textures(spec_item, spec_obj, r, evidence):
     """Resolve the spec's 'Textures to make' rows through the kind table. Returns (rows, states): one dict per row
     (keys in the module docstring) and the step states its FAIL and NEEDS_APPROVAL rows contribute. A table without
@@ -531,8 +538,13 @@ def route_textures(spec_item, spec_obj, r, evidence):
                 if editor.group(1) not in kinds:
                     fail(f"generator editor-procedural:{editor.group(1)} names no known kind")
                     continue
+                if not kinds[editor.group(1)].get("editor_verb_kind"):
+                    fail(f"generator editor-procedural:{editor.group(1)}: the procedural verb has no generator for kind "
+                         f"{editor.group(1)} (kinds with one: "
+                         + ", ".join(k for k, v in kinds.items() if v.get("editor_verb_kind")) + ")")
+                    continue
                 row["generator"] = "editor-procedural:" + editor.group(1)
-                row["command"] = cfg["editor_command"].format(kind=editor.group(1))
+                row["command"] = editor_command(cfg, kinds, editor.group(1))
             elif gen:
                 fail(f"unknown generator {gen!r}: name a texgen texspec path (<name>.texspec.json) or editor-procedural:<kind>")
                 continue
@@ -541,7 +553,7 @@ def route_textures(spec_item, spec_obj, r, evidence):
                 row["command"] = cfg["texgen_command"].format(texspec=cfg["texspec_placeholder"])
             elif "editor" in kdef:
                 row["generator"] = kdef["editor"]
-                row["command"] = cfg["editor_command"].format(kind=kdef["editor"].split(":", 1)[1])
+                row["command"] = editor_command(cfg, kinds, kdef["editor"].split(":", 1)[1])
             else:
                 settle(f"procedural {row['kind']} names no generator and the kind has no default"
                        + (f" (candidate: {kdef['procedural_candidate']})" if kdef.get("procedural_candidate") else "")
@@ -907,7 +919,8 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
                     states.append("NEEDS_APPROVAL")
             elif row["state"] == "TODO" and made.get(row["id"]) == "DONE":
                 row["state"] = "DONE"
-            elif row["state"] == "TODO":
+            elif row["state"] in ("TODO", None):
+                # None: a draft spec's procedural row that names no generator (settle() only warns); it is unresolved.
                 states.append("TODO")
         sg["state"] = combined_state(states)
 

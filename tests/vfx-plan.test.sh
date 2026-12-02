@@ -468,6 +468,27 @@ spec_table approved "$HEAD
   && ok "textures: data and shape rows resolve to their texgen command or editor generator; unmade procedural rows hold the step at TODO and never need approval" \
   || no "textures procedural rows: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
 
+# The printed editor command is the real vfxcli verb: 'procedural' with the verb's JSON arguments, and the verb's own kind
+# name (UnityVFX Editor/Verbs/ProceduralVerb.cs: kind rocks|cracks|sixway|rings|distortion; the table's 'crack' is 'cracks').
+[ "$(row tex.sixway .command)" = "python Tools~/vfxcli.py procedural --json '{\"kind\": \"sixway\"}' (editor-procedural:sixway, run in UnityVFX)" ] \
+  && ok "textures: a default editor generator prints the real vfxcli procedural command (--json with the verb's kind)" \
+  || no "textures editor command (default): $(row tex.sixway .command)"
+reset_work
+spec_table approved "$HEAD
+| tex.crack | crack | procedural | editor-procedural:crack | |
+| tex.dist | distortion | procedural | editor-procedural:distortion | |"; wplan; rc=$?
+[ $rc -eq 0 ] \
+  && [ "$(row tex.crack .command)" = "python Tools~/vfxcli.py procedural --json '{\"kind\": \"cracks\"}' (editor-procedural:crack, run in UnityVFX)" ] \
+  && [ "$(row tex.dist .command)" = "python Tools~/vfxcli.py procedural --json '{\"kind\": \"distortion\"}' (editor-procedural:distortion, run in UnityVFX)" ] \
+  && ok "textures: a named editor generator prints the verb's kind name (crack is cracks)" \
+  || no "textures editor command (named): rc=$rc $(row tex.crack .command) $(row tex.dist .command)"
+reset_work
+spec_table approved "$HEAD
+| tex.n | noise | procedural | editor-procedural:noise | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = FAIL ] && evid | grep -q 'the procedural verb has no generator for kind noise (kinds with one: distortion, sixway, crack)' \
+  && ok "textures: editor-procedural:<kind> for a kind the procedural verb does not generate is FAIL" \
+  || no "textures editor kind without verb: rc=$rc $(steps) $(q '.steps[1].evidence')"
+
 reset_work
 spec_table approved "$HEAD
 | tex.noise | noise | gen-run | vfx-sprite | |"; wplan; rc=$?
@@ -529,6 +550,19 @@ spec_table approved "$HEAD
 | tex.flame | flame | gen-run | | |"; wplan; rc=$?
 [ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && [ "$(row tex.flame .state)" = NEEDS_APPROVAL ] \
   && ok "textures: NEEDS_APPROVAL comes from the gen row alone" || no "textures approval only gen: rc=$rc $(steps) $(rows)"
+# A draft spec's procedural row that names no generator has no row state (it only warns): it is unresolved and must hold
+# the step at TODO, never leave it DONE. A draft spec's other grading is unchanged (line above: NEEDS_APPROVAL stays).
+spec_table draft "$HEAD
+| tex.bake | fire-flipbook | procedural | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = TODO ] && [ "$(q '.context.texture_rows | length')" = 1 ] \
+  && [ "$(row tex.bake .state)" = null ] && evid | grep -q 'warning: procedural fire-flipbook names no generator' \
+  && ok "textures: a draft spec's unresolved procedural row (no generator, state None) holds the step at TODO" \
+  || no "textures draft unresolved procedural row: rc=$rc $(steps) $(rows) $(q '.steps[1].evidence')"
+spec_table draft "$HEAD
+| tex.bake | fire-flipbook | procedural | | |
+| tex.flame | flame | gen-run | | |"; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = TODO ] \
+  && ok "textures: the unresolved draft row also holds the step below a NEEDS_APPROVAL row (TODO precedes it)" || no "textures draft unresolved + gen: rc=$rc $(steps) $(rows)"
 # A procedural row is DONE once spec.textures holds a texture with its id whose file and provenance bind; the step follows.
 spec_table approved "$HEAD
 | tex.noise | noise | | | |"
