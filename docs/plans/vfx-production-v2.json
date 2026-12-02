@@ -7,8 +7,7 @@
   "topic": "feat/vfx/production-v2",
   "deliver": "pr",
   "no_worktree_markers": [
-    "ProjectSettings/ProjectVersion.txt",
-    "Sandbox~/ProjectSettings/ProjectVersion.txt"
+    "ProjectSettings/ProjectVersion.txt"
   ],
   "repos": {
     "plugin": {
@@ -572,16 +571,16 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build FireballExplosion (projectile with trail, flash, six-way smoke, sparks and a scorch decal) as Effects/FireballExplosion/FireballExplosion.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review.",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build FireballExplosion (projectile with trail, flash, six-way smoke, sparks and a scorch decal) as Effects/FireballExplosion/FireballExplosion.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review. PARALLEL MODE (owner decision 2026-12-02; this overrides the Showcase lines above): this pilot runs in its own UnityVFX worktree (branch feat/vfx/production-v2-pilot-fireball) at the same time as the other two pilots. Edit only your owned paths: Effects/FireballExplosion/ (effect file, recipe, graph, prefab, effect textures under Effects/FireballExplosion/Textures/, captures, critique), new modules as the subpackage Tools~/vfxcompose/modules/fireball/ with tests in Tools~/vfxcompose/tests/fireball/, effect tests in Tests/Editor/FireballExplosion/, effect runtime code in Runtime/FireballExplosion/. Never edit shared files (Samples~/Showcase, CHANGELOG.md, Documentation~, Library/, Schemas~, Editor/, existing modules, vfxcompose core, shared Runtime and Tests files): list each shared change you need as a numbered request in your lead report with a patch file in your pipeline state dir; task pilot-integrate applies them, adds the Showcase station and the docs. Subpackage discovery arrives with task modules-subpackages; until the run lead says it is integrated, test your modules with discover('<your subpackage>') and merge feat/vfx/production-v2 into your branch when told. The owner's Play-mode review happens after pilot-integrate. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir C:/Users/duycu/.local/state/rpg-factory/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h).",
       "paths": [
         "Effects/FireballExplosion/",
-        "Tools~/vfxcompose/",
-        "Samples~/Showcase/",
-        "Runtime/",
-        "Tests/",
-        "Library/",
-        "Documentation~/",
-        "CHANGELOG.md"
+        "Effects/FireballExplosion.meta",
+        "Tools~/vfxcompose/modules/fireball/",
+        "Tools~/vfxcompose/tests/fireball/",
+        "Tests/Editor/FireballExplosion/",
+        "Tests/Editor/FireballExplosion.meta",
+        "Runtime/FireballExplosion/",
+        "Runtime/FireballExplosion.meta"
       ],
       "exclusions": [],
       "deps": [
@@ -606,7 +605,8 @@
       "acceptance": [
         "FireballExplosion is composed only from tested modules",
         "the independent critic grades every A/B row PASS before the owner sees it",
-        "the report gives wall time, iterations and critic grades"
+        "the report gives wall time, iterations and critic grades",
+        "every change is inside the owned paths; shared changes are listed as requests with patches"
       ]
     },
     {
@@ -620,22 +620,27 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build HealAura (a looping heal aura: ground ring, rising motes, soft light, low brightness tier) as Effects/HealAura/HealAura.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review.",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build HealAura (a looping heal aura: ground ring, rising motes, soft light, low brightness tier) as Effects/HealAura/HealAura.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review. PARALLEL MODE (owner decision 2026-12-02; this overrides the Showcase lines above): this pilot runs in its own UnityVFX worktree (branch feat/vfx/production-v2-pilot-heal) at the same time as the other two pilots. Edit only your owned paths: Effects/HealAura/ (effect file, recipe, graph, prefab, effect textures under Effects/HealAura/Textures/, captures, critique), new modules as the subpackage Tools~/vfxcompose/modules/heal/ with tests in Tools~/vfxcompose/tests/heal/, effect tests in Tests/Editor/HealAura/, effect runtime code in Runtime/HealAura/. Never edit shared files (Samples~/Showcase, CHANGELOG.md, Documentation~, Library/, Schemas~, Editor/, existing modules, vfxcompose core, shared Runtime and Tests files): list each shared change you need as a numbered request in your lead report with a patch file in your pipeline state dir; task pilot-integrate applies them, adds the Showcase station and the docs. Subpackage discovery arrives with task modules-subpackages; until the run lead says it is integrated, test your modules with discover('<your subpackage>') and merge feat/vfx/production-v2 into your branch when told. The owner's Play-mode review happens after pilot-integrate. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir C:/Users/duycu/.local/state/rpg-factory/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h).",
       "paths": [
         "Effects/HealAura/",
-        "Tools~/vfxcompose/",
-        "Samples~/Showcase/",
-        "Runtime/",
-        "Tests/",
-        "Library/",
-        "Documentation~/",
-        "CHANGELOG.md"
+        "Effects/HealAura.meta",
+        "Tools~/vfxcompose/modules/heal/",
+        "Tools~/vfxcompose/tests/heal/",
+        "Tests/Editor/HealAura/",
+        "Tests/Editor/HealAura.meta",
+        "Runtime/HealAura/",
+        "Runtime/HealAura.meta"
       ],
       "exclusions": [],
       "deps": [
-        "pilot-fireball",
+        "review-kit",
         "pilot-specs",
         "flow",
+        "vfx-followups",
+        "approval-order",
+        "capture-mirror",
+        "texgen-v2",
+        "texture-routing",
         "loop-lint"
       ],
       "checks": [
@@ -650,7 +655,8 @@
       "acceptance": [
         "HealAura is composed only from tested modules",
         "the independent critic grades every A/B row PASS before the owner sees it",
-        "the report gives wall time, iterations and critic grades"
+        "the report gives wall time, iterations and critic grades",
+        "every change is inside the owned paths; shared changes are listed as requests with patches"
       ]
     },
     {
@@ -664,22 +670,27 @@
       "resources": [
         "unity-test"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build SwordSlash (a weapon-following slash trail and hit sparks bound to an attack animation) as Effects/SwordSlash/SwordSlash.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review.",
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build SwordSlash (a weapon-following slash trail and hit sparks bound to an attack animation) as Effects/SwordSlash/SwordSlash.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review. PARALLEL MODE (owner decision 2026-12-02; this overrides the Showcase lines above): this pilot runs in its own UnityVFX worktree (branch feat/vfx/production-v2-pilot-slash) at the same time as the other two pilots. Edit only your owned paths: Effects/SwordSlash/ (effect file, recipe, graph, prefab, effect textures under Effects/SwordSlash/Textures/, captures, critique), new modules as the subpackage Tools~/vfxcompose/modules/slash/ with tests in Tools~/vfxcompose/tests/slash/, effect tests in Tests/Editor/SwordSlash/, effect runtime code in Runtime/SwordSlash/. Never edit shared files (Samples~/Showcase, CHANGELOG.md, Documentation~, Library/, Schemas~, Editor/, existing modules, vfxcompose core, shared Runtime and Tests files): list each shared change you need as a numbered request in your lead report with a patch file in your pipeline state dir; task pilot-integrate applies them, adds the Showcase station and the docs. Subpackage discovery arrives with task modules-subpackages; until the run lead says it is integrated, test your modules with discover('<your subpackage>') and merge feat/vfx/production-v2 into your branch when told. The owner's Play-mode review happens after pilot-integrate. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir C:/Users/duycu/.local/state/rpg-factory/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h).",
       "paths": [
         "Effects/SwordSlash/",
-        "Tools~/vfxcompose/",
-        "Samples~/Showcase/",
-        "Runtime/",
-        "Tests/",
-        "Library/",
-        "Documentation~/",
-        "CHANGELOG.md"
+        "Effects/SwordSlash.meta",
+        "Tools~/vfxcompose/modules/slash/",
+        "Tools~/vfxcompose/tests/slash/",
+        "Tests/Editor/SwordSlash/",
+        "Tests/Editor/SwordSlash.meta",
+        "Runtime/SwordSlash/",
+        "Runtime/SwordSlash.meta"
       ],
       "exclusions": [],
       "deps": [
-        "pilot-heal",
+        "review-kit",
         "pilot-specs",
-        "flow"
+        "flow",
+        "vfx-followups",
+        "approval-order",
+        "capture-mirror",
+        "texgen-v2",
+        "texture-routing"
       ],
       "checks": [
         "python .github/scripts/check_metas.py and the recipe and effect schema lint",
@@ -693,7 +704,8 @@
       "acceptance": [
         "SwordSlash is composed only from tested modules",
         "the independent critic grades every A/B row PASS before the owner sees it",
-        "the report gives wall time, iterations and critic grades"
+        "the report gives wall time, iterations and critic grades",
+        "every change is inside the owned paths; shared changes are listed as requests with patches"
       ]
     },
     {
@@ -710,7 +722,7 @@
       ],
       "exclusions": [],
       "deps": [
-        "pilot-slash"
+        "pilot-integrate"
       ],
       "checks": [
         "run-checks.py --repo authoring --tier fast: 0 FAIL",
@@ -884,6 +896,127 @@
         "Editor bakes carry provenance",
         "texgen sheet --loop and the flame, fire-puff and smoke-puff heat sheets build bit-exactly and pass texqa"
       ]
+    },
+    {
+      "id": "modules-subpackages",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "the three pilots run in parallel and keep their new modules apart",
+      "grade": "standard",
+      "grade_reason": "a small discovery change with tests",
+      "resources": [
+        "unity-test"
+      ],
+      "paths": [
+        "Tools~/vfxcompose/modules/__init__.py",
+        "Tools~/vfxcompose/tests/core/test_discover_subpackages.py"
+      ],
+      "exclusions": [],
+      "deps": [
+        "texgen-v2"
+      ],
+      "checks": [
+        "python -m pytest Tools~/vfxcompose: counted, 0 failed",
+        "vfxcli compose drift check: every committed recipe equals the compose output"
+      ],
+      "acceptance": [
+        "discover() also finds modules in non-private subpackages of modules/ by their leaf name",
+        "a duplicate module name across packages is an error naming both files",
+        "every existing effect composes to the same recipe"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-02: the pilots run in parallel worktrees and each keeps its new modules in a subpackage Tools~/vfxcompose/modules/<pilot>/ (fireball, heal, slash). Change Tools~/vfxcompose/modules/__init__.py discover() so it also imports non-private subpackages (recursively) and registers their non-private module files by leaf name; a duplicate leaf name is a ValueError naming both files; private files and packages (leading underscore) stay skipped. Add tests in Tools~/vfxcompose/tests/core/test_discover_subpackages.py (a temp package tree). No Unity run is needed: the compose drift check over every effect proves nothing else changed. No CHANGELOG edit (pilot-integrate writes it). Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir C:/Users/duycu/.local/state/rpg-factory/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h)."
+    },
+    {
+      "id": "pilot-integrate",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "the shared files the parallel pilots must not edit: Showcase stations, shared requests, docs",
+      "grade": "heavy",
+      "grade_reason": "one Showcase scene and the owner's review kit for three new effects",
+      "resources": [
+        "unity-test"
+      ],
+      "paths": [
+        "Samples~/Showcase/",
+        "Runtime/",
+        "Library/",
+        "Tools~/",
+        "Tests/",
+        "Documentation~/",
+        "Schemas~/",
+        "Editor/",
+        "Effects/README.md",
+        "CHANGELOG.md",
+        "THIRD-PARTY.md",
+        "README.md",
+        "package.json"
+      ],
+      "exclusions": [],
+      "deps": [
+        "pilot-fireball",
+        "pilot-heal",
+        "pilot-slash",
+        "modules-subpackages"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~: counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "vfxcli compose drift check over every effect",
+        "ChainLightning, GroundSlamImpact and the three pilots capture unchanged against their committed captures"
+      ],
+      "acceptance": [
+        "the Showcase has a station for FireballExplosion, HealAura and SwordSlash, reachable with vfxcli review",
+        "every shared-change request of the three pilot reports is applied or answered with a reason",
+        "CHANGELOG and docs describe the three effects",
+        "the owner gets one review kit with exact steps for all three pilots"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-02: the pilots ran in parallel worktrees and did not edit shared files. Read the three pilot lead reports and apply their numbered shared-change requests (patches in their pipeline state dirs), or answer each with a reason. Add Showcase stations for FireballExplosion, HealAura and SwordSlash (Samples~/Showcase, ShowcaseLibrary.asset), CHANGELOG and Documentation~ entries for the three effects and the modules subpackages. Fold in the UnityVFX follow-ups: Schemas~/vfx-capture.schema.json draw_calls wording (sustained max held by at least 3 frames); Runtime/Showcase/VfxStation binds the generic VfxTargetsBinder; VfxReviewSession.ShowcaseHasStation handles prefab-instance overrides of effectId; texqa.py continuity_step .get; kinds on the expanding-ring and glow-pulse sheet fixtures; fire-flipbook fixture kind flame plus a fire-puff sheet fixture with a golden; refresh the stale capture-v2 baselines. Then prepare one owner Play-mode review kit (vfxcli review per station) with exact steps. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir C:/Users/duycu/.local/state/rpg-factory/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h)."
+    },
+    {
+      "id": "docs-followups",
+      "repo": "plugin",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "the plugin follow-ups and lessons collected during the run, before the pilots lint captures",
+      "grade": "standard",
+      "grade_reason": "docs, a schema mirror and small script fixes, each with a test",
+      "paths": [
+        "skills/art-2d/SKILL.md",
+        "skills/ui-ux/SKILL.md",
+        "skills/vfx/",
+        "skills/vfx-graph/",
+        "skills/factory-core/references/parallel-work.md",
+        ".claude/CLAUDE.md",
+        "scripts/factory-cmd.py",
+        "scripts/vfx/",
+        "scripts/checks/domains/vfx.py",
+        "docs/schemas/vfx-capture.schema.json",
+        "docs/architecture/domains/vfx.md",
+        "registry/domains/vfx.json",
+        "registry.json",
+        "tests/ci-windows-suites.txt",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-docs-followups.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "texture-routing",
+        "pipeline-fixes"
+      ],
+      "checks": [
+        "tests/run-all.sh --affected --base <base> --within tests/vfx-production.test.sh,tests/vfx-plan.test.sh,tests/skills-lint.sh,tests/skill-citations.test.sh -j 1"
+      ],
+      "acceptance": [
+        "docs/schemas/vfx-capture.schema.json accepts a capture v2 file that omits what it cannot measure and the camera 'client'",
+        "each follow-up below is fixed or answered with a reason in the lead report",
+        "the two lessons are in .claude/CLAUDE.md Operating lessons or parallel-work.md with their reasons"
+      ],
+      "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md rules. Fix the follow-ups collected during plan vfx-production-v2 (run lead file followups.md, copied here). FIRST, before the pilots lint a capture: docs/schemas/vfx-capture.schema.json mirror: $defs/quality_pass must not require layers, gpu_ms, overdraw and draw_calls together, luminance must not require all 7 subfields (capture v2 omits what it cannot measure; vfx_lint_rules.capture_v2_errors accepts partial fields); add camera enum value 'client' (client gameplay camera, offset (0,10,-8), FOV 60). Then: skills/art-2d/SKILL.md and skills/ui-ux/SKILL.md still say agents never create approval records; scripts/factory-cmd.py help lacks approve-record --reference; critique.md lint rows lack timing-loop and gain the pixelfx 'The bar' rows as Part B (lines and light, not fills; no big flat saturated area; no speckle noise inside shapes; sparks stretch with speed, fall and bounce; many small varied events; a light on every spark), credited to patch-gg/pixelfx (MIT, commit 5294518) and Sprite Fusion by Hugo Duprez (MIT), and the same rules in style-bible.md; registry/domains/vfx.json human_gates lists vfx-reference-approval; approve-record --reference indentation assumption and an unsigned-record check for references; tests/ci-windows-suites.txt includes vfx-plan.test.sh; docs/architecture/domains/vfx.md human_gates list; production-loop.md 'Two steps end at the owner'; vfx_plan.py:910 draft-spec procedural row with state None adds no step state; vfx_plan's printed vfxcli procedural flags match UnityVFX Editor/Verbs/ProceduralVerb.cs; vfxcli review needs --capture/--critique/--lint (document it). Lessons with reasons: (1) disk full 2026-12-02: four Claude background-task output files of runaway 'python.exe -' error loops (3 x 25.6 GB, 1 x 3.5 GB) filled C: and stopped a worker mid-edit: background commands cap their output (| tail -c N) and a session checks free disk before a long run; (2) a Unity 6000.6.9f1 batchmode run finished its work but hung at exit for 6 h while its worker waited: batchmode wrappers stop the run PID when the log shows the work done; (3) the machine-wide Unity lock dir used by the parallel pilots. Changelog fragment changelog.d/vfx-docs-followups.md. Codex is down: reviews are SAME_MODEL."
     }
   ]
 }
