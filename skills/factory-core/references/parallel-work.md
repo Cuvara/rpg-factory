@@ -25,6 +25,31 @@ the client and every package test project. A local or scratch Docker stack, the 
 exclusive too. The run lead assigns each to one task at a time; a task without the resource reports the dependent
 check as `NOT_RUN` with the exact command and reason.
 
+### Machine lock for parallel Unity runs (owner decision 2026-12-02)
+
+When tasks run in parallel (separate UnityVFX worktrees), the run lead cannot serialise Unity runs by assignment, so
+every Unity editor or batchmode run on the machine takes a lock first. The lock is a directory, created with `mkdir`
+(atomic): `<state dir>/pipeline/<plan>/unity-test.lock` (the pilots of plan `vfx-production-v2` used
+`<state dir>/pipeline/vfx-production-v2/unity-test.lock`).
+
+- `mkdir` succeeds: you hold the lock. Write `holder.txt` inside it (task, editor PID, start time).
+- `mkdir` fails: another task holds it. Do non-Unity work and retry every 2 minutes.
+- Release right after the run: close the editor by its PID (`setup-sandbox.py --close`), confirm the PID is gone, then
+  remove the lock directory. A lock whose holder PID is gone is stale: the run lead removes it.
+
+Reason: parallel pilots in separate worktrees shared one low-memory machine, and two editors at once starve it.
+
+### Machine resource rules for long and background runs
+
+- **Cap background output and check free disk.** A background command caps its output (`| tail -c 20000`), and a
+  session checks free disk before a long run. Reason (2026-12-02): four Claude background-task output files of runaway
+  `python.exe -` (stdin script) error loops (`OSError(28, No space left on device)`, `lost sys.stderr`; 3 x 25.6 GB and
+  1 x 3.5 GB) filled C: to 0 bytes and stopped a worker mid-edit.
+- **Stop a hung batchmode run by its PID.** A batchmode wrapper (`-executeMethod`, `-quit`) watches for the result
+  marker and the end of the log, and stops the run by its PID when the process is still alive 2 minutes after the
+  work is done. Reason: a Unity 6000.6.9f1 batchmode run finished its work (log ends with `Cleanup mono`) but hung at
+  exit for 6 h while its worker waited. Stop only the PID you started.
+
 ## Registry repos and the plugin checkout (delivery.md section 10)
 
 Pipeline settings are the registry `pipeline` block (`registry/core.json`): tier thresholds, agents, review pairing,
