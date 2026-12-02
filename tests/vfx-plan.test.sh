@@ -603,6 +603,100 @@ plan --json --effect fire-bolt --root "$P/style-only/authoring" --project "$P/st
   && q '.steps[1].evidence | join("\n")' | grep -q "no texture sources: the ladder is procedural first (texgen build <texspec> or editor-procedural:<kind>), gen-runs only for organic and albedo kinds or a shape kind with a recorded reason (see skills/vfx/references/production-loop.md section 'Texture sources')" \
   && ok "textures: 'no texture sources' names the ladder and its section" || no "textures no sources text: rc=$rc $(q '.steps[1].evidence')"
 
+# -- an approved reference counts only when its approval record is committed and signed (artifact-trace's rule)
+# artifact-trace walks front-matter artifacts only, never a ref.json: vfx_plan applies the same helper to the record.
+# The suite blocks subprocesses for the planner; these cases lift the block (PYTHONPATH empty) on temp git repos built here.
+g() { git -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath= "$@"; }
+gplan() {
+  rm -f "$TMP/o.json" "$TMP/err"
+  PYTHONPATH="" RPG_FACTORY_REGISTRY="$2" py "$PLAN" --json --effect fire-bolt --root "$1" --project "$P/done/project" \
+    > "$TMP/o.json" 2>"$TMP/err"
+}
+revid() { q '[.steps[1].evidence[] | select(startswith("reference fire-bolt-contact-fixture:"))] | join(" | ")'; }
+mkrepo() {
+  rm -rf "$1"; mkdir -p "$1"; cp -R "$P/done/authoring/." "$1/"; g -C "$1" init -q
+  for f in "$1"/approvals/fire-bolt-*/vfx-reference-approval-*.json; do patch_json '.by = "fixture-owner"' "$f"; done
+}
+KEYS="$TMP/keys"; mkdir -p "$KEYS"
+have_ssh=1
+ssh-keygen -q -t ed25519 -N "" -C trusted -f "$KEYS/trusted" >/dev/null 2>&1 \
+  && ssh-keygen -q -t ed25519 -N "" -C other -f "$KEYS/other" >/dev/null 2>&1 || have_ssh=0
+REG="$KEYS/registry.json"; REG0="$KEYS/registry-no-keys.json"
+if [ $have_ssh -eq 1 ]; then
+  jq --arg k "$(cat "$KEYS/trusted.pub")" '.domains.vfx.approvers = [{principal: "fixture-owner", ssh_public_key: $k}]' "$ROOT/registry.json" > "$REG"
+else
+  cp "$ROOT/registry.json" "$REG"
+fi
+jq '.domains.vfx.approvers = []' "$ROOT/registry.json" > "$REG0"
+RR="$TMP/refrepo"
+
+# the record is on disk but not committed
+mkrepo "$RR"; g -C "$RR" add vfx assetgen; g -C "$RR" -c commit.gpgsign=false commit -q -m "board without approval records"
+gplan "$RR" "$REG"; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && [ "$(q '.context.references | map(.state) | unique | join(",")')" = NEEDS_APPROVAL ] \
+  && [ "$(revid)" = "reference fire-bolt-contact-fixture: approval present but not committed/signed (approvals/fire-bolt-contact-fixture/vfx-reference-approval-0b055865e12e6a3adadc860ade2114259c5d4751.json) | reference fire-bolt-contact-fixture: approved, 1 stored frame(s), NEEDS_APPROVAL" ] \
+  && ok "reference approval: a record that is not committed makes the board NEEDS_APPROVAL (approval present but not committed/signed)" \
+  || no "reference uncommitted record: rc=$rc $(steps) $(revid) $(head -c 200 "$TMP/err")"
+
+# committed in an unsigned commit: NEEDS_APPROVAL with the signature reason (trusted keys configured), and with no keys
+g -C "$RR" add approvals; g -C "$RR" -c commit.gpgsign=false commit -q -m "approval records, unsigned"
+gplan "$RR" "$REG"; rc=$?
+if [ $have_ssh -eq 1 ]; then
+  [ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] \
+    && revid | grep -qF "approval present but not committed/signed (approvals/fire-bolt-contact-fixture/vfx-reference-approval-0b055865e12e6a3adadc860ade2114259c5d4751.json): approval signature untrusted or invalid" \
+    && ok "reference approval: a record in an unsigned commit is NEEDS_APPROVAL (signature untrusted or invalid)" \
+    || no "reference unsigned commit: rc=$rc $(steps) $(revid) $(head -c 200 "$TMP/err")"
+else
+  echo "SKIP  reference approval: unsigned commit with a trusted key (no ssh-keygen on this machine)"
+fi
+gplan "$RR" "$REG0"; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && revid | grep -qF "): no trusted approver keys" \
+  && ok "reference approval: with no trusted approver keys in the registry a committed record is NEEDS_APPROVAL (no trusted approver keys)" \
+  || no "reference no trusted keys: rc=$rc $(steps) $(revid)"
+
+# committed in a commit signed by the registry's approver: DONE; signed by another key: NEEDS_APPROVAL
+signed_commit() { g -C "$1" -c gpg.format=ssh -c user.signingkey="$KEYS/$2" -c commit.gpgsign=true commit -q -m "$3" >/dev/null 2>&1; }
+if [ $have_ssh -eq 1 ]; then
+  mkrepo "$RR"; g -C "$RR" add vfx assetgen approvals
+  if signed_commit "$RR" trusted "signed board"; then
+    gplan "$RR" "$REG"; rc=$?
+    [ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = DONE ] && [ "$(q '.context.references | map(.state) | unique | join(",")')" = DONE ] \
+      && revid | grep -qF "approval record approvals/fire-bolt-contact-fixture/vfx-reference-approval-0b055865e12e6a3adadc860ade2114259c5d4751.json is committed and signed" \
+      && ok "reference approval: a record added by a commit signed by a registry approver is DONE (committed and signed)" \
+      || no "reference signed commit: rc=$rc $(steps) $(revid) $(head -c 200 "$TMP/err")"
+    gplan "$RR" "$REG0"; rc=$?
+    [ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] \
+      && ok "reference approval: the same signed commit is NEEDS_APPROVAL when the registry trusts no key" \
+      || no "reference signed commit, no keys: rc=$rc $(steps) $(revid)"
+  else
+    echo "SKIP  reference approval: signed commit by a trusted key (git cannot sign with ssh-keygen here)"
+  fi
+  mkrepo "$RR"; g -C "$RR" add vfx assetgen approvals
+  if signed_commit "$RR" other "board signed by an untrusted key"; then
+    gplan "$RR" "$REG"; rc=$?
+    [ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = NEEDS_APPROVAL ] && revid | grep -qF "): approval signature untrusted or invalid" \
+      && ok "reference approval: a commit signed by a key the registry does not list is NEEDS_APPROVAL" \
+      || no "reference untrusted signer: rc=$rc $(steps) $(revid)"
+  else
+    echo "SKIP  reference approval: commit signed by an untrusted key (git cannot sign with ssh-keygen here)"
+  fi
+else
+  echo "SKIP  reference approval: signed commit cases (no ssh-keygen on this machine; the unsigned and uncommitted cases above still run)"
+fi
+
+# git cannot run (the suite's subprocess block, or a root that is not a git work tree): nothing is verified, the board
+# keeps the old grading and the evidence says so
+reset_work; wplan; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = DONE ] \
+  && q '.steps[1].evidence | join("\n")' | grep -qF "not verified as committed and signed: git or artifact-trace cannot run" \
+  && ok "reference approval: with git blocked the record is not verified, the board stays DONE and evidence says so" \
+  || no "reference git blocked: rc=$rc $(steps) $(q '.steps[1].evidence')"
+reset_work; gplan "$W/done/authoring" "$REG"; rc=$?
+[ $rc -eq 0 ] && [ "$(q '.steps[1].state')" = DONE ] \
+  && q '.steps[1].evidence | join("\n")' | grep -qF "is not the top of a git work tree" \
+  && ok "reference approval: a root that is not a git work tree is not verified (evidence names it), state unchanged" \
+  || no "reference no work tree: rc=$rc $(steps) $(q '.steps[1].evidence')"
+
 # -- nothing was written by the planner
 snapshot > "$TMP/after.txt"
 cmp -s "$TMP/before.txt" "$TMP/after.txt" && ok "planner left fixtures, scripts and state unchanged" \
