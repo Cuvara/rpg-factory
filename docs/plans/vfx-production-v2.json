@@ -722,7 +722,8 @@
       ],
       "exclusions": [],
       "deps": [
-        "pilot-integrate"
+        "pilot-integrate",
+        "profile-budgets"
       ],
       "checks": [
         "run-checks.py --repo authoring --tier fast: 0 FAIL",
@@ -955,10 +956,11 @@
       ],
       "exclusions": [],
       "deps": [
+        "modules-subpackages",
         "pilot-fireball",
         "pilot-heal",
         "pilot-slash",
-        "modules-subpackages"
+        "profile-budgets"
       ],
       "checks": [
         "python .github/scripts/check_metas.py and the recipe and effect schema lint",
@@ -973,7 +975,7 @@
         "CHANGELOG and docs describe the three effects",
         "the owner gets one review kit with exact steps for all three pilots"
       ],
-      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-02: the pilots ran in parallel worktrees and did not edit shared files. Read the three pilot lead reports and apply their numbered shared-change requests (patches in their pipeline state dirs), or answer each with a reason. Add Showcase stations for FireballExplosion, HealAura and SwordSlash (Samples~/Showcase, ShowcaseLibrary.asset), CHANGELOG and Documentation~ entries for the three effects and the modules subpackages. Fold in the UnityVFX follow-ups: Schemas~/vfx-capture.schema.json draw_calls wording (sustained max held by at least 3 frames); Runtime/Showcase/VfxStation binds the generic VfxTargetsBinder; VfxReviewSession.ShowcaseHasStation handles prefab-instance overrides of effectId; texqa.py continuity_step .get; kinds on the expanding-ring and glow-pulse sheet fixtures; fire-flipbook fixture kind flame plus a fire-puff sheet fixture with a golden; refresh the stale capture-v2 baselines. Then prepare one owner Play-mode review kit (vfxcli review per station) with exact steps. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir C:/Users/duycu/.local/state/rpg-factory/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h)."
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-02: the pilots ran in parallel worktrees and did not edit shared files. Read the three pilot lead reports and apply their numbered shared-change requests (patches in their pipeline state dirs), or answer each with a reason. Add Showcase stations for FireballExplosion, HealAura and SwordSlash (Samples~/Showcase, ShowcaseLibrary.asset), CHANGELOG and Documentation~ entries for the three effects and the modules subpackages. Fold in the UnityVFX follow-ups: Schemas~/vfx-capture.schema.json draw_calls wording (sustained max held by at least 3 frames); Runtime/Showcase/VfxStation binds the generic VfxTargetsBinder; VfxReviewSession.ShowcaseHasStation handles prefab-instance overrides of effectId; texqa.py continuity_step .get; kinds on the expanding-ring and glow-pulse sheet fixtures; fire-flipbook fixture kind flame plus a fire-puff sheet fixture with a golden; refresh the stale capture-v2 baselines. Then prepare one owner Play-mode review kit (vfxcli review per station) with exact steps. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir C:/Users/duycu/.local/state/rpg-factory/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h). Re-lint the three pilots' committed captures against VFX-style-001 revision 4 (task profile-budgets): the pilots recorded the budget, golden and style rows as NOT_AVAILABLE because revision 3 lacked them; every such row must now grade, with 0 FAIL, or the pilot's effect gets a fix here."
     },
     {
       "id": "docs-followups",
@@ -1017,6 +1019,31 @@
         "the two lessons are in .claude/CLAUDE.md Operating lessons or parallel-work.md with their reasons"
       ],
       "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md rules. Fix the follow-ups collected during plan vfx-production-v2 (run lead file followups.md, copied here). FIRST, before the pilots lint a capture: docs/schemas/vfx-capture.schema.json mirror: $defs/quality_pass must not require layers, gpu_ms, overdraw and draw_calls together, luminance must not require all 7 subfields (capture v2 omits what it cannot measure; vfx_lint_rules.capture_v2_errors accepts partial fields); add camera enum value 'client' (client gameplay camera, offset (0,10,-8), FOV 60). Then: skills/art-2d/SKILL.md and skills/ui-ux/SKILL.md still say agents never create approval records; scripts/factory-cmd.py help lacks approve-record --reference; critique.md lint rows lack timing-loop and gain the pixelfx 'The bar' rows as Part B (lines and light, not fills; no big flat saturated area; no speckle noise inside shapes; sparks stretch with speed, fall and bounce; many small varied events; a light on every spark), credited to patch-gg/pixelfx (MIT, commit 5294518) and Sprite Fusion by Hugo Duprez (MIT), and the same rules in style-bible.md; registry/domains/vfx.json human_gates lists vfx-reference-approval; approve-record --reference indentation assumption and an unsigned-record check for references; tests/ci-windows-suites.txt includes vfx-plan.test.sh; docs/architecture/domains/vfx.md human_gates list; production-loop.md 'Two steps end at the owner'; vfx_plan.py:910 draft-spec procedural row with state None adds no step state; vfx_plan's printed vfxcli procedural flags match UnityVFX Editor/Verbs/ProceduralVerb.cs; vfxcli review needs --capture/--critique/--lint (document it). Lessons with reasons: (1) disk full 2026-12-02: four Claude background-task output files of runaway 'python.exe -' error loops (3 x 25.6 GB, 1 x 3.5 GB) filled C: and stopped a worker mid-edit: background commands cap their output (| tail -c N) and a session checks free disk before a long run; (2) a Unity 6000.6.9f1 batchmode run finished its work but hung at exit for 6 h while its worker waited: batchmode wrappers stop the run PID when the log shows the work done; (3) the machine-wide Unity lock dir used by the parallel pilots. Changelog fragment changelog.d/vfx-docs-followups.md. Codex is down: reviews are SAME_MODEL."
+    },
+    {
+      "id": "profile-budgets",
+      "repo": "authoring",
+      "kind": "design",
+      "implementer": "claude",
+      "reason": "the lint rows for perf, golden and style read values the profile does not set yet",
+      "grade": "standard",
+      "grade_reason": "one profile revision from measured captures, checked by the vfx checks",
+      "paths": [
+        "vfx/style/"
+      ],
+      "exclusions": [],
+      "deps": [
+        "pilot-specs"
+      ],
+      "checks": [
+        "artifact-quality.py --domain vfx (and artifact-lint, artifact-trace) on the authoring repo with the integration plugin registry: 0 FAIL on VFX-style-001"
+      ],
+      "acceptance": [
+        "VFX-style-001 revision 4 sets per-tier perf budgets (gpu_ms, overdraw, draw calls, layer count) and the golden anchors, each value traced to a measured capture or a stated platform target",
+        "vfx-lint run on the committed ChainLightning and GroundSlamImpact captures grades the budget, golden and style rows (not NOT_AVAILABLE) with 0 FAIL",
+        "the revision stays draft for the owner's signature; no approval record is written"
+      ],
+      "objective": "Follow rpg-factory:vfx. Run lead decision 2026-12-02 (pilot-heal report msg_eac4a410913b): the profile vfx/style/realistic.md (VFX-style-001, revision 3, owner-approved) sets no perf budgets and no golden anchors, so vfx-lint rows budget-gpu-ms, budget-overdraw, golden-histogram and the style rows layer-count, value-structure, white-reserved, palette-values and brightness-area are NOT_AVAILABLE, and production-loop.md says a required perf or golden row that is NOT_AVAILABLE blocks the lint step. Write revision 4 of VFX-style-001: per quality tier (Low, Medium, High) budgets for gpu_ms (p95), overdraw, draw calls and layer count, derived from the capture v2 stats of the owner-approved ChainLightning and GroundSlamImpact (UnityVFX feat/vfx/production-v2 Effects/*/ captures) with headroom, and from the Android Vulkan target (mid-range device, 60 fps frame budget, VFX share stated); note that Windows editor gpu_ms is whole-frame (capture v2 limitation) and say how the budget reads it. Point the golden rows at the existing anchors vfx/golden/ (ChainLightning, GroundSlamImpact) and set the style-row values the lint reads (value bands, white reserve, brightness by area) from the profile's own palettes and the style bible. Run vfx-lint on the two approved captures to prove the rows grade with 0 FAIL; record the lint output. Keep status draft: the owner signs rev 4 with the pilot reviews (owner said on 2026-12-02 that they will sign everything; the run lead records it after their explicit yes on the final kit). Use the integration plugin checkout C:/Workspaces/UnityIndie/rpg-factory-vfx-v2 for checks and lint. Codex is down: reviews are SAME_MODEL."
     }
   ]
 }
