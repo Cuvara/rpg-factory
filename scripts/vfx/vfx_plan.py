@@ -38,9 +38,10 @@ holds the effect folder) has no default.
 Output: Markdown, or with --json the rpg-factory.vfx-plan/1 object {schema, request, status: PLAN|NEEDS_CONTEXT|
 NOT_VFX, effect, context, steps, current_step, missing, lead, next}. Never guesses an effect id, root, project or
 profile: a required item that is absent or ambiguous is listed in `missing` (status NEEDS_CONTEXT).
-Exit 0 = PLAN or NOT_VFX, 3 = NEEDS_CONTEXT, 2 = usage. Writes no files outside the temp dir (no state, no git write; artifact-trace's approval() writes a temporary
-allowed-signers file there): the only git use is read-only (rev-parse, log, verify-commit through
-scripts/checks/artifact-trace.py) to verify the approval record of an approved reference; RPG_FACTORY_REGISTRY names another registry.json (as in scripts/lib/context.py).
+Exit 0 = PLAN or NOT_VFX, 3 = NEEDS_CONTEXT, 2 = usage. Writes no files outside the temp dir (no state, no git
+write; artifact-trace's approval() writes a temporary allowed-signers file there): the only git use is read-only
+(rev-parse, log, verify-commit through scripts/checks/artifact-trace.py) to verify the approval record of an
+approved reference; RPG_FACTORY_REGISTRY names another registry.json (as in scripts/lib/context.py).
 """
 import hashlib
 import importlib.util

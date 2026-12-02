@@ -37,8 +37,9 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        the lenient states), an organic kind accepts either source, an albedo kind only a gen-run; an
                        entry without kind is a WARN naming the ladder in every state (legacy record), an unknown
                        kind is FAIL; a procedural generator must be texgen with a version or editor-procedural:<kind>
-                       of a table kind that has editor_verb_kind (the procedural verb's generator; noise and ring
-                       have none, as in vfx_plan.py); with RPG_FACTORY_VFX_REBUILD=1 and a provenance texspec the check rebuilds the
+                       of a table kind that has editor_verb_kind (the procedural verb's generator; only distortion,
+                       sixway and crack have one in scripts/vfx/data/texture-sources.json, as in vfx_plan.py); with
+                       RPG_FACTORY_VFX_REBUILD=1 and a provenance texspec the check rebuilds the
                        texture with texgen into a temp dir and compares its SHA-256: a mismatch is FAIL, a texgen or
                        texspec not found is the todo list (WARN lenient, FAIL past draft), a texgen error is FAIL); vfx-critique (the
                        rpg-factory.vfx-critique/1 record spec.critique names, found by path and sha256 next to the

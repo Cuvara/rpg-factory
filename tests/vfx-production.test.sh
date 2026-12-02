@@ -875,6 +875,12 @@ host() { env -u PYTHONPATH python3 -B "$@"; }
 AW="$TMP/approve"; AA="$AW/done/authoring"; ASSET="$AA/vfx/assets/fire-bolt.md"; AREG="$AW/registry.json"
 mkdir -p "$AW"; cp -R "$FX/plan/done" "$AW/done"
 rm -f "$AA/approvals/VFX-asset-001/visual-review.json"
+# the four fixture references of fire-bolt are draft without records from the first commit on: artifact-trace refuses
+# every later record when any commit deleted a file under approvals/ (approval is not immutable)
+for ph in anticipation contact spread decay; do
+  rm -rf "$AA/approvals/fire-bolt-$ph-fixture"
+  sed -i 's/"status": "approved"/"status": "draft"/' "$AA/vfx/references/fire-bolt-$ph-fixture/ref.json"
+done
 # the delivery record before the review: status reviewed, binding_values true (artifact-trace then requires the gate)
 host - "$ASSET" <<'PY'
 import json, re, sys
@@ -948,13 +954,8 @@ if [ $KEYOK -eq 1 ] && agit add vfx/assets/fire-bolt.md approvals/VFX-asset-001 
   [ "$(vplan_review)" = DONE ] && ok "approve-record: the committed record keeps step 7 DONE" || no "review step after commit: $(vplan_review)"
 else echo "SKIP  artifact-trace with a signed approval commit: ssh-keygen or git SSH signing unavailable"; fi
 
-# -- approve-record --reference: the person's approval of a reference board. The four fixture refs of fire-bolt go back to
-# draft without records; the plan's look-target step counts them again only with a person's record.
-for ph in anticipation contact spread decay; do
-  RD="$AA/vfx/references/fire-bolt-$ph-fixture"; rm -rf "$AA/approvals/fire-bolt-$ph-fixture"
-  sed -i 's/"status": "approved"/"status": "draft"/' "$RD/ref.json"
-done
-agit add -A && agit commit -qm "fire-bolt draft references" || no "approve-record --reference: git fixture commit"
+# -- approve-record --reference: the person's approval of a reference board. The four fixture refs of fire-bolt were set to
+# draft without records before the fixture commit (the plan's look-target step counts them again only with a person's record).
 HR="$AA/vfx/references"; HREFS=(--reference "$HR/fire-bolt-anticipation-fixture/ref.json" --reference "$HR/fire-bolt-contact-fixture/ref.json" \
   --reference "$HR/fire-bolt-spread-fixture/ref.json" --reference "$HR/fire-bolt-decay-fixture/ref.json")
 # the registry with the fixture approver's key: a reference record counts only when it is committed and signed by that key

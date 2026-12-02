@@ -31,4 +31,5 @@
   (state `None`) now counts as TODO in the textures step instead of letting the step read DONE.
 - **`vfx_plan` unknown editor kind.** `editor-procedural:<kind>` for a kind without a verb generator is FAIL.
 - **`vfx-asset-textures` editor-procedural kinds.** `editor-procedural:<kind>` for a kind without a verb generator
-  (`noise`, `ring`: no `editor_verb_kind` in `scripts/vfx/data/texture-sources.json`) is FAIL, as in `vfx_plan`.
+  is FAIL, as in `vfx_plan`. Only the kinds with an `editor_verb_kind` in `scripts/vfx/data/texture-sources.json`
+  (`distortion`, `sixway`, `crack`) are editor-procedural kinds; every other kind has none.
