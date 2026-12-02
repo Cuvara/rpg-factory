@@ -37,7 +37,8 @@ Checks per kind (docs/architecture/domains/vfx.md "Quality rules"):
                        the lenient states), an organic kind accepts either source, an albedo kind only a gen-run; an
                        entry without kind is a WARN naming the ladder in every state (legacy record), an unknown
                        kind is FAIL; a procedural generator must be texgen with a version or editor-procedural:<kind>
-                       of the table; with RPG_FACTORY_VFX_REBUILD=1 and a provenance texspec the check rebuilds the
+                       of a table kind that has editor_verb_kind (the procedural verb's generator; noise and ring
+                       have none, as in vfx_plan.py); with RPG_FACTORY_VFX_REBUILD=1 and a provenance texspec the check rebuilds the
                        texture with texgen into a temp dir and compares its SHA-256: a mismatch is FAIL, a texgen or
                        texspec not found is the todo list (WARN lenient, FAIL past draft), a texgen error is FAIL); vfx-critique (the
                        rpg-factory.vfx-critique/1 record spec.critique names, found by path and sha256 next to the
@@ -752,8 +753,8 @@ PROVENANCE_FIELDS = ("generator", "version", "params", "sha256")
 
 def _generator_error(generator, version, kind, table):
     """None when generator is a known generator of the table (texgen with a version, editor-procedural:<kind>), else
-    the reason it is not. The version rule is the table's needs_version; with a kind on the entry, editor-procedural:
-    <k> must name that same kind."""
+    the reason it is not. The version rule is the table's needs_version; editor-procedural:<k> must name a kind with
+    editor_verb_kind (as vfx_plan.py does) and, with a kind on the entry, that same kind."""
     known = "known texgen (with version) or editor-procedural:<kind>"
     for g in table.get("generators", []):
         prefix = g.get("prefix")
@@ -761,6 +762,9 @@ def _generator_error(generator, version, kind, table):
             named = generator[len(prefix):]
             if named not in table.get("kinds", {}):
                 return "unknown generator %s: %s" % (generator, known)
+            if not table["kinds"][named].get("editor_verb_kind"):
+                return ("generator %s: the procedural verb has no generator for kind %s (kinds with one: %s)"
+                        % (generator, named, ", ".join(k for k, v in table["kinds"].items() if v.get("editor_verb_kind"))))
             if isinstance(kind, str) and named != kind:
                 return "generator %s does not match the entry's kind %s: editor-procedural:<kind> names the entry's own kind" % (generator, kind)
             return None

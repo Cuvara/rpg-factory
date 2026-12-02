@@ -30,3 +30,5 @@
 - **`vfx_plan` unsettled procedural row.** A draft-spec procedural row that names no generator and has no default
   (state `None`) now counts as TODO in the textures step instead of letting the step read DONE.
 - **`vfx_plan` unknown editor kind.** `editor-procedural:<kind>` for a kind without a verb generator is FAIL.
+- **`vfx-asset-textures` editor-procedural kinds.** `editor-procedural:<kind>` for a kind without a verb generator
+  (`noise`, `ring`: no `editor_verb_kind` in `scripts/vfx/data/texture-sources.json`) is FAIL, as in `vfx_plan`.
