@@ -11,7 +11,9 @@ https://github.com/scenario-labs/skills, MIT License (Copyright (c) 2026 Scenari
 lines marked [godot critique] name its row. Lines marked [vuthelong craft] adapt vuthelong/unity-csharp-skills
 `plugins/rendering-vfx/skills/particle-vfx-authoring/references/craft.md` (MIT, Copyright (c) 2026 vuthelong, at
 commit 4beee0f; itself adapted from patch-gg/pixelfx, MIT, Copyright (c) 2026 Patch); [vuthelong mobile] marks the
-mobile defaults of `particle-vfx-authoring/SKILL.md` "Commands" at the same commit. Licenses, commits and file
+mobile defaults of `particle-vfx-authoring/SKILL.md` "Commands" at the same commit. Lines marked [pixelfx bar] adapt
+"The bar" of patch-gg/pixelfx (https://github.com/patch-gg/pixelfx, MIT, commit 5294518), the craft rules it takes from
+Sprite Fusion by Hugo Duprez (MIT): rows B17-B20 and the added lines of B2 and B5. Licenses, commits and file
 hashes: `THIRD-PARTY.md` at the plugin root. The timing values marked [wgf game-feel] cite the web-game-factory
 `game-feel` timing table. Bracketed names are the source's own attribution (talks and videos listed in the source's
 `references/sources.md`); [added] is this plugin's rule.
@@ -40,7 +42,7 @@ counterpart here. Re-check the VFX Graph behaviour named here when the fact move
 - **Order.** Part 1 (Numbers, no eyes needed), then Part 2 (Fixed-time frames, look at them), then Part 3
   (Honesty). A FAIL in Part 1 is fixed before Part 2 is graded: frames of a broken build or of another recipe grade
   nothing.
-- **Row ids are stable.** A1-A8, B1-B16, C-1 to C-25, D1-D9 and E keep their meaning across revisions; a new row
+- **Row ids are stable.** A1-A8, B1-B20, C-1 to C-25, D1-D9 and E keep their meaning across revisions; a new row
   takes the next free id of its section and an id is never reused. The section letter is the row's class (A
   gameplay read, B craft, C build and evidence, D VFX Graph specific, E budget).
 - **Compare with the references.** The effect's `vfx-direction` names one stored reference frame per phase
@@ -70,7 +72,7 @@ counterpart here. Re-check the VFX Graph behaviour named here when the fact move
   bound through the capture (C-14).
   The asset's `spec.critique` is `{path, sha256}` of the file. Check `vfx-critique` requires the checklist
   **A1-A6 and B1-B14**, each at its fixed tier A or B (`$defs.required_rows`); a missing or mis-tiered required row
-  FAILs. A7, A8, B15, B16 and the C, D, E rows are advisory for presence, but a recorded row of tier A or B follows
+  FAILs. A7, A8, B15-B20 and the C, D, E rows are advisory for presence, but a recorded row of tier A or B follows
   the same rules, so leave an advisory A or B row out of the record when it was not run and name it `NOT_RUN` in the
   report. The check FAILs on: a `stats_hash` mismatch, a duplicate row id, an A or B row graded `NOT_RUN`, an A or B
   row graded `N/A` without a `note`, an A or B row graded anything but `N/A` without `evidence`, any row graded
@@ -290,7 +292,7 @@ still active" [Keyser].
   read order, timing and silhouette stay on the frames. Evidence: the row result plus one frame per tier at the
   contact and spread phases. Parity without the frames of each tier is `NOT_RUN` (C-24).
 
-### B. Craft [Sirhaian; Gabriel Aguiar; Hovl; Truempler; Orson Favrel]
+### B. Craft [Sirhaian; Gabriel Aguiar; Hovl; Truempler; Orson Favrel; pixelfx bar: patch-gg/pixelfx, Sprite Fusion by Hugo Duprez]
 
 - **B1 Layers, one job each.** Flash, core, shockwave, sparks, debris, smoke or dust, ground mark: each is its own
   output (named by its job in the recipe `label`, so `inspect` `outputs[].label` lists them) and visible in the
@@ -299,7 +301,10 @@ still active" [Keyser].
   texture looks like a sticker" [vuthelong craft].
 - **B2 Contrast.** A white-hot core (small, additive, short) over a tinted glow (bigger, softer, lower alpha) over
   the coloured body; saturated colour only at the edges and in what fades last [vuthelong craft]. vfx-lint
-  `value-structure` grades core luminance over fringe luminance against `value_structure`. A dark or
+  `value-structure` grades core luminance over fringe luminance against `value_structure`. No big flat area of one
+  saturated colour: a saturated fill with no value change inside it is FAIL, the area is hot in the middle and
+  darker or tinted at the rim [pixelfx bar]; read it on the peak frame and on `luminance.mean_lit` over
+  `luminance.lit_fraction`. A dark or
   alpha-blended body under the additive layers so they have contrast; the glow draws last [Sirhaian]. Draw order
   is the asset's Output Render Order (asset inspector), which `inspect` does not report: a human-review item, with
   the frame that shows the order.
@@ -311,8 +316,10 @@ still active" [Keyser].
   blocks, `PerComponent` on vectors); captures with two seeds differ [consensus].
 - **B5 Motion.** No linear curves except loops (recipe `AnimationCurve` values); fast and slow elements mixed;
   something always moving; sparks fast, stretched and shrinking; dust swells and slows (drag); debris tumbles and
-  falls; fast in, slow out [Nordeus, Sirhaian; vuthelong craft]. The source's speed-contrast ratio is dropped:
-  judge it on the frames.
+  falls; fast in, slow out [Nordeus, Sirhaian; vuthelong craft]. Sparks stretch with their speed (length follows
+  velocity, so a slowing spark shortens to a dot), fall under gravity and bounce off the ground they hit, losing speed
+  at each bounce; a spark that keeps one length, flies straight and never lands is FAIL [pixelfx bar]. The source's
+  speed-contrast ratio is dropped: judge it on the frames.
 - **B6 Flipbooks.** A variant sheet gives one random fixed cell per particle (`texIndex` set once in Initialize);
   an animated sheet plays with frame blending (output UV mode with flipbook blend; take the setting name from
   `catalog`) and a decelerating rate, fast at the start, slow at the end [Truempler, Sirhaian]. `inspect`
@@ -354,6 +361,31 @@ still active" [Keyser].
 - **B16 Quad fill [godot critique B10].** At the peak frame no big layered quads cover much of the screen, and no
   quad is much larger than the visible part of its texture (trim the texture or shrink the quad). It is the frame
   side of D8 (the [vuthelong mobile] quad-cover numbers measure its own stand-in unit and are dropped).
+- **B17 Lines and light, not fills [pixelfx bar].** The read comes from thin lines (rims, streaks, rays, ring edges,
+  bolt cores) and the light around them, not from filled discs, blobs or whole-card fills. On the contact and spread
+  frames the bright pixels sit on edges and strokes; an opaque filled shape with a flat interior is FAIL (it reads as
+  a sticker). Look at: the shockwave (a thin ring band, not a disc), the flash (a small core and a soft glow, not a
+  solid blob), the bolt (a thin core inside its glow). Fix: swap the filled texture for a ring or band mask, thin the
+  layer, give the glow its own softer layer (B2).
+- **B18 No speckle noise inside shapes [pixelfx bar].** Inside a core, glow or body the value changes smoothly; no
+  salt-and-pepper grain, no isolated one-pixel dots, no hard-edged noise holes that read as dirt. Look at the
+  contact-frame crop of each layer at the `close` camera (a speckled interior also fails A3 at gameplay distance).
+  Intended grain belongs to a named layer (embers, dust motes) and sits outside the focal shape. Fix: a smoother
+  noise (lower frequency or a blurred mask), `Erode` with a soft edge instead of a hard threshold, a texture
+  without baked-in noise (B7).
+- **B19 Many small varied events [pixelfx bar].** The effect is many small events that differ in size, lifetime,
+  speed, start time and brightness, not a few big uniform ones: at the spread frame a count of small particles per
+  layer (`stats.json` `alive.peak` against the layer's `capacity`) with visible size and brightness variety, and
+  start times spread over the phase (not all at one frame). Three uniform big sprites is FAIL. It extends B4 from
+  ranges to the event count. Fix: more particles at a smaller size, a start delay range, a size and brightness range
+  per particle (B4), a second smaller layer; stay inside the profile's budget rows (section E).
+- **B20 A light on every spark [pixelfx bar].** Each spark carries its own glow: a small soft additive halo, or a
+  brighter core inside the streak, so it lights the dust and the ground near it; a hard dark streak with no halo is
+  FAIL. On the frames the spark's halo is visible against the day backdrop and the area near the ground brightens
+  under a spark. VFX Graph emits no URP light per particle: the glow is a halo on the spark output (a second
+  additive output on the spark data, or HDR colour bloom, within the tier's HDR band: A2), a scripted light only for
+  the one strongest spark (D4), none on the Low tier. Fix: add the halo output or raise the core HDR, shrink the
+  halo; never one real light per spark.
 
 #### Craft failures the owner rejected (each is a FAIL)
 
@@ -381,6 +413,11 @@ From the Play-mode review of the first ChainLightning and GroundSlamImpact (run 
 | B15 | smoke reads as fog or glows | alpha blend, a smoke texture, a darker colour with alpha below 1 |
 | B3 | pops off at the end / in at the start | size or alpha to 0 before the lifetime ends; alpha from 0 over the first 5-10 % (not the flash) |
 | B13 | sparks read as dots | stretched along velocity, higher speed, small width |
+| B5, B20 | sparks fly straight, no halo, never land | length scaled by speed, gravity and ground bounce with energy loss, a soft halo or HDR core per spark |
+| B17 | a disc or blob, reads as a sticker | a ring or band mask, a thinner layer, a separate soft glow layer |
+| B2 | a flat saturated area | hot centre, darker or tinted rim, a value ramp over the shape and over life |
+| B18 | grain or dots inside a shape | lower-frequency or blurred noise, soft erosion edge, a texture without baked-in noise |
+| B19 | a few big uniform sprites | more, smaller particles; ranges on size, lifetime, speed and start delay |
 | A4 | loop shows a seam | constant rate instead of bursts, lifetimes shorter than the loop |
 | A7 | hit out of sync | flash and shockwave bursts at the contact time from `meta.phases`, not a time read off a frame |
 | E | over budget | drop the least visible layer first, then halve counts and raise size; never ship a FAIL |

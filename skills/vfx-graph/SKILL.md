@@ -104,6 +104,9 @@ The order of work (`Documentation~/AUTHORING.md`, introduction). Details: `refer
 9. **Lint**, from the `vfx` lead (`/rpg-factory:vfx-lint` with `--stats` and `--golden <anchor>`; every row in
    `scripts/vfx/vfx_lint_rules.py` `RULES`, the capture v2 rows in `references/capture.md`, "Capture v2"). Copy a
    row's state into the critique row it feeds (`references/critique.md`, "Capture v2 lint rows"); never regrade it.
+    For the owner's Play-mode review, `vfxcli.py review <effect>` takes `--capture`, `--critique` and `--lint`
+    explicitly (no auto-discovery; `gpu_ms_p99` is always null, capture v2 writes p50 and p95): `references/capture.md`,
+    "Review kit".
 10. **Close** with `python Tools~/setup-sandbox.py --close`; never `unity-mcp-cli close` or `EditorApplication.Exit`.
 
 - Paths: through `vfxcli.py` a path relative to the shell's directory works (rewritten to

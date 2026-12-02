@@ -143,7 +143,26 @@ Capture v2 exists in UnityVFX at 5acbf99 (CAPTURE.md "Capture v2"). It feeds the
 | Frame-accurate sampling around the hit | documented: input `hit_time`, sequences `fps30`, `fps60`, `play` (CAPTURE.md "Frame sequences"), `contact` and the 0.25 tear rule ("Measures") |
 | `camera` `client`, `bounds_coverage`, `play` | documented: CAPTURE.md "Presets", "Measures" |
 | Side-by-side and critique sheets | exist as tools: `Tools~/sidebyside.py` (captures and reference images at matching times, no nearest-frame substitution) and `Tools~/critique_sheet.py` (contact sheet, measured luma, alive counts, declared beats) |
-| `vfxcli.py review <effect>`, the owner's review kit | **planned**: CAPTURE.md does not document it (named by the plugin's `review` step) |
+| `vfxcli.py review <effect>`, the owner's review kit | documented: SHOWCASE.md "Review an effect" (flags in "Review kit" below); it is not in CAPTURE.md |
+
+### Review kit (`vfxcli.py review`)
+
+`python Tools~/vfxcli.py review <effect> --capture <capture dir> --critique <critique.json> --lint <vfx-lint.json>`
+opens the Showcase at the effect's station for the owner's Play-mode review (`Documentation~/SHOWCASE.md`, "Review an
+effect"; flags in the docstring of `Tools~/vfxcli.py`, schema `cuvara.vfx-review/1` of `Tools~/review_bundle.py`).
+
+- **No auto-discovery.** The command finds nothing by itself: pass `--capture` (a folder with `stats.json`),
+  `--critique` (the `rpg-factory.vfx-critique/1` file) and `--lint` (the `vfx-lint --json` output) every time. Evidence
+  not passed is shown as `NOT_RUN` in the review window, and a missing `--capture` also prints a warning. Optional:
+  `--sheet <png>` (wins over the capture's sheets), `--out <dir>`, `--no-open` (only builds `review.json`, needs no
+  editor), `--project`, `--timeout`.
+- **Editor only.** It needs the Sandbox editor open (`setup-sandbox.py --open`); without one it exits 3. Exit 1 is a
+  verb error (no station for the effect, an unsaved scene, the editor already in Play mode), exit 2 an unknown effect
+  or usage.
+- **`gpu_ms_p99` is always null** in the bundle: capture v2 writes `p50` and `p95` only. Read per-tier GPU time as
+  `gpu_ms.p95` (the `budget-gpu-ms` row does).
+- Run it only after the critique and lint are saved: the owner looks at the evidence, and a panel that reads `NOT_RUN`
+  is not a pass.
 
 What to do now: capture at the profile's camera, lighting and seed with the default sequences and tiers, read
 `stats.json` and the sequence frames, and report every field the capture left out as `NOT_RUN` with the reason its

@@ -25,7 +25,8 @@ Rows cite these keys.
   machine-local; its findings stand in the lines that cite it and in their primary sources listed here.
 - **VT**: vuthelong/unity-csharp-skills `plugins/rendering-vfx/skills/particle-vfx-authoring/references/craft.md`
   (MIT, commit `4beee0f`), sections "The bar", "The body around the effect", "Look, judge, fix" and "Element
-  palettes". Upstream of craft.md: patch-gg/pixelfx (MIT), named in THIRD-PARTY.md.
+  palettes". Upstream of craft.md: patch-gg/pixelfx (MIT, commit `5294518`; its craft rules come from Sprite Fusion by
+  Hugo Duprez, MIT), named in THIRD-PARTY.md.
 - **VM**: vuthelong/unity-csharp-skills `particle-vfx-authoring/SKILL.md` (sections "Measure the game first", "1. Brief"
   to "5. Check and hand over", "Pitfalls"), `references/spec.md` and `references/texgen.md` (all MIT, commit
   `4beee0f`). The method only: the `vfxgen` and `texgen.py` scripts are Shuriken tools of that repository and are never
@@ -116,6 +117,25 @@ last round, never instead of the rounds.
   dust `#c8a07a`, debris `#6b4a33`) are start points only: the `vfx-style` palette binds. (VT "Element palettes"; SP)
 - Over-life blocks after a Set block use Multiply composition, or they overwrite it. Name each output context so the
   output render order stays manageable. (SC Aguiar)
+
+### The pixelfx bar
+
+Six craft rules of "The bar" of patch-gg/pixelfx (MIT, commit `5294518`), whose craft rules come from Sprite Fusion by
+Hugo Duprez (MIT); both are named in THIRD-PARTY.md section patch-gg/pixelfx. Plan every layer against them; the
+engine leg grades them as rows B2, B5 and B17-B20 of the `vfx-graph` skill's `critique.md`.
+
+- **Lines and light, not fills.** Draw rims, streaks, rays and thin rings, and let glow carry the light; a filled disc
+  or blob reads as a sticker (B17).
+- **No big flat saturated area.** Every filled shape has a value ramp: a hot centre and a darker or tinted rim; deep
+  saturation only at the edges and in what fades last (B2).
+- **No speckle noise inside shapes.** Interiors change smoothly; grain belongs to its own small layer outside the
+  focal shape (B18).
+- **Sparks stretch with speed, fall and bounce.** Length follows velocity, gravity pulls them down, the ground bounces
+  them with energy loss (B5; the Sparks table below).
+- **Many small varied events.** Many small particles that differ in size, lifetime, speed, start time and brightness,
+  not a few big uniform ones (B19; B4).
+- **A light on every spark.** Each spark has a halo or a hotter core; VFX Graph emits no light per particle, so the
+  halo is an additive output or HDR colour, never one real light per spark (B20).
 
 ## Lightning and arcs
 
