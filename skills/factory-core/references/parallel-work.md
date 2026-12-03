@@ -159,6 +159,10 @@ lessons of this repo behind it, each with its reason.
 
 - Codex runs the rpg-factory hooks only after the user has trusted them once in Codex (a one-time step outside the
   run; `AGENTS.md`). A Codex session that stops at that trust prompt follows the "Codex, else Claude" fallback.
+- A Codex worker that stops on a quota or usage limit looks alive: pilot-fireball's Codex implement worker
+  (2026-12-03) showed `Working (28m 38s • esc to interrupt)` for 28 minutes with no output, and nothing flagged it.
+  The "Codex, else Claude" rule in delivery.md section 5 (down at once, redispatch on Claude, waiter worker poll on)
+  is the response.
 - The run lead's waiter is `scripts/orca-wait.sh --run <id>`; its suite runs inside `tests/parallel-policy.test.sh`.
   `orca orchestration check --wait --types <types>` still returns heartbeats; the waiter consumes them and keeps
   waiting. Its default types include `status`: a filter without the sender's type drops that sender's messages.

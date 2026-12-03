@@ -378,6 +378,48 @@ for dw_phrase in '--phase lead --resume' '--subtask <sid> --sha <HEAD>' 'signed 
 done
 grep -qF -- 'approve-record' "$ROOT/$PW" && ok "$PW states the approval-commit shape" || no "$PW lacks: approve-record"
 
+# The Codex stall fallback sits in the "Codex, else Claude" bullet of section 5 (delivery.md is its only copy); each
+# phrase is matched in that bullet only, with its lines joined. Prints each problem; rc 1.
+CODEX_FALLBACK_REQUIRED=('quota,' 'usage-limit, 401 or 429 line' 'frozen (no output other than the elapsed-time counter) for 10 minutes'
+  'is down at once' '(`worker-release`)' 'agents --down codex' 'redispatches the same step on Claude'
+  'records the fallback as SAME_MODEL' 'it never waits longer' "keeps the waiter's worker poll on (never \`--stall-poll-ms 0\`)"
+  'STALL (exit 5)' '10-minute default frozen threshold')
+codex_fallback() {
+  local bullet p errs=()
+  bullet=$(awk '/^- \*\*Codex, else Claude\.\*\*/ { f = 1; print; next } f && /^- / { exit } f' "$1" | tr '\n' ' ' | tr -s ' ')
+  if [ -z "$bullet" ]; then echo "Codex, else Claude bullet missing"; return 1; fi
+  for p in "${CODEX_FALLBACK_REQUIRED[@]}"; do
+    grep -qF -- "$p" <<<"$bullet" || errs+=("Codex fallback bullet lacks: '$p'")
+  done
+  [ ${#errs[@]} -eq 0 ] && return 0
+  printf '%s\n' "${errs[@]}"; return 1
+}
+c_out=$(codex_fallback "$ROOT/$DW" 2>&1); c_rc=$?
+[ $c_rc -eq 0 ] && ok "$DW keeps the Codex stall fallback" || no "$DW Codex stall fallback (rc=$c_rc)" "$c_out"
+grep -qF -- 'Codex, else Claude' "$ROOT/$PW" && grep -qF -- 'pilot-fireball' "$ROOT/$PW" \
+  && ok "$PW points at the Codex fallback rule with its evidence" || no "$PW lacks the Codex fallback pointer or its evidence"
+c_mutate() { # <name> <expected text> <commands in a copy of the policy file $F>
+  local F="$TMP/pw-codex-mut.md" merr out rc
+  cp "$ROOT/$DW" "$F" && chmod u+w "$F"
+  if ! merr=$(F="$F" bash -c "$3" 2>&1); then no "$1: mutation command failed" "$merr"; return; fi
+  if cmp -s "$ROOT/$DW" "$F"; then no "$1: mutation changed nothing"; return; fi
+  out=$(codex_fallback "$F" 2>&1); rc=$?
+  if [ $rc -ne 0 ] && grep -qF -- "$2" <<<"$out"; then ok "$1 -> Codex fallback check FAIL: $2"
+  else no "$1: Codex fallback check did not fail with '$2' (rc=$rc)" "$out"; fi
+}
+c_mutate "Codex fallback quota/429 trigger dropped" "Codex fallback bullet lacks: 'usage-limit, 401 or 429 line'" \
+  'sed -i "s/usage-limit, 401 or 429 line/limit line/" "$F"'
+c_mutate "Codex fallback 10-minute frozen rule dropped" "Codex fallback bullet lacks: 'frozen (no output other than the elapsed-time counter) for 10 minutes'" \
+  'sed -i "s/frozen (no output other than the elapsed-time counter) for 10/frozen for 30/" "$F"'
+c_mutate "Codex fallback never-wait rule dropped" "Codex fallback bullet lacks: 'it never waits longer'" \
+  'sed -i "s/it never waits longer/it may wait longer/" "$F"'
+c_mutate "Codex fallback SAME_MODEL record dropped" "Codex fallback bullet lacks: 'records the fallback as SAME_MODEL'" \
+  'sed -i "s/records the fallback as SAME_MODEL/records nothing/" "$F"'
+c_mutate "Codex fallback waiter poll rule dropped" "Codex fallback bullet lacks: 'keeps the waiter'" \
+  'sed -i "s/keeps the waiter.s worker poll on (never/may turn the waiter poll off (/" "$F"'
+c_mutate "Codex fallback bullet removed" "Codex, else Claude bullet missing" \
+  'sed -i "s/^- \*\*Codex, else Claude\.\*\*/- **Codex fallback.**/" "$F"'
+
 s_mutate "step 4 child exception dropped" "section 10 step 4 lacks the child exception: 'commits on its own child branch'" \
   'sed -i "s/the session commits on its own child branch only/the session works in the child/" "$F"'
 s_mutate "step 4 says implement never commits" "retired shortcut phrasing 'always starts a sub-session that does not commit'" \

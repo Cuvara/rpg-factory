@@ -155,7 +155,12 @@ review of the earlier task at the integration HEAD, whose verdict note names the
   `input_accepted`, `nudge`): factory-core `references/parallel-work.md`, "RPG Orca notes". A task lead reports with
   `--type status` and asks with `--type question`.
 - **Codex, else Claude.** A Codex session that cannot start or never picks up its prompt is marked down
-  (`agents --down codex`) and its role redispatched on Claude; the report names it.
+  (`agents --down codex`) and its role redispatched on Claude; the report names it. A Codex worker with a quota,
+  usage-limit, 401 or 429 line in its terminal, or frozen (no output other than the elapsed-time counter) for 10
+  minutes, is down at once: the task lead releases it (`worker-release`), runs `factory-pipeline.py agents --down codex`,
+  redispatches the same step on Claude and records the fallback as SAME_MODEL; it never waits longer. The task lead
+  keeps the waiter's worker poll on (never `--stall-poll-ms 0`) while Codex workers run; `orca-wait.sh` reports such a
+  worker as STALL (exit 5), with a 10-minute default frozen threshold.
 - Never use `orca orchestration gate-create` routinely.
 - **Orca first inside Orca.** In an Orca session (`ORCA_WORKTREE_ID` or `ORCA_AGENT_HOOK_ENDPOINT` set) with the
   runtime reachable, `planner` and `dispatch` default to `--runner orca` and refuse
