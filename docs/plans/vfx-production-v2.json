@@ -1046,6 +1046,37 @@
         "the revision stays draft for the owner's signature; no approval record is written"
       ],
       "objective": "Follow rpg-factory:vfx. Run lead decision 2026-12-02 (pilot-heal report msg_eac4a410913b): the profile vfx/style/realistic.md (VFX-style-001, revision 3, owner-approved) sets no perf budgets and no golden anchors, so vfx-lint rows budget-gpu-ms, budget-overdraw, golden-histogram and the style rows layer-count, value-structure, white-reserved, palette-values and brightness-area are NOT_AVAILABLE, and production-loop.md says a required perf or golden row that is NOT_AVAILABLE blocks the lint step. Write revision 4 of VFX-style-001: per quality tier (Low, Medium, High) budgets for gpu_ms (p95), overdraw, draw calls and layer count, derived from the capture v2 stats of the owner-approved ChainLightning and GroundSlamImpact (UnityVFX feat/vfx/production-v2 Effects/*/ captures) with headroom, and from the Android Vulkan target (mid-range device, 60 fps frame budget, VFX share stated); note that Windows editor gpu_ms is whole-frame (capture v2 limitation) and say how the budget reads it. Point the golden rows at the existing anchors vfx/golden/ (ChainLightning, GroundSlamImpact) and set the style-row values the lint reads (value bands, white reserve, brightness by area) from the profile's own palettes and the style bible. Run vfx-lint on the two approved captures to prove the rows grade with 0 FAIL; record the lint output. Keep status draft: the owner signs rev 4 with the pilot reviews (owner said on 2026-12-02 that they will sign everything; the run lead records it after their explicit yes on the final kit). Use the integration plugin checkout C:/Workspaces/UnityIndie/rpg-factory-vfx-v2 for checks and lint. Codex is down: reviews are SAME_MODEL."
+    },
+    {
+      "id": "codex-stall-fallback",
+      "repo": "plugin",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "a Codex worker out of quota sat 'Working' for 28 min and no tool flagged it",
+      "grade": "standard",
+      "grade_reason": "one detector fix in orca-wait.sh plus policy text, each with a test",
+      "paths": [
+        "scripts/orca-wait.sh",
+        "tests/orca-wait.test.sh",
+        "skills/delivery/references/delivery.md",
+        "skills/factory-core/references/parallel-work.md",
+        "tests/parallel-policy.test.sh",
+        "changelog.d/codex-stall-fallback.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "docs-followups"
+      ],
+      "checks": [
+        "tests/run-all.sh --affected --base feat/vfx/production-v2 --within tests/orca-wait.test.sh,tests/parallel-policy.test.sh,tests/skills-lint.sh -j 1"
+      ],
+      "acceptance": [
+        "orca-wait.sh reports a worker whose terminal tail changes only in an elapsed-time counter (Codex 'Working (28m 38s • esc to interrupt)', Claude '(5m 3s · ...)') as frozen after the threshold",
+        "a Codex quota or usage-limit line in the tail is reported at once as MODEL_UNAVAILABLE: usage limit",
+        "delivery.md and parallel-work.md tell the task lead: a Codex worker with a quota/usage-limit/401/429 line, or frozen for 10 minutes, is down at once: release it, factory-pipeline agents --down codex, redispatch the same step on Claude and record SAME_MODEL; never wait longer; leads keep the waiter's worker poll on while Codex workers run",
+        "the frozen default threshold for Codex workers is 10 minutes (documented)"
+      ],
+      "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md rules. Owner request 2026-12-03: Codex ran out of quota and a Codex implement worker of task pilot-fireball showed 'Working (28m 38s • esc to interrupt)' with no output for 28 minutes; nothing flagged it and the owner noticed. Cause: scripts/orca-wait.sh hashes the raw terminal tail (worker poll, ~line 259) and the elapsed-time counter changes every second, so the frozen check never fires; run leads also often start the waiter with --stall-poll-ms 0. Fix: (1) normalise elapsed-time counters (h/m/s forms used by Codex and Claude status lines, spinner glyphs) before hashing the tail; (2) recognise Codex quota/usage-limit wording (look at the current codex CLI messages; keep the existing gateway_detail/stall_reason logic in scripts/lib/pipeline_route.py unchanged unless a test needs it, it is not an owned path: ask the run lead if it must change); (3) default frozen threshold 10 minutes for the worker poll (or a separate Codex threshold), documented in the header; (4) policy: skills/delivery/references/delivery.md 'Codex, else Claude' and factory-core parallel-work.md: a Codex worker with a quota, usage-limit, 401 or 429 line, or frozen for 10 minutes, is down at once: worker-release it, factory-pipeline agents --down codex, redispatch the same step on Claude and record the fallback as SAME_MODEL; the task lead keeps the waiter's worker poll on (never --stall-poll-ms 0) while Codex workers run. Tests in tests/orca-wait.test.sh (fake worker tails: timer-only changes become frozen; real output resets; quota line reported) and tests/parallel-policy.test.sh for the policy text. Changelog fragment. Codex is down: reviews are SAME_MODEL."
     }
   ]
 }
