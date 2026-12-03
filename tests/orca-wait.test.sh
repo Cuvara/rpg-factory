@@ -26,6 +26,18 @@ if [ "${2:-}" = worker-list ] || [ "${2:-}" = worker-read ]; then
     else cat "$FAKE_DIR/worker-list"; fi
   elif [ "${FAKE_READ_FAIL:-}" = yes ] && [[ " $* " == *' --dispatch ctx-bad '* ]]; then
     exit 1
+  elif [ -n "${FAKE_TIMER:-}" ]; then
+    # Only the elapsed-time counter changes between polls (the step counter); FAKE_OUTPUT=yes adds a real output line.
+    s=$(cat "$FAKE_DIR/step" 2>/dev/null || echo 0)
+    extra=
+    [ "${FAKE_OUTPUT:-}" != yes ] || extra="\\nbuild step $s done"
+    if [ "$FAKE_TIMER" = codex ]; then
+      printf '{"ok":true,"result":{"terminal":{"tail":"\\u2022 Working (%sm %ss \\u2022 esc to interrupt)%s\\n\\u203a Ask Codex to do anything"}}}\n' "$s" "$s" "$extra"
+    elif [ "$FAKE_TIMER" = plain ]; then
+      printf '{"ok":true,"result":{"terminal":{"tail":"Waiting on the build (%sm %ss)%s"}}}\n' "$s" "$s" "$extra"
+    else
+      printf '{"ok":true,"result":{"terminal":{"tail":"\\u273b Thinking\\u2026 (%sm %ss \\u00b7 \\u2193 1.2k tokens \\u00b7 esc to interrupt)%s"}}}\n' "$s" "$s" "$extra"
+    fi
   elif [ "${FAKE_CHANGING:-}" = yes ]; then
     printf '{"ok":true,"result":{"terminal":{"tail":"%s"}}}\n' "$(cat "$FAKE_DIR/step")"
   else
@@ -463,6 +475,77 @@ echo '{"ok":true,"result":{"terminal":{"tail":"working"}}}' > "$TMP/worker-read"
 FAKE_DELIVER_AT=2 bash "$ROOT/scripts/orca-wait.sh" --run frozen-off --stall-poll-ms 10 --stall-ms 0 > "$TMP/poll.out" 2> "$TMP/poll.err"
 status=$?
 [ "$status" -eq 0 ] && ! grep -q STALL "$TMP/poll.out" && ok "stall-ms 0 disables the frozen check" || no "stall-ms 0 reported a stall (status $status)"
+
+# A worker whose only change is its elapsed-time counter is frozen (fails on a script that hashes the raw tail: every poll
+# differs, so the worker is never reported and the run ends with the delivery, exit 0).
+echo '{"ok":true,"result":{"workers":[{"dispatchId":"ctx-test","dispatchStatus":"dispatched","projection":{"provider":{"id":"codex"}}}]}}' > "$TMP/worker-list"
+for form in codex claude plain; do
+  rm -f "$TMP/step"
+  FAKE_TIMER=$form bash "$ROOT/scripts/orca-wait.sh" --run "timer-$form" --stall-poll-ms 10 --stall-ms 30 > "$TMP/poll.out" 2> "$TMP/poll.err"
+  status=$?
+  [ "$status" -eq 5 ] && grep -q $'STALL\tctx-test\tcodex\tfrozen: output unchanged' "$TMP/poll.out" \
+    && ok "$form timer-only tail is frozen" || no "$form timer-only tail not reported frozen (status $status)"
+done
+# Real new output between polls resets the clock, so the same timer plus a changing build line is not frozen (a guard
+# against over-normalising; it also passes on the old script).
+for form in codex claude; do
+  rm -f "$TMP/step"
+  FAKE_TIMER=$form FAKE_OUTPUT=yes FAKE_DELIVER_AT=6 bash "$ROOT/scripts/orca-wait.sh" --run "output-$form" --stall-poll-ms 10 --stall-ms 30 > "$TMP/poll.out" 2> "$TMP/poll.err"
+  status=$?
+  [ "$status" -eq 0 ] && ! grep -q STALL "$TMP/poll.out" && grep -q worker_done "$TMP/poll.out" \
+    && ok "$form timer plus real output is not frozen" || no "$form real output reported as stall (status $status)"
+done
+
+# A Codex quota or usage-limit line is reported at once as usage limit, with the --down line. The straight 'hit' form is
+# the only one the old script knew: the others prove the local patterns.
+i=0
+for line in "• You’ve hit your usage limit. Upgrade to Pro or try again later." "You've reached your usage limit." \
+            'Usage limit reached.' 'Quota exceeded. Check your plan and billing details.' 'Add credits to continue using Codex.' \
+            'Ask an owner to increase your spend cap to continue.' 'Goal hit usage limits'; do
+  i=$((i+1)); rm -f "$TMP/step"
+  printf '{"ok":true,"result":{"terminal":{"tail":"working\\n%s\\n\\u203a Ask Codex to do anything"}}}\n' "$line" > "$TMP/worker-read"
+  bash "$ROOT/scripts/orca-wait.sh" --run "quota-$i" --stall-poll-ms 10 --stall-ms 0 > "$TMP/poll.out" 2> "$TMP/poll.err"
+  status=$?
+  if [ "$status" -eq 5 ] && grep -q $'STALL\tctx-test\tcodex\tMODEL_UNAVAILABLE: usage limit - ' "$TMP/poll.out" \
+    && grep -q 'NEXT.*agents <plan> --down codex --reason usage limit' "$TMP/poll.out"; then
+    ok "quota line reported at once: $line"
+  else no "quota line not reported: $line (status $status)"; fi
+done
+# Healthy text that only mentions a quota or a usage limit is no stall.
+for line in "You’re no longer close to your usage limit" 'Reviewed the quota exceeded handling in the gateway' 'grep -n usage limit reached log' \
+            'The message Add credits to continue using Codex was added' 'goal hit rate was 80%'; do
+  rm -f "$TMP/step"
+  printf '{"ok":true,"result":{"terminal":{"tail":"%s"}}}\n' "$line" > "$TMP/worker-read"
+  FAKE_DELIVER_AT=2 bash "$ROOT/scripts/orca-wait.sh" --run "healthy-$((i=i+1))" --stall-poll-ms 10 --stall-ms 0 > "$TMP/poll.out" 2> "$TMP/poll.err"
+  status=$?
+  [ "$status" -eq 0 ] && ! grep -q STALL "$TMP/poll.out" && ok "healthy text is no stall: $line" || no "false positive: $line (status $status)"
+done
+
+# The default frozen threshold is 10 minutes: a worker unchanged for 11 min is frozen, one unchanged for 9 min is not
+# (the old default was 15 min, so the 11 min case fails on the old script).
+echo '{"ok":true,"result":{"terminal":{"tail":"working"}}}' > "$TMP/worker-read"
+for minutes in 11 9; do
+  rm -f "$TMP/step"
+  FAKE_DELIVER_AT=2 bash "$ROOT/scripts/orca-wait.sh" --run "defthr$minutes" --stall-poll-ms 10 > "$TMP/poll.out" 2> "$TMP/poll.err"
+  python3 -B - "$(find "$TMP/state/orca-wait" -name "defthr$minutes*.workers.json" -print)" "$minutes" <<'PY'
+import json, sys
+path, minutes = sys.argv[1], int(sys.argv[2])
+state = json.load(open(path))
+for w in state['workers'].values():
+    w['since'] -= minutes * 60000
+json.dump(state, open(path, 'w'))
+PY
+  rm -f "$TMP/step"
+  FAKE_DELIVER_AT=2 bash "$ROOT/scripts/orca-wait.sh" --run "defthr$minutes" --stall-poll-ms 10 > "$TMP/poll.out" 2> "$TMP/poll.err"
+  status=$?
+  if [ "$minutes" -eq 11 ]; then
+    [ "$status" -eq 5 ] && grep -q "frozen: output unchanged for 11 min" "$TMP/poll.out" && ok "default threshold freezes at 11 min" || no "default threshold missed 11 min (status $status)"
+  else
+    [ "$status" -eq 0 ] && ! grep -q STALL "$TMP/poll.out" && ok "default threshold does not freeze at 9 min" || no "default threshold froze at 9 min (status $status)"
+  fi
+done
+grep -q '^run= timeout=60000 types=.* stall_ms=600000$' "$ROOT/scripts/orca-wait.sh" && grep -q 'default frozen threshold is 10 minutes' "$ROOT/scripts/orca-wait.sh" \
+  && ok "default threshold 600000 documented in the header" || no "default threshold or header"
 
 echo '{"ok":true,"result":{"workers":[{"dispatchId":"ctx-test","dispatchStatus":"completed"}]}}' > "$TMP/worker-list"
 rm -f "$TMP/step" "$TMP/workers-argv"

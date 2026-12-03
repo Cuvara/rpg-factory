@@ -6,12 +6,19 @@
 # a delivery is the whole FIFO batch, so heartbeats always wake the wait: consumed here, they never pile up for a later one.
 # Frozen stalls are advisory: a worker may be inside a long quiet command. --stall-ms 0 disables only the frozen-output
 # check (provider-error stalls are still reported); --stall-poll-ms 0 disables the whole worker poll.
+# The default frozen threshold is 10 minutes (--stall-ms 600000), the same for Codex and Claude workers. Only real new
+# output counts: before hashing the terminal tail, a busy status line ("esc to interrupt"), spinner glyphs and elapsed-time
+# counters (1h 2m 3s, 28m 38s, 45s, 5m) are replaced by fixed tokens, so a worker whose only change is its timer is frozen.
+# A Codex quota or usage-limit line in the tail ("You've hit your usage limit", "Usage limit reached.", "Quota exceeded.
+# Check your plan and billing details.", "Add credits to continue using Codex.") is reported at once as
+# MODEL_UNAVAILABLE: usage limit, with a NEXT agents --down line, not after the threshold.
+# Leads keep the worker poll on while Codex workers run: never pass --stall-poll-ms 0 then (it also switches off both reports).
 # Exit codes: 0 real delivery; 2 usage / NOT_AVAILABLE / invalid receipt or state;
 # 3 lock held / acquisition busy; 4 orca failure; 5 stalled worker; 6 parent process gone (orphan, lock released; a real
 # delivery that arrives after the parent died is saved to <lock>.orphan.<pid>.json and named on stderr);
 # 130 INT; 143 TERM.
 set -uo pipefail
-run= timeout=60000 types=worker_done,escalation,question,status stall_poll=180000 stall_ms=900000
+run= timeout=60000 types=worker_done,escalation,question,status stall_poll=180000 stall_ms=600000
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --run|--timeout-ms|--types|--stall-poll-ms|--stall-ms)
@@ -195,12 +202,46 @@ PY
     wait)
       if [ -z "$ack" ] && [ "$stall_poll" -gt 0 ]; then
         python3 -B - "$ROOT" "$run" "$state.workers.json" "$stall_poll" "$stall_ms" <<'PY' &
-import hashlib, json, os, shlex, shutil, subprocess, sys, time
+import hashlib, json, os, re, shlex, shutil, subprocess, sys, time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 root, run, path, interval, threshold = sys.argv[1:]
 sys.path[:0] = [os.path.join(root, 'scripts'), os.path.join(root, 'scripts', 'lib')]
 from lib import fstate
 from lib.pipeline_route import stall_reason
+
+# Timer and spinner noise must not count as output: a busy status line ("esc to interrupt") becomes one token, spinner
+# glyphs and h/m/s elapsed-time counters become fixed tokens. Any other changed text still changes the hash.
+_ELAPSED = re.compile(r'\b\d+h(?:\s*\d+m)?(?:\s*\d+s)?\b|\b\d+m(?:\s*\d+s)?\b|\b\d+s\b')
+_SPIN_ANY = re.compile(r'[\u2800-\u28ff]')
+_SPIN_LEAD = re.compile(r'^[ \u00a0]*[\u273b\u2722\u2733\u2736\u273d\u00b7*][ \u00a0]+')
+
+def normalise(tail):
+    text = tail if isinstance(tail, str) else '\n'.join(tail)
+    out = []
+    for line in text.splitlines():
+        if 'esc to interrupt' in line.lower():
+            out.append('<busy>')
+            continue
+        line = _SPIN_LEAD.sub('<sp> ', _SPIN_ANY.sub('<sp>', line))
+        out.append(_ELAPSED.sub('<t>', line))
+    return out
+
+# Codex usage and quota wording (codex.exe strings, 2026-12-03). Anchored at the line start after an optional bullet, so
+# prose, code and log lines that merely mention a quota or a usage limit do not match.
+_QUOTA = re.compile(r'[ \u00a0]{0,2}(?:[\u25a0\u26a0\u2022\u25e6\u273b\u2722\u00b7*\u23fa] +)?(?:'
+                    r"you(?:['’]ve| have) (?:hit|reached) your usage limit\b|"
+                    r'usage limit reached\b(?:\.|\s*$)|'
+                    r'quota exceeded\.\s*check your plan\b|'
+                    r'add credits to continue using codex\b|'
+                    r'ask an owner to increase your spend cap to continue\b|'
+                    r'goal hit usage limits?\b)', re.IGNORECASE)
+
+def quota_reason(tail):
+    text = tail if isinstance(tail, str) else '\n'.join(tail)
+    for line in [x for x in text.splitlines() if x.strip()][-12:]:
+        if _QUOTA.match(line):
+            return 'MODEL_UNAVAILABLE: usage limit - ' + line.strip()[:120]
+    return None
 
 now = time.time() * 1000
 state = {}
@@ -257,11 +298,11 @@ try:
             if dispatch in old:
                 current[dispatch] = old[dispatch]
             continue
-        digest = hashlib.sha256(json.dumps(tail, ensure_ascii=True).encode()).hexdigest()
+        digest = hashlib.sha256(json.dumps(normalise(tail), ensure_ascii=True).encode()).hexdigest()
         prior = old.get(dispatch, {})
         since = prior.get('since', now) if isinstance(prior, dict) and prior.get('hash') == digest else now
         current[dispatch] = {'hash': digest, 'since': since}
-        reason = stall_reason(tail)
+        reason = quota_reason(tail) or stall_reason(tail)
         if not reason and int(threshold) > 0 and now - since >= int(threshold):
             reason = 'frozen: output unchanged for ' + str(int((now - since) // 60000)) + ' min'
         reason_key = ('frozen' if reason and reason.startswith('frozen:') else
