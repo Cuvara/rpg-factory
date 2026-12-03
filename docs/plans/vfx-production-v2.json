@@ -960,7 +960,8 @@
         "Effects/HealAura/",
         "Effects/HealAura.meta",
         "Effects/SwordSlash/",
-        "Effects/SwordSlash.meta"
+        "Effects/SwordSlash.meta",
+        "Sandbox~/Assets/Tests/"
       ],
       "exclusions": [],
       "deps": [
