@@ -501,19 +501,25 @@ done
 i=0
 for line in "• You’ve hit your usage limit. Upgrade to Pro or try again later." "You've reached your usage limit." \
             'Usage limit reached.' 'Quota exceeded. Check your plan and billing details.' 'Add credits to continue using Codex.' \
-            'Ask an owner to increase your spend cap to continue.' 'Goal hit usage limits'; do
+            'Ask an owner to increase your spend cap to continue.' 'Goal hit usage limits'             'Your workspace is out of credits. Add credits to continue using Codex.' "You're out of credits." "• You’re out of credits."             'You hit your spend cap. Ask an owner to increase your spend cap to continue.'             "You've reached your workspace credit limit." "You’ve reached your workspace credit limit."; do
   i=$((i+1)); rm -f "$TMP/step"
   printf '{"ok":true,"result":{"terminal":{"tail":"working\\n%s\\n\\u203a Ask Codex to do anything"}}}\n' "$line" > "$TMP/worker-read"
   bash "$ROOT/scripts/orca-wait.sh" --run "quota-$i" --stall-poll-ms 10 --stall-ms 0 > "$TMP/poll.out" 2> "$TMP/poll.err"
   status=$?
   if [ "$status" -eq 5 ] && grep -q $'STALL\tctx-test\tcodex\tMODEL_UNAVAILABLE: usage limit - ' "$TMP/poll.out" \
-    && grep -q 'NEXT.*agents <plan> --down codex --reason usage limit' "$TMP/poll.out"; then
+    && grep -q -- "NEXT.*agents <plan> --down codex --reason 'usage limit" "$TMP/poll.out"; then
     ok "quota line reported at once: $line"
   else no "quota line not reported: $line (status $status)"; fi
 done
+# A 429 in the quota line keeps its detail (stall_reason runs first for the usage-limit form it knows).
+rm -f "$TMP/step"
+printf '{"ok":true,"result":{"terminal":{"tail":"working\\n%s\\n"}}}\n' "You've hit your usage limit (429)" > "$TMP/worker-read"
+bash "$ROOT/scripts/orca-wait.sh" --run quota-429 --stall-poll-ms 10 --stall-ms 0 > "$TMP/poll.out" 2> "$TMP/poll.err"
+status=$?
+[ "$status" -eq 5 ] && grep -q 'MODEL_UNAVAILABLE: usage limit (429) - ' "$TMP/poll.out" && ok "quota line keeps the 429 detail" || no "quota 429 detail lost (status $status)"
 # Healthy text that only mentions a quota or a usage limit is no stall.
 for line in "You’re no longer close to your usage limit" 'Reviewed the quota exceeded handling in the gateway' 'grep -n usage limit reached log' \
-            'The message Add credits to continue using Codex was added' 'goal hit rate was 80%'; do
+            'The message Add credits to continue using Codex was added' 'goal hit rate was 80%'             'Documented that your workspace is out of credits in the billing guide' 'You hit your spend cap handler was refactored'; do
   rm -f "$TMP/step"
   printf '{"ok":true,"result":{"terminal":{"tail":"%s"}}}\n' "$line" > "$TMP/worker-read"
   FAKE_DELIVER_AT=2 bash "$ROOT/scripts/orca-wait.sh" --run "healthy-$((i=i+1))" --stall-poll-ms 10 --stall-ms 0 > "$TMP/poll.out" 2> "$TMP/poll.err"

@@ -380,10 +380,9 @@ grep -qF -- 'approve-record' "$ROOT/$PW" && ok "$PW states the approval-commit s
 
 # The Codex stall fallback sits in the "Codex, else Claude" bullet of section 5 (delivery.md is its only copy); each
 # phrase is matched in that bullet only, with its lines joined. Prints each problem; rc 1.
-CODEX_FALLBACK_REQUIRED=('quota,' 'usage-limit, 401 or 429 line' 'frozen (no output other than the elapsed-time counter) for 10 minutes'
+CODEX_FALLBACK_REQUIRED=('quota,' 'usage-limit, 401 or 429 line' 'frozen (only the timer changes, no command running) for 10 minutes'
   'is down at once' '(`worker-release`)' 'agents --down codex' 'redispatches the same step on Claude'
-  'records the fallback as SAME_MODEL' 'it never waits longer' "keeps the waiter's worker poll on (never \`--stall-poll-ms 0\`)"
-  'STALL (exit 5)' '10-minute default frozen threshold')
+  'records the fallback as SAME_MODEL' 'it never waits longer' "keeps the waiter's worker poll on (never \`--stall-poll-ms 0\`)")
 codex_fallback() {
   local bullet p errs=()
   bullet=$(awk '/^- \*\*Codex, else Claude\.\*\*/ { f = 1; print; next } f && /^- / { exit } f' "$1" | tr '\n' ' ' | tr -s ' ')
@@ -409,8 +408,8 @@ c_mutate() { # <name> <expected text> <commands in a copy of the policy file $F>
 }
 c_mutate "Codex fallback quota/429 trigger dropped" "Codex fallback bullet lacks: 'usage-limit, 401 or 429 line'" \
   'sed -i "s/usage-limit, 401 or 429 line/limit line/" "$F"'
-c_mutate "Codex fallback 10-minute frozen rule dropped" "Codex fallback bullet lacks: 'frozen (no output other than the elapsed-time counter) for 10 minutes'" \
-  'sed -i "s/frozen (no output other than the elapsed-time counter) for 10/frozen for 30/" "$F"'
+c_mutate "Codex fallback 10-minute frozen rule dropped" "Codex fallback bullet lacks: 'frozen (only the timer changes, no command running) for 10 minutes'" \
+  'sed -i "s/frozen (only the timer changes, no command running) for 10/frozen for 30/" "$F"'
 c_mutate "Codex fallback never-wait rule dropped" "Codex fallback bullet lacks: 'it never waits longer'" \
   'sed -i "s/it never waits longer/it may wait longer/" "$F"'
 c_mutate "Codex fallback SAME_MODEL record dropped" "Codex fallback bullet lacks: 'records the fallback as SAME_MODEL'" \

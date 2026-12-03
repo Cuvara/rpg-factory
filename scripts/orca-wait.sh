@@ -4,8 +4,9 @@
 # heartbeat-only batch is acked here and a real delivery stays unacknowledged for the caller.
 # The default types include status because task leads report with --type status. --types is only the wake condition and
 # a delivery is the whole FIFO batch, so heartbeats always wake the wait: consumed here, they never pile up for a later one.
-# Frozen stalls are advisory: a worker may be inside a long quiet command. --stall-ms 0 disables only the frozen-output
-# check (provider-error stalls are still reported); --stall-poll-ms 0 disables the whole worker poll.
+# The waiter only reports. The lead reads the worker's terminal and treats a Codex worker that is frozen with no command
+# running as down (delivery.md "Codex, else Claude"). --stall-ms 0 disables only the frozen-output check (provider-error
+# stalls are still reported); --stall-poll-ms 0 disables the whole worker poll.
 # The default frozen threshold is 10 minutes (--stall-ms 600000), the same for Codex and Claude workers. Only real new
 # output counts: before hashing the terminal tail, a busy status line ("esc to interrupt"), spinner glyphs and elapsed-time
 # counters (1h 2m 3s, 28m 38s, 45s, 5m) are replaced by fixed tokens, so a worker whose only change is its timer is frozen.
@@ -234,6 +235,10 @@ _QUOTA = re.compile(r'[ \u00a0]{0,2}(?:[\u25a0\u26a0\u2022\u25e6\u273b\u2722\u00
                     r'quota exceeded\.\s*check your plan\b|'
                     r'add credits to continue using codex\b|'
                     r'ask an owner to increase your spend cap to continue\b|'
+                    r'your workspace is out of credits(?:\.|\s*$)|'
+                    r"you(?:['’]re| are) out of credits(?:\.|\s*$)|"
+                    r'you hit your spend cap(?:\.|\s*$)|'
+                    r"you(?:['’]ve| have) reached your workspace credit limit\b|"
                     r'goal hit usage limits?\b)', re.IGNORECASE)
 
 def quota_reason(tail):
@@ -302,7 +307,9 @@ try:
         prior = old.get(dispatch, {})
         since = prior.get('since', now) if isinstance(prior, dict) and prior.get('hash') == digest else now
         current[dispatch] = {'hash': digest, 'since': since}
-        reason = quota_reason(tail) or stall_reason(tail)
+        reason = stall_reason(tail)
+        if not reason or not reason.startswith('MODEL_UNAVAILABLE: usage limit'):
+            reason = quota_reason(tail) or reason
         if not reason and int(threshold) > 0 and now - since >= int(threshold):
             reason = 'frozen: output unchanged for ' + str(int((now - since) // 60000)) + ' min'
         reason_key = ('frozen' if reason and reason.startswith('frozen:') else

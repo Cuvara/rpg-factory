@@ -162,7 +162,8 @@ lessons of this repo behind it, each with its reason.
 - A Codex worker that stops on a quota or usage limit looks alive: pilot-fireball's Codex implement worker
   (2026-12-03) showed `Working (28m 38s • esc to interrupt)` for 28 minutes with no output, and nothing flagged it.
   The "Codex, else Claude" rule in delivery.md section 5 (down at once, redispatch on Claude, waiter worker poll on)
-  is the response.
+  is the response. Frozen means only the timer changes and no command runs: a worker in a long quiet test run is not
+  down.
 - The run lead's waiter is `scripts/orca-wait.sh --run <id>`; its suite runs inside `tests/parallel-policy.test.sh`.
   `orca orchestration check --wait --types <types>` still returns heartbeats; the waiter consumes them and keeps
   waiting. Its default types include `status`: a filter without the sender's type drops that sender's messages.
