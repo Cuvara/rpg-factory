@@ -63,7 +63,7 @@ out-of-scope work to its task lead, and the task lead to the run lead.
   bind to them, message their workers or edit their trees.
 - Tasks and subtasks writing the same file, generated path or contract end run in sequence.
 - **Owned paths cover the whole behaviour:** a task owns the producer, the check that grades it and that check's
-  tests and fixtures. Reason: a missing path blocks the task lead mid-task and costs a plan edit.
+  tests and fixtures (a missing path blocks the task lead mid-task).
 
 ## 3. Task spec (every dispatch)
 
@@ -71,8 +71,8 @@ Objective; in-scope paths; exclusions (paths, repos, actions); base branch and S
 (fast tier, plus extended or external when named); acceptance criteria; report format. A task lead's spec adds the
 task-lead rules; a sub-session's narrows it to its paths. No step lists.
 
-A spec and every session report are English, as are briefs and messages between sessions. Only the run lead's report
-to the user follows the project's report language (the snapshot `Language:` line; unset: the user's language).
+Specs, session reports, briefs and messages between sessions are English; only the run lead's report to the user
+follows the project's report language (snapshot `Language:` line; unset: the user's language).
 
 A sub-session reports changed paths; each check with exact counts and log path (or NOT_RUN with command and reason);
 limitations; out-of-scope findings. The task lead's report adds outcome, worktree path, branch, base and HEAD SHA,
@@ -101,8 +101,9 @@ each subtask with its commit, and the verify verdict (state, SHA, model).
   (`<parent>`: the integration checkout, else - and for the integration checkout itself - the main checkout; a task
   lead's child: the task worktree). Each printed worktree creation chains it after
   `factory-pipeline.py orca-wait --worktree <dir> &&` (read-only; not the message waiter `scripts/orca-wait.sh`):
-  Orca lists a foreign worktree late and an earlier set does nothing (exit 1: retry when `orca worktree list` shows it). If `orca repo list --json` shows `externalWorktreeVisibility` `hide`, first run
-  `orca repo set --repo path:<repo> --external-worktree-visibility show` : lineage alone leaves it hidden.
+  Orca lists a foreign worktree late and an earlier set does nothing (exit 1: retry when `orca worktree list` shows
+  it). If `orca repo list --json` shows `externalWorktreeVisibility` `hide`, first run
+  `orca repo set --repo path:<repo> --external-worktree-visibility show`: lineage alone leaves it hidden.
 
 ### Child worktrees
 
@@ -127,8 +128,7 @@ The owner merges a child's branch into its parent branch and removes the child a
 <!-- policy:child-no-run-all -->
 Never create or remove a child worktree while a full tests/run-all.sh runs (the runner of a repo that has one): every checkout shares one .git/config.
 
-- `orca worktree rm` also deletes the checked-out local branch when Orca can prove it is merged: remove a child
-  only after its branch is merged.
+- `orca worktree rm` also deletes the checked-out local branch once merged: remove a child only after its merge.
 
 ### Stacked dependents
 
@@ -151,11 +151,14 @@ review of the earlier task at the integration HEAD, whose verdict note names the
   task lead is a handoff (section 4 "Orca visibility", then `orca agent launch`) that creates its own Run, starts its
   sessions as workers and reports with `--type status` to the run lead's Run (`docs/pipeline-cli.md`, "dispatch").
 - Orca commands this policy uses: `docs/pipeline-cli.md`, "Orca commands".
-- **Orca message traps** (who may send `escalation` or `worker_done`, heartbeats in `check --wait`, `cmd.exe` prompts,
-  `input_accepted`, `nudge`): factory-core `references/parallel-work.md`, "RPG Orca notes". A task lead reports with
-  `--type status` and asks with `--type question`.
-- **Codex, else Claude.** A Codex session that cannot start or never picks up its prompt is marked down
-  (`agents --down codex`) and its role redispatched on Claude; the report names it.
+- **Orca message traps** (who may send `escalation` or `worker_done`, heartbeats, `cmd.exe` prompts, `input_accepted`, `nudge`):
+  factory-core `references/parallel-work.md`, "RPG Orca notes". A task lead reports with `--type status`, asks with
+  `--type question`.
+- **Codex, else Claude.** A Codex session that cannot start or never picks up its prompt, or a Codex worker with a
+  quota, usage-limit, 401 or 429 line, or frozen (only the timer changes, no command running) for 10 minutes, is
+  down at once: the task lead releases it (`worker-release`), runs `agents --down codex`, redispatches the same step
+  on Claude, records the fallback as SAME_MODEL and names it in the report; it never waits longer.
+  It keeps the waiter's worker poll on (never `--stall-poll-ms 0`) while Codex workers run.
 - Never use `orca orchestration gate-create` routinely.
 - **Orca first inside Orca.** In an Orca session (`ORCA_WORKTREE_ID` or `ORCA_AGENT_HOOK_ENDPOINT` set) with the
   runtime reachable, `planner` and `dispatch` default to `--runner orca` and refuse
@@ -178,9 +181,9 @@ review of the earlier task at the integration HEAD, whose verdict note names the
   integration HEAD (section 4), never in a task worktree; with no such checkout the dispatch is an error and no
   worktree is created.
 - **Time-box the tier run.** The signal is the run's last result line (a runner progress file where the repo has one:
-  parallel-work.md) and the expected time the verify spec states. With no new result for 30 minutes, or past twice the
+  parallel-work.md) against the expected time the spec states. With no new result for 30 minutes, or past twice the
   expected time, the verify session stops the run by its own PID, frees its slot and reports QA NOT_RUN with the
-  last output line, the PID and the wait time. Reason: a tier run once stalled 11 h holding a slot.
+  last output line, the PID and the wait time (a run once stalled 11 h holding a slot).
 - A fix redoes only the old SHA's findings and results.
 - Verdicts: PASS, FAIL, NOT_RUN or BLOCKED; NOT_RUN is never a pass.
 - The leads read the verify report and do not re-run its checks; the run lead keeps only the integration QA on the
@@ -224,8 +227,8 @@ A task is done when integrated with its review and QA recorded; the run, when th
 
 - **Run report.** At integration the run lead commits `docs/plans/<plan>/report.md`: sessions per task (role, model,
   Orca Run), verdicts (phase, SHA, model, result), checks with exact counts, limitations. Verdicts stay per machine.
-- **Cost ledger.** The run report's "Cost" table holds the `cost <plan>` rows (section 10 "Model choice"), else the
-  runtime's figures, else `NOT_AVAILABLE`. Never an estimate.
+- **Cost ledger.** The report's "Cost" table holds the `cost <plan>` rows (section 10 "Model choice"), else the
+  runtime's figures, else `NOT_AVAILABLE`; never an estimate.
 - **Learning loop.** In the integration commit, the report's limitations and follow-ups go to the project's backlog
   (one topic each) and every new operating lesson to the file its learning-loop rule names.
 - **Plan edits are atomic.** `plan-edit <plan> --from <copy> [--commit]` validates, then swaps.
@@ -239,9 +242,9 @@ A task is done when integrated with its review and QA recorded; the run, when th
   or verdict it is released (`orca orchestration worker-release`, or the agent stopped); the worktree stays. A
   session with a superseded candidate is released at once.
 - **Releasing a session does not stop its test processes** (Windows): a worker stops its own test process tree
-  first; the lead stops leftovers whose cwd is the task worktree. Never kill a process the run did not start: name it to
-  the user. A leftover `codex` CLI keeps the directory busy (`orca worktree rm`: "Delete failed"): remove only with
-  no unreleased worker in the Run, no Orca terminal on the worktree and every released CLI exited.
+  first; the lead stops leftovers whose cwd is the task worktree. Never kill a process the run did not start: name it
+  to the user. A leftover `codex` CLI keeps the directory busy (`orca worktree rm`: "Delete failed"): remove it only
+  with no unreleased worker in the Run, no Orca terminal on the worktree and every released CLI exited.
 - **Few sessions:** memory pressure kills background shells and test runs; a lead keeps only its state.
 - **The run lead polls, never trusts messages alone:** on each wake and timer it reads `factory-pipeline.py status <plan>`
   (per task: last lead report, READY_FOR_PR); a stalled new session gets `nudge` (section 5). Extra notes for a
@@ -250,11 +253,11 @@ A task is done when integrated with its review and QA recorded; the run, when th
   `factory-pipeline.py report <plan> --task <id> --subtask <sid> --sha <HEAD> --body-file <f>`, and a `report` after
   each verdict. When its terminal dies, the run lead starts the replacement with
   `dispatch <plan> --task <id> --phase lead --resume`. The spec names the previous lead report, the newest subtask
-  reports and the uncommitted paths of the task worktree. The replacement never resets, cleans, stashes or discards
-  those paths: it attributes each to a subtask, reviews it and commits it with explicit paths, or hands it to a fresh
+  reports and the uncommitted paths of the task worktree. It never resets, cleans, stashes or discards those
+  paths: it attributes each to a subtask, reviews and commits it with explicit paths, or hands it to a fresh
   implementation session.
 - **Task leads save context.** A task lead hands the reading of long diffs, logs and test output to workers or
-  read-only scouts and keeps only their conclusions. Reason: leads reached the 200k context handoff within hours.
+  read-only scouts and keeps only their conclusions (leads reached the 200k handoff within hours).
 - **Handoff.** After a wave, or at HANDOFF in its `Context:` line, the run lead ends its session with the wave settled;
   the next resumes from `status plan.json` (task leads: section 10).
 
@@ -373,14 +376,12 @@ run-checks fast tier). Re-verify flags: `docs/pipeline-cli.md`, "verdict".
 | Integration QA, once per batch before the PR | `tests/run-all.sh --workspace-only --base <plan base>` (what CI cannot run: only the live-workspace suites and checks the change reaches; all of them without a base and in `--release`; suite reuse; exit 6, nothing the change reaches, is NOT_RUN, never a pass: then rerun it without `--base` and grade that run); after the PR opens, `gh pr checks <pr> --watch`: CI green (ci-ok) is the merge gate (pipeline settings `qa_tiers` integration `ci+workspace`) | the run lead's integration QA session | CI in the background; the next task starts |
 | Release | `tests/run-all.sh --release` and `tests/dogfood.sh --installed` | the release session | release only |
 
-- **Pre-flight:** read the suite count `dispatch` prints.
-- **Test-run slots.** A targeted run takes one of a few machine-wide slots, waiting while all are busy; a full run
-  keeps its own lock (section 4). The slot belongs to the run: stop a QA worker's run before abandoning it.
+- **Test-run slots.** A targeted run waits for one of a few machine-wide slots; a full run keeps its own lock
+  (section 4). The slot belongs to the run: stop a QA worker's run before abandoning it.
 - **CI is the merge gate and the breadth gate:** it runs every affected suite per PR; `ci-ok`, the single required
   check, must be green before merging. The suites outside a task's checks are left to it. No full local run before a PR.
-- **Tier S.** `dispatch` marks a task tier S when the plan or task says so or every owned path is prose
-  (`docs/pipeline-cli.md`, "dispatch"). The gate accepts a lead's own QA verdict only for the tier its note starts
-  with (`tier S`, `tier XS`), a fresh QA session's PASS for every tier.
+- **Tier S.** The gate accepts a lead's own QA verdict only for the tier its note starts with (`tier S`, `tier XS`),
+  a fresh QA session's PASS for every tier (`docs/pipeline-cli.md`, "dispatch").
 - **Plans.** A task's `checks` name the suites that test the changed behaviour and run in the verify session, which
   may add a missing suite and reports it; no check or acceptance criterion requires a full run. `validate` warns on a
   full run or a check that makes an implementer run a suite (`docs/pipeline-cli.md`, "validate").
