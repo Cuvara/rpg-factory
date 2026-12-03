@@ -128,7 +128,7 @@ The owner merges a child's branch into its parent branch and removes the child a
 <!-- policy:child-no-run-all -->
 Never create or remove a child worktree while a full tests/run-all.sh runs (the runner of a repo that has one): every checkout shares one .git/config.
 
-- `orca worktree rm` also deletes a merged checked-out local branch: remove a child only after its merge.
+- `orca worktree rm` also deletes the checked-out local branch once merged: remove a child only after its merge.
 
 ### Stacked dependents
 

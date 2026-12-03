@@ -12,7 +12,7 @@
 # counters (1h 2m 3s, 28m 38s, 45s, 5m) are replaced by fixed tokens, so a worker whose only change is its timer is frozen.
 # A Codex quota or usage-limit line in the tail ("You've hit your usage limit", "Usage limit reached.", "Quota exceeded.
 # Check your plan and billing details.", "Add credits to continue using Codex.") is reported at once as
-# MODEL_UNAVAILABLE: usage limit, with a NEXT agents --down line, not after the threshold.
+# MODEL_UNAVAILABLE: usage limit, with a NEXT agents --down line, not after the threshold. Out-of-credits and spend-cap lines count too.
 # Leads keep the worker poll on while Codex workers run: never pass --stall-poll-ms 0 then (it also switches off both reports).
 # Exit codes: 0 real delivery; 2 usage / NOT_AVAILABLE / invalid receipt or state;
 # 3 lock held / acquisition busy; 4 orca failure; 5 stalled worker; 6 parent process gone (orphan, lock released; a real
