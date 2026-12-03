@@ -954,7 +954,13 @@
         "CHANGELOG.md",
         "THIRD-PARTY.md",
         "README.md",
-        "package.json"
+        "package.json",
+        "Effects/FireballExplosion/",
+        "Effects/FireballExplosion.meta",
+        "Effects/HealAura/",
+        "Effects/HealAura.meta",
+        "Effects/SwordSlash/",
+        "Effects/SwordSlash.meta"
       ],
       "exclusions": [],
       "deps": [
