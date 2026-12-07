@@ -1,0 +1,45 @@
+{
+  "schema": "cuvara.vfx-effect/1",
+  "id": "fire-bolt",
+  "name": "FireBolt",
+  "duration": 1,
+  "bounds": {
+    "center": [
+      0,
+      0,
+      0
+    ],
+    "size": [
+      2,
+      2,
+      2
+    ]
+  },
+  "modules": [
+    {
+      "module": "core",
+      "prefix": "bolt",
+      "params": {}
+    }
+  ],
+  "params": [],
+  "timing": {},
+  "tiers": {
+    "Low": {
+      "QualityScale": 1,
+      "SpawnRateScale": 1
+    },
+    "Medium": {
+      "QualityScale": 1,
+      "SpawnRateScale": 1
+    },
+    "High": {
+      "QualityScale": 1,
+      "SpawnRateScale": 1
+    }
+  },
+  "renderer_needs": [],
+  "style_refs": [
+    "VFX-style-001"
+  ]
+}

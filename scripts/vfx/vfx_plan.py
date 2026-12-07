@@ -1,23 +1,34 @@
 #!/usr/bin/env python3
-"""Deterministic VFX production plan: the state of the five production steps of one effect, and what is missing.
+"""Deterministic VFX production plan: eight production steps of one effect, and what is missing.
 
 Usage: vfx_plan.py [--json] [--effect ID] [--root AUTHORING] [--project DIR] [--style FILE] [--spec ID|FILE]
                    [--asset ID|FILE] [--gen-run ID ...] [--captures DIR] [--lint FILE] [<request text...>]
 
-The five steps of an effect (rules and texts: data/plan.json):
+The eight steps of an effect (rules and texts: data/plan.json):
   1 style     the project's vfx-style profile is present and approved (status approved or later and, when it carries
-              binding_values, an approval record approvals/<id>/*.json for its current revision)
-  2 textures  the gen-runs the effect cites (AGEN-<run id> in the sources or upstream of its vfx-spec and vfx-asset,
-              plus --gen-run) are approved: run.md status approved and an approval record for its revision; a run in
-              another asset-gen style than the profile's assetgen_style is FAIL
-  3 recipe    <Name>.vfxrecipe.json (cuvara.vfx-recipe/1, id = the effect id) is in the project and <Name>.vfx is
-              built next to it
-  4 capture   a stats.json (cuvara.vfx-capture/1) under --captures (default <project>/Captures) whose recipe_sha256
-              is the recipe's SHA-256, and the JSON scripts/vfx/vfx_style.py lint printed (rpg-factory.vfx-lint/1:
-              --lint, else vfx-lint.json or lint.json next to stats.json) bound to the same recipe (its
-              inputs.recipe.sha256) with no FAIL in its rows; a lint result of another recipe is STALE, one that
-              names no recipe SHA-256 is IN_PROGRESS (lint again)
-  5 record    the effect's vfx-asset record (its asset_path or delivery path names the recipe's stem or the effect id)
+              binding_values, an approval record approvals/<id>/*.json for its current revision: the owner's
+              vfx-artifact-approval record that approval.py approve-record --artifact writes for a profile)
+  2 look-target approved reference frames for anticipation, contact, spread and decay (a ref.json with status
+              approved counts only when an approval record approvals/<ref id>/*.json names its current bytes: status
+              approved without a record, or with a record of another revision, is NEEDS_APPROVAL; so is a record that is
+              not committed in the authoring repo or whose adding commit fails artifact-trace's signature rule, see
+              reference_signature), together with
+              approved gen-runs or procedural textures with provenance; one owner approval of the board and textures.
+              The spec's '## Textures to make' table, when it has a Kind column, is resolved row by row through
+              data/texture-sources.json (the texture source ladder, skills/vfx/references/production-loop.md section
+              'Texture sources'): a row ends in one source (procedural or gen-run) and its exact texgen command,
+              editor-procedural generator or asset-gen purpose, printed in evidence and in context.texture_rows
+              {id, kind, class, source, generator, command, purpose, reason, gen_run, state, problems}. An unknown
+              kind, a source the kind's class does not allow (a data kind made by a gen-run) or an unknown generator
+              is FAIL; a shape gen-run without a recorded reason is FAIL once the spec is past draft (a warning in
+              evidence while it is draft); only gen rows are NEEDS_APPROVAL (the owner approves the gen-run),
+              procedural rows never are. A table without a Kind column keeps the old grading and is noted in evidence.
+  3 compose   <Name>.vfxeffect.json composed from modules into <Name>.vfxrecipe.json, then built to <Name>.vfx
+  4 capture   stats.json under --captures (default <project>/Captures), bound to the current recipe SHA-256
+  5 critic    critique.json bound to this capture's stats_hash, graded by a different session, with no FAIL rows
+  6 lint      vfx-lint.json bound to this recipe and capture, including performance and golden rows, with no FAIL
+  7 review    a person's vfx-visual-review approval record for the current delivery artifact revision
+  8 record    the effect's vfx-asset record (its asset_path or delivery path names the recipe's stem or the effect id)
               is approved or later and its hash matches the asset file when that file is in the project
 Step states: DONE, IN_PROGRESS, TODO, NEEDS_APPROVAL, STALE, FAIL, BLOCKED, NOT_AVAILABLE (an input to grade the
 step is missing). The effect id comes from --effect, else from the request text; authoring paths come from the
@@ -27,9 +38,13 @@ holds the effect folder) has no default.
 Output: Markdown, or with --json the rpg-factory.vfx-plan/1 object {schema, request, status: PLAN|NEEDS_CONTEXT|
 NOT_VFX, effect, context, steps, current_step, missing, lead, next}. Never guesses an effect id, root, project or
 profile: a required item that is absent or ambiguous is listed in `missing` (status NEEDS_CONTEXT).
-Exit 0 = PLAN or NOT_VFX, 3 = NEEDS_CONTEXT, 2 = usage. Writes nothing (no files, no state, no git call).
+Exit 0 = PLAN or NOT_VFX, 3 = NEEDS_CONTEXT, 2 = usage. Writes no files outside the temp dir (no state, no git
+write; artifact-trace's approval() writes a temporary allowed-signers file there): the only git use is read-only
+(rev-parse, log, verify-commit through scripts/checks/artifact-trace.py) to verify the approval record of an
+approved reference; RPG_FACTORY_REGISTRY names another registry.json (as in scripts/lib/context.py).
 """
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -56,7 +71,8 @@ def rules():
 
 def registry():
     try:
-        with open(os.path.join(PLUGIN_ROOT, "registry.json"), encoding="utf-8") as f:
+        with open(os.environ.get("RPG_FACTORY_REGISTRY") or os.path.join(PLUGIN_ROOT, "registry.json"),
+                  encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -158,7 +174,9 @@ def authoring_dirs(reg, r):
         return (paths[0], "registry " + mid) if paths else (default, "data default")
 
     out = {"style": module(rk["style_module"], d["style_dir"]), "spec": module(rk["spec_module"], d["spec_dir"]),
-           "asset": module(rk["asset_module"], d["asset_dir"])}
+           "asset": module(rk["asset_module"], d["asset_dir"]),
+           "direction": module(rk["direction_module"], d["direction_dir"]),
+           "references": (d["references_dir"], "data default")}
     contract = next((c for c in reg.get("contracts", []) if isinstance(c, dict) and c.get("id") == rk["gen_run_contract"]), None)
     src = (contract or {}).get("source") or {}
     out["gen_run"] = (src["path"], "registry contract " + rk["gen_run_contract"]) if src.get("path") else (d["gen_run_dir"], "data default")
@@ -198,7 +216,7 @@ def effect_from_text(text, r):
 # ---------------------------------------------------------------- approvals and lifecycle
 
 
-def approval_state(root, adir, aid, data):
+def approval_state(root, adir, aid, data, gate=None, person=False):
     """('ok', record, gate) | ('stale', record, gate) | ('missing', None, None) for the artifact's current bytes."""
     d = os.path.join(root, adir, aid) if root else None
     if not d or not os.path.isdir(d):
@@ -210,6 +228,11 @@ def approval_state(root, adir, aid, data):
             continue
         rec = read_json(path)
         if not rec or rec.get("artifact") != aid:
+            continue
+        if gate and rec.get("gate") != gate:
+            continue
+        if person and (not isinstance(rec.get("by"), str) or not rec["by"].strip()
+                       or rec.get("author_kind") == "agent"):
             continue
         if rec.get("rev") in want:
             return "ok", rel(path, root), rec.get("gate")
@@ -280,6 +303,409 @@ def cited(obj):
 # ---------------------------------------------------------------- the plan
 
 
+def resolve_file(ref, *bases):
+    if not isinstance(ref, str) or not ref:
+        return None
+    if os.path.isabs(ref):
+        return ref if os.path.isfile(ref) else None
+    return next((os.path.join(base, ref) for base in bases if base
+                 and os.path.isfile(os.path.join(base, ref))), None)
+
+
+def combined_state(states):
+    return next((s for s in ("FAIL", "BLOCKED", "STALE", "IN_PROGRESS", "TODO", "NEEDS_APPROVAL", "DONE")
+                 if s in states), "TODO")
+
+
+REF_GATE = "vfx-reference-approval"
+_TRACE = None
+
+
+def artifact_trace():
+    """scripts/checks/artifact-trace.py as a module (its file name has a hyphen); loaded once."""
+    global _TRACE
+    if _TRACE is None:
+        spec = importlib.util.spec_from_file_location(
+            "artifact_trace", os.path.join(PLUGIN_ROOT, "scripts", "checks", "artifact-trace.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _TRACE = module
+    return _TRACE
+
+
+def reference_signature(root, ref_path, rid, domain):
+    """Is the approval record of an approved ref.json committed and signed? Applies artifact-trace's own rule
+    (artifact_trace().approval): the record is in HEAD, added by exactly one commit, never modified, and that commit is
+    signed by a trusted approver of registry domains.<domain> whose principal is the record's `by`.
+    Returns ("verified", None), ("pending", reason) or ("unverified", reason). "pending" is every reason
+    artifact-trace gives (it reports them as HUMAN_REQUIRED: a person must commit and sign the record, or fix the keys
+    in the registry); "unverified" means git or artifact-trace cannot run here (no git binary, a root that is not the
+    top of a git work tree), so nothing was checked."""
+    try:
+        trace = artifact_trace()
+        top = trace.run(root, "rev-parse", "--show-toplevel")
+    except Exception as exc:  # no git binary, a blocked subprocess, an unreadable plugin script
+        return "unverified", f"git or artifact-trace cannot run ({type(exc).__name__}: {exc})"
+    key = lambda p: os.path.normcase(os.path.realpath(p))  # noqa: E731
+    if top.returncode or key(top.stdout.strip()) != key(root):
+        return "unverified", f"{posix(root)} is not the top of a git work tree"
+    try:
+        reason = trace.approval(root, rel(ref_path, root), {"id": rid, "domain": domain}, REF_GATE, registry())
+    except Exception as exc:
+        return "unverified", f"artifact-trace cannot run ({type(exc).__name__}: {exc})"
+    return ("verified", None) if reason is None else ("pending", reason)
+
+
+def reference_board(root, effect, spec_item, dirs, r, skip, evidence):
+    """Resolve the spec/direction's stored board, falling back to references collected for this effect."""
+    adir = dirs["approvals"][0]
+    top = os.path.join(root, dirs["references"][0])
+    refs = {}
+    for path in walk(top, skip):
+        if os.path.basename(path) == "ref.json":
+            obj = read_json(path)
+            if obj and isinstance(obj.get("id"), str):
+                refs[obj["id"]] = (path, obj)
+    items = [spec_item] if spec_item else []
+    cited_ids = set(cited(spec_item[1])) if spec_item else set()
+    directions = scan_kind(root, dirs["direction"][0], r["kinds"]["direction"], skip)
+    linked = [i for i in directions if i[1]["id"] in cited_ids]
+    items += linked or [i for i in directions if kebab(i[1].get("title", "")) == effect
+                        or kebab(os.path.basename(i[0]).split(".", 1)[0]) == effect]
+    selected = set()
+    for _, obj, data in items:
+        text = data.decode("utf-8-sig", errors="replace")
+        selected.update(aid for aid in refs if re.search(r"(?<![\w-])" + re.escape(aid) + r"(?![\w-])", text))
+        selected.update(re.findall(r"vfx/references/([^/\s`\"<>]+)/", text))
+        selected.update(aid for aid in (obj.get("spec") or {}).get("reference_ids", [])
+                        if isinstance(aid, str) and re.fullmatch(r["effect_id"], aid))
+    if not selected:
+        selected = {aid for aid, (_, obj) in refs.items() if obj.get("effect") == effect}
+    phases, states, entries = set(), [], []
+    for aid in sorted(selected):
+        pair = refs.get(aid)
+        if not pair:
+            evidence.append(f"reference {aid}: no ref.json under {dirs['references'][0]}")
+            states.append("IN_PROGRESS")
+            continue
+        path, obj = pair
+        valid_frames = []
+        frames = obj.get("frames") if isinstance(obj.get("frames"), list) else []
+        for frame in frames:
+            if not isinstance(frame, dict):
+                continue
+            frame_path = resolve_file(frame.get("file"), os.path.dirname(path))
+            body = read_bytes(frame_path) if frame_path else None
+            if body is not None and hashlib.sha256(body).hexdigest() == frame.get("sha256"):
+                valid_frames.append(frame["file"])
+        state = "NEEDS_APPROVAL"
+        if obj.get("status") == "approved":
+            # Same lookup as the other approved artifacts (approval_state): approvals/<ref id>/*.json whose rev is the
+            # git blob of this ref.json, gate vfx-reference-approval, by a person (approval.py approve-record
+            # --reference). A status written by hand, or a record of another gate or an agent, is not an approval.
+            found, record, _ = approval_state(root, adir, aid, read_bytes(path) or b"",
+                                              gate=REF_GATE, person=True)
+            if found == "ok":
+                # The record is not an approval until it is committed and signed (artifact-trace walks front-matter
+                # artifacts only, never a ref.json): apply its signature rule to the record here.
+                sig, reason = reference_signature(root, path, aid, r["registry"]["domain"])
+                if sig == "pending":
+                    evidence.append(f"reference {aid}: approval present but not committed/signed ({record})"
+                                    + ("" if reason == artifact_trace().PENDING else f": {reason}"))
+                    state = "NEEDS_APPROVAL"
+                elif sig == "unverified":
+                    evidence.append(f"reference {aid}: approval record {record} not verified as committed and signed: "
+                                    f"{reason}; artifact-trace verifies it in the authoring repo")
+                    state = "DONE"
+                else:
+                    evidence.append(f"reference {aid}: approval record {record} is committed and signed (artifact-trace rule)")
+                    state = "DONE"
+            elif found == "stale":
+                evidence.append(f"reference {aid}: status approved, but approval record {record} names another revision of its ref.json")
+            else:
+                evidence.append(f"reference {aid}: status approved, but no approval record under {adir}{aid}/ for its current ref.json")
+        if obj.get("schema") != r["schemas"]["reference"] or not valid_frames or len(valid_frames) != len(frames):
+            state = "IN_PROGRESS"
+        else:
+            phase = obj.get("phase")
+            phases.update(p for p in ([phase] if isinstance(phase, str) else phase if isinstance(phase, list) else [])
+                          if isinstance(p, str))
+        entries.append({"id": aid, "path": rel(path, root), "status": obj.get("status"), "state": state})
+        states.append(state)
+        evidence.append(f"reference {aid}: {obj.get('status')}, {len(valid_frames)} stored frame(s), {state}")
+    absent = [p for p in r["reference_phases"] if p not in phases]
+    if absent:
+        evidence.append("reference board missing phases: " + ", ".join(absent))
+        states.append("IN_PROGRESS" if selected else "TODO")
+    return entries, combined_state(states)
+
+
+def procedural_state(tex, root, project, evidence):
+    """The provenance shape accepted by the vfx-asset-textures check (read-only, no generator execution)."""
+    label = str(tex.get("id") or tex.get("path") or "procedural texture")
+    path = resolve_file(tex.get("path"), root, project)
+    prov = resolve_file(tex.get("provenance"), root, project, os.path.dirname(path) if path else None)
+    obj = read_json(prov) if prov else None
+    digest = tex.get("sha256")
+    if not obj or any(not isinstance(obj.get(k), str) or not obj[k].strip() for k in ("generator", "version")) \
+            or not isinstance(obj.get("params"), dict) or not isinstance(digest, str) \
+            or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        evidence.append(f"{label}: missing or invalid provenance (generator, version, params, sha256)")
+        return "IN_PROGRESS"
+    if not path:
+        evidence.append(f"{label}: procedural texture file missing")
+        return "IN_PROGRESS"
+    if hashlib.sha256(read_bytes(path)).hexdigest() != digest or obj.get("sha256") != digest:
+        evidence.append(f"{label}: texture and provenance SHA-256 do not match")
+        return "FAIL"
+    evidence.append(f"{label}: procedural texture and provenance bind SHA-256 {digest[:12]}")
+    return "DONE"
+
+
+# ---------------------------------------------------------------- texture source ladder
+
+
+def load_texture_sources(r):
+    """(routing config from data/plan.json, the kind table from its file or None when unreadable)."""
+    cfg = r.get("texture_routing") or {}
+    return cfg, read_json(os.path.join(HERE, "data", cfg.get("file", "texture-sources.json")))
+
+
+def split_row(line):
+    cells = re.split(r"(?<!\\)\|", line.strip())
+    if cells and not cells[0].strip():
+        cells = cells[1:]
+    if cells and not cells[-1].strip():
+        cells = cells[:-1]
+    return [c.strip().replace("\\|", "|") for c in cells]
+
+
+def texture_table(body, heading):
+    """(lower-cased header cells, rows) of the first Markdown table under the heading, or (None, [])."""
+    lines = body.splitlines()
+    start = next((i + 1 for i, line in enumerate(lines)
+                  if re.match(r"^#{1,6}\s+" + re.escape(heading), line, re.I)), None)
+    if start is None:
+        return None, []
+    header, rows = None, []
+    for line in lines[start:]:
+        if re.match(r"^#{1,6}\s", line):
+            break
+        if not line.lstrip().startswith("|"):
+            if header is not None:
+                break
+            continue
+        cells = split_row(line)
+        if header is None:
+            header = [c.strip("`* ").lower() for c in cells]
+        elif not (cells and all(re.fullmatch(r":?-+:?", c.replace(" ", "")) for c in cells if c)):
+            rows.append(cells)
+    return header, rows
+
+
+def spec_body(data):
+    """The Markdown after the ---json front matter of a spec file ('' for a JSON spec or unreadable bytes)."""
+    try:
+        text = data.decode("utf-8-sig")
+    except (UnicodeDecodeError, AttributeError):
+        return ""
+    m = FRONT.match(text)
+    return text[m.end():] if m else ""
+
+
+def editor_command(cfg, kinds, kind):
+    """The vfxcli command of an editor-procedural kind: the verb's own kind name (UnityVFX ProceduralVerb 'kind' argument)
+    comes from the kind's editor_verb_kind in the table, passed as the verb's JSON arguments."""
+    verb_kind = (kinds.get(kind) or {}).get("editor_verb_kind") or kind
+    return cfg["editor_command"].format(kind=kind, args=json.dumps({"kind": verb_kind}))
+
+
+def route_textures(spec_item, spec_obj, r, evidence):
+    """Resolve the spec's 'Textures to make' rows through the kind table. Returns (rows, states): one dict per row
+    (keys in the module docstring) and the step states its FAIL and NEEDS_APPROVAL rows contribute. A table without
+    a Kind column is only noted in evidence and keeps the old grading."""
+    cfg, table = load_texture_sources(r)
+    if not spec_item or not spec_item[2] or not cfg:
+        return [], []
+    header, raw = texture_table(spec_body(spec_item[2]), cfg["heading"])
+    if header is None:
+        return [], []
+    cols = {name: next((i for i, h in enumerate(header) if h in aliases), None) for name, aliases in cfg["columns"].items()}
+    if cols["kind"] is None:
+        evidence.append(f"texture table has no Kind column: see {cfg['ladder_ref']}")
+        return [], []
+    if not table or not isinstance(table.get("kinds"), dict):
+        evidence.append(f"{cfg['file']} is unreadable: texture rows not resolved")
+        return [], []
+    kinds, classes = table["kinds"], table.get("classes") or {}
+    past_draft = (spec_obj or {}).get("status") != cfg["draft_status"]
+    rows, states = [], []
+
+    def cell(cells, name):
+        i = cols.get(name)
+        v = cells[i].strip().strip("`").strip() if i is not None and i < len(cells) else ""
+        return "" if v.lower() in cfg["empty_cells"] else v
+
+    for n, cells in enumerate(raw, 1):
+        row = {"id": cell(cells, "id") or f"row-{n}", "kind": cell(cells, "kind"), "class": None, "source": None,
+               "generator": None, "command": None, "purpose": None, "reason": cell(cells, "reason") or None,
+               "gen_run": next(iter(re.findall(r"AGEN-[A-Za-z0-9][A-Za-z0-9-]*", " ".join(cells))), None),
+               "state": None, "problems": []}
+        rows.append(row)
+
+        def fail(msg):
+            row["problems"].append(msg)
+            row["state"] = "FAIL"
+            states.append("FAIL")
+
+        def settle(msg):
+            """A problem that fails once the spec is past draft and is a warning while it is draft."""
+            if past_draft:
+                fail(msg)
+            else:
+                row["problems"].append("warning: " + msg)
+            return past_draft
+
+        kdef = kinds.get(row["kind"])
+        if not kdef:
+            fail(f"unknown kind {row['kind']!r}: the kinds are listed in {cfg['file']}")
+            continue
+        cdef = classes.get(kdef["class"]) or {}
+        row["class"] = kdef["class"]
+        allowed = kdef.get("sources") or cdef.get("sources") or []
+        want = cell(cells, "source").lower()
+        source = allowed[0] if not want and allowed else None
+        if want:
+            hits = [k for k, pat in cfg["source_patterns"].items() if re.search(pat, want)]
+            source = want if want in cfg["source_patterns"] else (hits[0] if len(hits) == 1 else None)
+        if not source:
+            fail(f"source {want!r} is neither procedural nor gen-run")
+            continue
+        row["source"] = source
+        if source not in allowed:
+            fail(f"source {source} is not allowed for {row['kind']} (class {row['class']}: allowed {', '.join(allowed)})"
+                 + ("; a data map is never made by a gen-run" if source == "gen-run" and row["class"] == "data" else ""))
+            continue
+        gen = cell(cells, "generator")
+        if source == "procedural":
+            texspec = re.search(r"[\w./~-]+\.texspec\.json", gen)
+            editor = re.search(r"editor-procedural:([a-z][a-z0-9-]*)", gen)
+            if gen and texspec:
+                row["generator"] = texspec.group(0)
+                row["command"] = cfg["texgen_command"].format(texspec=texspec.group(0))
+            elif gen and editor:
+                if editor.group(1) not in kinds:
+                    fail(f"generator editor-procedural:{editor.group(1)} names no known kind")
+                    continue
+                if not kinds[editor.group(1)].get("editor_verb_kind"):
+                    fail(f"generator editor-procedural:{editor.group(1)}: the procedural verb has no generator for kind "
+                         f"{editor.group(1)} (kinds with one: "
+                         + ", ".join(k for k, v in kinds.items() if v.get("editor_verb_kind")) + ")")
+                    continue
+                row["generator"] = "editor-procedural:" + editor.group(1)
+                row["command"] = editor_command(cfg, kinds, editor.group(1))
+            elif gen:
+                fail(f"unknown generator {gen!r}: name a texgen texspec path (<name>.texspec.json) or editor-procedural:<kind>")
+                continue
+            elif "texgen" in kdef:
+                row["generator"] = "texgen"
+                row["command"] = cfg["texgen_command"].format(texspec=cfg["texspec_placeholder"])
+            elif "editor" in kdef:
+                row["generator"] = kdef["editor"]
+                row["command"] = editor_command(cfg, kinds, kdef["editor"].split(":", 1)[1])
+            else:
+                settle(f"procedural {row['kind']} names no generator and the kind has no default"
+                       + (f" (candidate: {kdef['procedural_candidate']})" if kdef.get("procedural_candidate") else "")
+                       + ": name a texspec path or editor-procedural:<kind>")
+                continue
+            row["state"] = "TODO"
+        else:
+            if re.search(r"\.texspec\.json|editor-procedural:", gen):
+                fail(f"gen-run row names the procedural generator {gen!r}: a gen-run names an asset-gen purpose")
+                continue
+            row["purpose"] = gen or kdef.get("purpose") or cfg["default_purpose"]
+            row["generator"] = "asset-gen:" + row["purpose"]
+            if cdef.get("gen_run") == "reason" and (not row["reason"] or re.match(r"tbd\b", row["reason"], re.I)):
+                if settle(f"{row['kind']} is a shape kind: a gen-run needs a recorded reason that names the procedural "
+                          "candidate and the critic or side-by-side row it failed"):
+                    continue
+            row["state"] = "NEEDS_APPROVAL"
+    return rows, states
+
+
+def describe_row(row):
+    head = f"texture {row['id']}: kind {row['kind'] or '-'} ({row['class'] or '-'}), source {row['source'] or '-'}"
+    if row["command"]:
+        head += f", make with: {row['command']}"
+    elif row["purpose"]:
+        head += f", asset-gen purpose {row['purpose']}"
+    elif row["generator"]:
+        head += f", generator {row['generator']}"
+    return head + f" [{row['state'] or 'unresolved'}]" + "".join("; " + p for p in row["problems"])
+
+
+def grade_critic(path, ref, stats_hash, r, evidence):
+    obj = read_json(path) if path else None
+    if not obj or obj.get("schema") != r["schemas"]["critique"]:
+        evidence.append("no independent critique (" + r["schemas"]["critique"] + ") for the capture")
+        return "IN_PROGRESS", None
+    grader, builder = obj.get("grader_session"), obj.get("builder_session")
+    evidence.append(f"critic grader_session={grader!r}, builder_session={builder!r}")
+    for key in ("grader_model", "independence"):
+        if key in obj:
+            evidence.append(f"{key}={obj[key]}")
+    # Same identity rule as the vfx-critique check (scripts/checks/domains/vfx.py _critique_rows): both sessions are
+    # non-empty strings, compared without surrounding whitespace, so a padded builder session is still the builder.
+    if not all(isinstance(s, str) and s.strip() for s in (grader, builder)):
+        evidence.append("both critic session identities are required (grader_session and builder_session must be "
+                        "non-empty strings)")
+        return "IN_PROGRESS", obj
+    if grader.strip() == builder.strip():
+        evidence.append(f"grader_session equals builder_session ({grader.strip()!r} after stripping whitespace): "
+                        "the builder cannot be the independent critic")
+        return "FAIL", obj
+    if obj.get("stats_hash") != stats_hash:
+        evidence.append(f"critique stats_hash {obj.get('stats_hash')} is not current capture {stats_hash}")
+        return "STALE", obj
+    if ref and ref.get("sha256") != hashlib.sha256(read_bytes(path)).hexdigest():
+        evidence.append("cited critique SHA-256 does not match the critique file")
+        return "STALE", obj
+    rows = obj.get("rows") if isinstance(obj.get("rows"), list) else []
+    fails = [str(row.get("id")) for row in rows if isinstance(row, dict) and row.get("grade") == "FAIL"]
+    if fails:
+        evidence.append("critique FAIL rows: " + ", ".join(fails))
+        return "FAIL", obj
+    schema = read_json(os.path.join(PLUGIN_ROOT, "docs", "schemas", "vfx-critique.schema.json")) or {}
+    required = schema.get("$defs", {}).get("required_rows", {}).get("const", {})
+    by_id = {row.get("id"): row for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)}
+    incomplete = [aid for aid, tier in required.items() if aid not in by_id or by_id[aid].get("tier") != tier]
+    for row in rows:
+        if not isinstance(row, dict):
+            incomplete.append("invalid row")
+            continue
+        ev = row.get("evidence")
+        ev_ok = isinstance(ev, dict) and (isinstance(ev.get("frame"), str) and ev["frame"].strip()
+                                        or isinstance(ev.get("number"), (int, float))
+                                        and not isinstance(ev["number"], bool))
+        na = row.get("grade") == "N/A" and isinstance(row.get("note"), str) and row["note"].strip()
+        if row.get("grade") not in ("PASS", "WARN", "N/A") or (row.get("tier") in ("A", "B") and not (na or ev_ok)):
+            incomplete.append(str(row.get("id")))
+    if not rows or not obj.get("references") or incomplete:
+        evidence.append("critique incomplete rows/references: " + ", ".join(incomplete))
+        return "IN_PROGRESS", obj
+    # The production critic records who graded and how independent it was; a legacy record without them stays open.
+    model, independence = obj.get("grader_model"), obj.get("independence")
+    absent = [] if isinstance(model, str) and model.strip() else ["grader_model (a non-empty model identifier)"]
+    allowed = (schema.get("properties", {}).get("independence") or {}).get("enum") or []
+    if not allowed or independence not in allowed:
+        absent.append("independence (" + " or ".join(allowed) + f", got {independence!r})")
+    if absent:
+        evidence.append("critique missing critic metadata: " + "; ".join(absent) + ": record it and grade again")
+        return "IN_PROGRESS", obj
+    evidence.append(f"independent critique binds current stats_hash {stats_hash[:12]}, {len(rows)} rows, no FAIL")
+    return "DONE", obj
+
+
 def build(request, effect=None, root=None, project=None, style=None, spec=None, asset=None, gen_runs=(),
           captures=None, lint=None):
     r = rules()
@@ -292,7 +718,8 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
     plan = {"schema": SCHEMA, "request": request, "status": "PLAN", "effect": None,
             "context": {"root": None, "root_source": None, "project": None, "paths": {k: v[0] for k, v in dirs.items()},
                         "path_sources": {k: v[1] for k, v in dirs.items()}, "style": None, "spec": None, "asset": None,
-                        "recipe": None, "built_asset": None, "capture": None, "lint": None, "gen_runs": []},
+                        "recipe": None, "built_asset": None, "capture": None, "lint": None, "gen_runs": [], "texture_rows": [],
+                        "effect_file": None, "references": [], "critique": None},
             "steps": [], "current_step": None, "missing": [],
             "lead": {"skill": lead_skill, "route": ["--domain", r["registry"]["domain"]]}, "next": []}
     if not effect and not any_match(r["vfx_signals"], words):
@@ -374,8 +801,8 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
         st["state"] = "TODO"
         st["evidence"].append(f"no vfx-style artifact under {dirs['style'][0]}")
 
-    # 3 recipe and built asset (found first: the other steps are matched by its file stem)
-    sr = steps["recipe"]
+    # 3 composition, recipe and built asset (found first: other steps are matched by its file stem)
+    sr = steps["compose"]
     recipe = recipe_data = None
     stem = None
     if project and effect:
@@ -410,16 +837,38 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
             else:
                 sr["state"] = "IN_PROGRESS"
                 sr["evidence"].append(f"recipe {rel(path, project)} present, {stem}{r['asset_suffix']} not built")
+            effect_path = os.path.join(os.path.dirname(path), stem + r["effect_suffix"])
+            effect_obj = read_json(effect_path)
+            if effect_obj:
+                ctx["effect_file"] = {"path": rel(effect_path, project), "schema": effect_obj.get("schema")}
+                sr["evidence"].append(f"composition source {rel(effect_path, project)}")
+                if effect_obj.get("schema") != r["schemas"]["effect"]:
+                    sr["state"] = "FAIL"
+                    sr["evidence"].append(f"composition schema must be {r['schemas']['effect']}")
+            elif sr["state"] != "FAIL":
+                sr["state"] = "IN_PROGRESS"
+                sr["evidence"].append("recipe without an effect file: compose from the module library with "
+                                      "Tools~/vfxcli.py compose; raw ops only inside a new module with tests")
         else:
             sr["state"] = "TODO"
             sr["evidence"].append(f"no *{r['recipe_suffix']} with id {effect} under the project")
+            for path in walk(project, skip):
+                if not path.endswith(r["effect_suffix"]):
+                    continue
+                obj = read_json(path)
+                if obj and (obj.get("id") == effect or kebab(obj.get("name", "")) == effect):
+                    stem = os.path.basename(path)[:-len(r["effect_suffix"])]
+                    ctx["effect_file"] = {"path": rel(path, project), "schema": obj.get("schema")}
+                    sr["state"] = "IN_PROGRESS" if obj.get("schema") == r["schemas"]["effect"] else "FAIL"
+                    sr["evidence"].append(f"composition source {rel(path, project)} exists: compose and build it")
+                    break
     else:
         sr["state"] = "NOT_AVAILABLE"
         sr["evidence"].append("no project" if not project else "no effect id")
 
     names = {n for n in (effect, kebab(stem) if stem else None) if n}
 
-    # 5 vfx-asset record (matched by the asset path's stem)
+    # 8 vfx-asset record (matched by the asset path's stem)
     sa = steps["record"]
     asset_item = None
     if asset:
@@ -471,20 +920,29 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
         ctx["spec"] = {"id": spec_obj["id"], "path": rel(spec_item[0], root) if root else posix(spec_item[0]),
                        "status": spec_obj.get("status")}
 
-    # 2 texture gen-runs
-    sg = steps["textures"]
+    # 2 reference board and texture sources, shown to the owner together
+    sg = steps["look-target"]
+    textures = [t for obj in (spec_obj, asset_obj) if obj
+                for t in ((obj.get("spec") or {}).get("textures") or []) if isinstance(t, dict)]
     run_ids = list(dict.fromkeys([g if g.startswith("AGEN-") else "AGEN-" + g for g in gen_runs]
-                                 + [x for x in cited(spec_obj) + cited(asset_obj) if x.startswith("AGEN-")]))
+                                 + [x for x in cited(spec_obj) + cited(asset_obj) if x.startswith("AGEN-")]
+                                 + [t["gen_run_id"] for t in textures if isinstance(t.get("gen_run_id"), str)]))
     profile_style = (ctx["style"] or {}).get("assetgen_style")
     if not root:
         sg["state"] = "NOT_AVAILABLE"
         sg["evidence"].append("no authoring root")
-    elif not run_ids:
-        sg["state"] = "TODO"
-        sg["evidence"].append("no gen-run cited (AGEN-<run id> in the vfx-spec or vfx-asset sources, or --gen-run)"
-                              + ("" if spec_obj else "; no vfx-spec found for this effect"))
     else:
-        states = []
+        ctx["references"], board_state = reference_board(root, effect, spec_item, dirs, r, skip, sg["evidence"])
+        states = [board_state]
+        procedural = [t for t in textures if t.get("source") == "procedural"]
+        states += [procedural_state(t, root, project, sg["evidence"]) for t in procedural]
+        routed, route_states = route_textures(spec_item, spec_obj, r, sg["evidence"])
+        ctx["texture_rows"] = routed
+        states += route_states
+        sg["evidence"] += [describe_row(row) for row in routed]
+        if not run_ids and not procedural:
+            states.append("TODO")
+            sg["evidence"].append(r["texture_routing"]["no_sources_text"])
         for aid in run_ids:
             path = os.path.join(root, dirs["gen_run"][0], aid[len("AGEN-"):], "run.md")
             obj, data = read_artifact(path)
@@ -507,11 +965,27 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
             ctx["gen_runs"].append(entry)
             sg["evidence"] += ev
             states.append(entry["state"])
-        order = ("FAIL", "BLOCKED", "STALE", "TODO", "IN_PROGRESS", "NEEDS_APPROVAL", "DONE")
-        sg["state"] = next(s for s in order if s in states)
+        # A gen row is covered only by an approved gen-run it cites (AGEN id in the row); every other gen row waits for
+        # the owner's approval of its gen-run. A procedural row never needs approval: it is DONE once its texture and
+        # provenance (same texture id in spec.textures) bind, else TODO until made.
+        done_runs = {e["id"] for e in ctx["gen_runs"] if e["state"] == "DONE"}
+        made = {t.get("id"): procedural_state(t, root, project, []) for t in procedural if t.get("id")}
+        for row in routed:
+            if row["state"] == "NEEDS_APPROVAL":
+                if row["gen_run"] in done_runs:
+                    row["state"] = "DONE"
+                else:
+                    states.append("NEEDS_APPROVAL")
+            elif row["state"] == "TODO" and made.get(row["id"]) == "DONE":
+                row["state"] = "DONE"
+            elif row["state"] in ("TODO", None):
+                # None: a draft spec's procedural row that names no generator (settle() only warns); it is unresolved.
+                states.append("TODO")
+        sg["state"] = combined_state(states)
 
-    # 4 capture and lint
+    # 4 capture (lint and the independent critic are separate steps)
     sc = steps["capture"]
+    capture_path = None
     cap_dir = captures or (os.path.join(project, r["defaults"]["captures_dir"]) if project else None)
     if captures and not os.path.isdir(captures):
         missing.append({"item": "captures", "why": f"{posix(captures)} is not a directory",
@@ -527,7 +1001,7 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
             if os.path.basename(path) != r["capture_file"]:
                 continue
             obj = read_json(path)
-            if not obj or obj.get("schema") != r["schemas"]["capture"]:
+            if not obj or obj.get("schema") not in r["schemas"]["capture"]:
                 continue
             eff = obj.get("effect") or ""
             eff_stem = os.path.basename(eff).split(".", 1)[0] if isinstance(eff, str) else ""
@@ -551,47 +1025,104 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
                                       + (posix(cap_dir) if cap_dir else "the captures folder"))
         else:
             path, obj = current[0]
+            capture_path = path
             ctx["capture"] = {"path": rel(path, cap_dir), "conditions": cond(obj),
-                              "alive_peak": (obj.get("alive") or {}).get("peak")}
-            sc["evidence"].append(f"capture {rel(path, cap_dir)} binds the recipe; conditions {cond(obj)}")
+                              "alive_peak": (obj.get("alive") or {}).get("peak"),
+                              "schema": obj.get("schema"), "sha256": hashlib.sha256(read_bytes(path)).hexdigest(),
+                              "quality_tiers": obj.get("quality_tiers")}
+            sc["state"] = "DONE"
+            sc["evidence"].append(f"capture {rel(path, cap_dir)} ({obj.get('schema')}) binds the recipe; conditions {cond(obj)}")
+            if isinstance(obj.get("quality_tiers"), dict):
+                sc["evidence"].append("capture quality tiers: " + ", ".join(sorted(obj["quality_tiers"])))
             if want and cond(obj) != {k: want.get(k) for k in ("camera", "lighting", "seed")}:
-                sc["evidence"].append(f"its viewing conditions differ from the profile's {want}: lint grades it FAIL")
-            lint_path = lint or next((os.path.join(os.path.dirname(path), n) for n in r["lint_files"]
-                                      if os.path.isfile(os.path.join(os.path.dirname(path), n))), None)
-            res = read_json(lint_path) if lint_path else None
-            if lint and res is None:
-                missing.append({"item": "lint", "why": f"{posix(lint)} is not a JSON lint result",
-                                "how": "pass --lint <the JSON vfx_style.py lint printed>"})
-            if not res or res.get("schema") != r["schemas"]["lint"]:
-                sc["state"] = "IN_PROGRESS"
-                sc["evidence"].append("no lint result (" + r["schemas"]["lint"] + ") next to the capture"
-                                      + (f": {posix(lint_path)} has schema {res.get('schema')!r}" if res else ""))
-            else:
-                rows = res["rows"] if isinstance(res.get("rows"), list) else []
-                fails = [x.get("id") for x in rows if isinstance(x, dict) and x.get("state") == "FAIL"]
-                bound = lint_recipe_sha(res)
-                ctx["lint"] = {"path": posix(lint_path) if lint else rel(lint_path, cap_dir), "rows": len(rows),
-                               "fail": len(fails), "recipe_sha256": bound}
-                if not bound:
-                    sc["state"] = "IN_PROGRESS"
-                    sc["evidence"].append("lint result names no recipe SHA-256 (inputs.recipe.sha256): run "
-                                          "vfx_style.py lint on the current recipe again")
-                elif bound != sha:
-                    sc["state"] = "STALE"
-                    sc["evidence"].append(f"lint result is bound to recipe sha256 {bound[:12]}, not the current "
-                                          f"recipe {sha[:12]}: lint again")
-                elif fails:
-                    sc["state"] = "FAIL"
-                    sc["evidence"].append(f"lint: {len(fails)} FAIL row(s): {', '.join(str(x) for x in fails)}")
-                elif not rows:
-                    sc["state"] = "IN_PROGRESS"
-                    sc["evidence"].append("lint result has no rows")
-                else:
-                    sc["state"] = "DONE"
-                    sc["evidence"].append(f"lint bound to recipe sha256 {sha[:12]}: {len(rows)} row(s), no FAIL; "
-                                          "the contact sheet review is HUMAN_REQUIRED")
+                sc["state"] = "FAIL"
+                sc["evidence"].append(f"viewing conditions differ from the profile's {want}")
 
-    # 5 vfx-asset record state
+    # 5 independent critic: the builder can never mark its own capture DONE
+    sk = steps["critic"]
+    critique_path = None
+    critique_ref = next(((obj.get("spec") or {}).get("critique") for obj in (spec_obj, asset_obj)
+                         if obj and isinstance((obj.get("spec") or {}).get("critique"), dict)), None)
+    if not capture_path:
+        sk["state"] = "NOT_AVAILABLE" if sc["state"] == "NOT_AVAILABLE" else "TODO"
+        sk["evidence"].append("no current capture for an independent critic")
+    else:
+        cap_parent = os.path.dirname(capture_path)
+        critique_path = (resolve_file(critique_ref.get("path"), root, project, cap_parent) if critique_ref
+                         else resolve_file(r["critique_file"], cap_parent))
+        sk["state"], obj = grade_critic(critique_path, critique_ref, ctx["capture"]["sha256"], r, sk["evidence"])
+        if obj:
+            ctx["critique"] = {"path": posix(critique_path), "stats_hash": obj.get("stats_hash"),
+                               "grader_session": obj.get("grader_session"), "builder_session": obj.get("builder_session")}
+            ctx["critique"].update({k: obj[k] for k in ("grader_model", "independence") if k in obj})
+
+    # 6 lint: recipe and capture binding, performance per tier and the golden anchor
+    sl = steps["lint"]
+    lint_path = lint or (next((os.path.join(os.path.dirname(capture_path), n) for n in r["lint_files"]
+                              if os.path.isfile(os.path.join(os.path.dirname(capture_path), n))), None)
+                        if capture_path else None)
+    res = read_json(lint_path) if lint_path else None
+    if lint and res is None:
+        missing.append({"item": "lint", "why": f"{posix(lint)} is not a JSON lint result",
+                        "how": "pass --lint <the JSON vfx_style.py lint printed>"})
+    if not capture_path:
+        sl["state"] = "NOT_AVAILABLE" if sc["state"] == "NOT_AVAILABLE" else "TODO"
+        sl["evidence"].append("no current capture to lint")
+    elif not res or res.get("schema") != r["schemas"]["lint"]:
+        sl["state"] = "IN_PROGRESS"
+        sl["evidence"].append("no lint result (" + r["schemas"]["lint"] + ") next to the capture")
+    else:
+        rows = res["rows"] if isinstance(res.get("rows"), list) else []
+        fails = [str(x.get("id")) for x in rows if isinstance(x, dict) and x.get("state") == "FAIL"]
+        bound = lint_recipe_sha(res)
+        inputs = res.get("inputs") if isinstance(res.get("inputs"), dict) else {}
+        stats_ref = inputs.get("stats")
+        # Only a digest recorded when lint ran binds it to a capture: a path-only (legacy) input is never hashed
+        # here, since the file at that path may have been overwritten after the lint ran.
+        stats_sha = stats_ref.get("sha256") if isinstance(stats_ref, dict) else None
+        stats_sha = stats_sha if isinstance(stats_sha, str) and re.fullmatch(r"[0-9a-f]{64}", stats_sha) else None
+        absent = [aid for aid in r["required_lint_rows"] if not any(
+            isinstance(row, dict) and row.get("id") == aid and row.get("state") in ("PASS", "WARN") for row in rows)]
+        ctx["lint"] = {"path": posix(lint_path) if lint else rel(lint_path, cap_dir), "rows": len(rows),
+                       "fail": len(fails), "recipe_sha256": bound, "stats_hash": stats_sha}
+        if fails:
+            sl["state"] = "FAIL"
+            sl["evidence"].append(f"lint: {len(fails)} FAIL row(s): {', '.join(fails)}")
+        elif not bound:
+            sl["state"] = "IN_PROGRESS"
+            sl["evidence"].append("lint result names no recipe SHA-256 (inputs.recipe.sha256): lint again")
+        elif bound != ctx["recipe"]["sha256"]:
+            sl["state"] = "STALE"
+            sl["evidence"].append(f"lint result is bound to recipe sha256 {bound[:12]}, not the current recipe: lint again")
+        elif stats_sha and stats_sha != ctx["capture"]["sha256"]:
+            sl["state"] = "STALE"
+            sl["evidence"].append("lint result is bound to another capture: lint again")
+        elif not stats_sha or absent:
+            sl["state"] = "IN_PROGRESS"
+            if not stats_sha:
+                sl["evidence"].append("lint result records no capture digest (inputs.stats.sha256) from when it ran: "
+                                      "a path-only stats input is not bound to the current capture; lint again")
+            sl["evidence"].append("lint missing current capture binding or completed rows: " + ", ".join(absent))
+        else:
+            sl["state"] = "DONE"
+            sl["evidence"].append(f"lint bound to recipe sha256 {bound[:12]} and current capture: {len(rows)} rows, no FAIL")
+
+    # 7 owner Play-mode review: only the human gate for this exact artifact revision counts
+    sh = steps["review"]
+    if not root:
+        sh["state"] = "NOT_AVAILABLE"
+        sh["evidence"].append("no authoring root")
+    elif not asset_item:
+        sh["state"] = "NEEDS_APPROVAL"
+        sh["evidence"].append("no vfx-asset revision with a person's vfx-visual-review approval")
+    else:
+        _, obj, data = asset_item
+        state, record, _ = approval_state(root, adir, obj["id"], data, gate=r["review_gate"], person=True)
+        sh["state"] = "DONE" if state == "ok" else "NEEDS_APPROVAL"
+        sh["evidence"].append(f"{obj['id']} vfx-visual-review: {state}, record {record}; "
+                              "artifact-trace verifies the person's SSH-signed commit")
+
+    # 8 vfx-asset record state
     if sa["state"] is None:
         if not root:
             sa["state"] = "NOT_AVAILABLE"
@@ -617,6 +1148,23 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
                     sa["evidence"].append(f"hash matches {rel(target, project)}")
             elif aspec.get("asset_path"):
                 sa["evidence"].append(f"{aspec.get('asset_path')} is not in the project: hash not verified")
+            absent = []
+            if not spec_obj or spec_obj["id"] not in cited(obj):
+                absent.append("vfx-spec source")
+            if any(aid not in cited(obj) for aid in run_ids):
+                absent.append("gen-run sources")
+            for key in ("critique", "lint"):
+                if not isinstance(aspec.get(key), dict):
+                    absent.append(key)
+            if absent:
+                sa["evidence"].append("delivery record missing citations: " + ", ".join(absent))
+                if sa["state"] == "DONE":
+                    sa["state"] = "IN_PROGRESS"
+            else:
+                sa["evidence"].append("delivery cites spec, gen-runs, critique and lint")
+            if sa["state"] == "STALE" and sh["state"] == "DONE":
+                sh["state"] = "NEEDS_APPROVAL"
+                sh["evidence"].append("delivery hash changed: refresh the record and repeat the person's Play-mode review")
 
     plan["steps"] = [steps[s["id"]] for s in r["steps"]]
     cur = next((s for s in plan["steps"] if s["state"] != "DONE"), None)
@@ -633,9 +1181,11 @@ def build(request, effect=None, root=None, project=None, style=None, spec=None, 
         plan["next"].append(f"step {cur['n']} {cur['id']} ({cur['state']}): {cur['action']}"
                             + (f" (lead rpg-factory:{cur['lead']})" if cur["lead"] != lead_skill else ""))
         if cur["state"] == "NEEDS_APPROVAL":
-            plan["next"].append("only a person approves: ask for the approval and never write an approval record")
+            plan["next"].append("only a person decides approval: after the owner's explicit yes in chat, the run lead "
+                                "runs approve-record and makes the SSH-signed commit with the owner's key; "
+                                "no agent approves on its own")
     else:
-        plan["next"].append("all five steps are DONE: run artifact-trace (signed approvals) and hand the effect to "
+        plan["next"].append("all eight steps are DONE: run artifact-trace (signed approvals) and hand the effect to "
                             "Engineering through vfx-spec-to-impl")
     plan["next"].append("report only what has evidence (PASS, FAIL, BLOCKED, NOT_AVAILABLE, HUMAN_REQUIRED, SKIPPED, NOT_RUN, STALE)")
     return plan

@@ -1,0 +1,63 @@
+{
+ "schema": "rpg-factory.assetgen-purpose/1",
+ "title": "VFX albedo variation",
+ "description": "Colour or albedo variation of an approved VFX shape for gradient-map or tint variety, preserving its silhouette and coverage. Art only; never a noise, erosion, height, normal or flow data map.",
+ "handoff_domain": "vfx",
+ "default_template": "staged-edit",
+ "default_family": "vfx",
+ "dimensions": ["palette"],
+ "max_references": 3,
+ "params": {
+  "size": "1024x1024",
+  "background": "opaque",
+  "quality": "high"
+ },
+ "prompt": {
+  "guidance": [
+   "Identify the approved source VFX shape and upload it as reference_image for the staged-edit template.",
+   "Name the new palette or albedo colours and the intended gradient-map or tint variety.",
+   "Change colour only: preserve the source silhouette, framing, internal coverage, edge softness and value hierarchy.",
+   "Keep one centred shape with dark margins on an opaque pure-black (#000000) background, suitable for additive blending.",
+   "Generate art only. Noise, erosion, height, normal and flow data maps must come from UnityVFX procedural generators."
+  ],
+  "must_include": [
+   "approved source reference image",
+   "new palette or albedo colours",
+   "preserve silhouette and coverage",
+   "centred shape with dark margins",
+   "opaque pure black #000000 background"
+  ],
+  "avoid": [
+   "new shape or extra subjects",
+   "changed silhouette or coverage",
+   "grey or coloured background",
+   "transparent background",
+   "noise, erosion, height, normal or flow data maps",
+   "scene, ground, text or characters"
+  ]
+ },
+ "prompt_rubric": [
+  "The prompt identifies an approved source shape used as the reference image and names the requested colour change.",
+  "The prompt preserves silhouette, framing, coverage, edge softness and value hierarchy while changing the palette.",
+  "The prompt asks for one centred shape with dark margins and an opaque pure-black background for additive blending.",
+  "The prompt requests colour artwork only, with no noise, erosion, height, normal or flow data maps.",
+  "The prompt has no contradictory instructions, unwanted text, logos, watermarks or real-world brands."
+ ],
+ "image_rubric": [
+  "The requested palette or albedo change is visible on the approved reference shape.",
+  "The source silhouette, framing, coverage, edge softness and value hierarchy are preserved; no extra subject is introduced.",
+  "The centred shape keeps dark margins on all sides and fades to pure black before the border.",
+  "The image remains colour artwork suitable for additive blending, without data-map encoding or baked scene lighting.",
+  "The style matches the style preset; no mixed rendering styles, unwanted text, watermark, signature or frame."
+ ],
+ "constraints": {
+  "background": "Opaque pure black (#000000) background; the shape is bright and suits additive blending.",
+  "processing": "Alpha extraction, channel packing and power-of-two resize are not asset-gen's job. The gen-run binds the output hashes and the image service ignores the requested size, so those transforms belong to the consuming package's import tool."
+ },
+ "qa": {
+  "size": {"mode": "orientation", "expect": "1024x1024", "square_tolerance": 0.15, "min_side": 512, "min_pixels": 262144},
+  "alpha": "forbidden",
+  "black_background": {"max_luminance": 16},
+  "not_blank": {"min_stddev": 2.0}
+ }
+}

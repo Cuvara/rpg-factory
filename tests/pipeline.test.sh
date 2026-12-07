@@ -21,14 +21,16 @@
 # case-map: dogfood scripts/factory-cmd.py tests/dogfood.sh tests/dogfood/* scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: recorded-implementer docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cleanup-merged scripts/factory-pipeline.py::cmd_cleanup scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::paths_by_domain scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: approval-commits tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan scripts/factory-pipeline.py::is_approval_commit scripts/factory-pipeline.py::approval_stray
 # case-map: model-routing docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::subplan_models scripts/factory-pipeline.py::subtask_failures scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::validate_subplan scripts/factory-pipeline.py::verdict_dir scripts/lib/pipeline_route.py::*
-# case-map: multiwave scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: multiwave scripts/factory-pipeline.py::stale_review_details scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: qa-tiers tests/run-all.sh scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::emit_lead_handoff scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::qa_body scripts/factory-pipeline.py::retry_checks scripts/factory-pipeline.py::runall_suites scripts/factory-pipeline.py::task_qa_warnings scripts/factory-pipeline.py::tier_command scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::verdict_file scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: tier-xs scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::implementer_of scripts/factory-pipeline.py::task_context scripts/factory-pipeline.py::validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: status scripts/factory-pipeline.py::resume_lead_block scripts/factory-pipeline.py::subtask_report_file
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
 # function selects only the groups that name it or a symbol that reaches it (a group names the `cmd_*` verb functions its
@@ -46,7 +48,7 @@
 # plan_paths.py: measured with sys.monitoring and an audit hook over a full run; fstate.py in 17 of 20), so they have no
 # map: ALL is the safe fallback for them (and for any file not listed).
 set -uo pipefail
-CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 usage() {
   printf '%s\n' 'Usage: pipeline.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.' \
@@ -123,7 +125,7 @@ P="$ROOT/scripts/factory-pipeline.py"
 # Units: groups of cases that need no state of any other unit. With more than one unit selected the suite re-runs
 # itself once per unit (up to PIPELINE_TEST_UNITS at once, default 4), then prints the outputs in this order and
 # adds the counts; a child (PIPELINE_TEST_UNIT set) runs its own cases inline. The chain is the longest unit, first.
-UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
 unit_cases() {
   case "$1" in
     chain) echo 'validate subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings' ;;
@@ -442,7 +444,7 @@ HEAD='"schema":"rpg-factory.pipeline-plan/1","id":"demo","title":"Demo change","
 # dir, so they run in the background, at most $PIPELINE_TEST_JOBS at once, while the linear scenario runs; each
 # section prints its results at its place, in the original order.
 ROUTING_CASES="model-composition kind-lead kind-plan kind-docs kind-policy kind-design kind-code kind-test kind-fix kind-refactor kind-generated overrides-and-qa availability-claude availability-codex marks-and-empty orca-no-auth orca-system-auth orca-account-auth orca-malformed orca-offline codex-provider codex-no-config codex-openai-provider codex-no-base-url codex-invalid-toml codex-non-utf8 codex-api-key codex-override validation followup-validation followup-legacy followup-preview dispatch-claude dispatch-codex status-claude status-codex registry-defaults planned-warning subtask-kind no-probe kinds-single-list enum-copy-original enum-copy-subplan enum-copy-registry codex-header codex-no-auth codex-login codex-env-key codex-openai-auth codex-profile codex-malformed codex-secrets codex-precedence codex-hooks-recorded codex-hooks-untrusted codex-hooks-unknown codex-hooks-disabled codex-hooks-silent"
-MULTIWAVE_CASES="covered direct post-review outside-owner invalid-review missing-review evil-merge task-qa integration-qa report implementer override legacy-implementer serial-covered serial-missing-qa subtask-covered subtask-legacy subtask-direct subtask-post-review subtask-missing-review subtask-evil-merge subtask-same-task subtask-sibling-covered subtask-sibling-pre-start subtask-sibling-unknown-start subtask-sibling-post-review subtask-sibling-outside subtask-sibling-missing subtask-sibling-unpaired subtask-sibling-fingerprint repo-path stack-base stack-two-deps stack-one-integrated stack-xs stack-no-worktree stack-gate-dispatch stack-gate-order stack-gate-correct stack-gate-delta stack-gate-delta-both stack-gate-delta-late stack-gate-missing stack-sync-merge stack-sync-evil stack-sync-verb stack-sync-no-orca stack-dispatch-handoff stack-dispatch-order stack-deps-merged stack-stale-record topic-start-no-deps merged-topic-review-base"
+MULTIWAVE_CASES="shared-path-branch shared-path-review covered direct post-review outside-owner invalid-review missing-review evil-merge task-qa integration-qa report implementer override legacy-implementer serial-covered serial-missing-qa subtask-covered subtask-legacy subtask-direct subtask-post-review subtask-missing-review subtask-evil-merge subtask-same-task subtask-sibling-covered subtask-sibling-pre-start subtask-sibling-unknown-start subtask-sibling-post-review subtask-sibling-outside subtask-sibling-missing subtask-sibling-unpaired subtask-sibling-fingerprint repo-path stack-base stack-two-deps stack-one-integrated stack-xs stack-no-worktree stack-gate-dispatch stack-gate-order stack-gate-correct stack-gate-delta stack-gate-delta-both stack-gate-delta-late stack-gate-missing stack-sync-merge stack-sync-evil stack-sync-verb stack-sync-no-orca stack-dispatch-handoff stack-dispatch-order stack-deps-merged stack-stale-record topic-start-no-deps merged-topic-review-base"
 cat > "$TMP/routing-cases.py" <<'ROUTING'
 import importlib.util, json, os, pathlib, sys
 from unittest.mock import patch
@@ -984,6 +986,8 @@ if case in ('enum-copy-original', 'enum-copy-subplan', 'enum-copy-registry'):
         assert result.returncode == 0, (result.stdout, result.stderr)
 print('routing assertions passed')
 ROUTING
+# Keep each here-document below 64 KiB: Git Bash (MSYS bash 5.2) hung on a larger one (the multiwave script at
+# 65569 bytes stalled every run at the next here-document), so the multiwave script is written in two parts.
 cat > "$TMP/multiwave.py" <<'MULTIWAVE'
 import copy, importlib.util, json, os, pathlib, shutil, subprocess, sys
 root, tmp, case = sys.argv[1:]
@@ -1213,8 +1217,43 @@ if case == 'topic-start-no-deps':
     assert aff.changed(rb2) == ['shared.txt'], aff.changed(rb2)
     print(case + ' assertions passed')
     sys.exit(0)
+MULTIWAVE
+cat >> "$TMP/multiwave.py" <<'MULTIWAVE'
 git('switch', '--no-track', '-c', 'topic-a')
 a = commit('a')
+if case in ('shared-path-branch', 'shared-path-review'):
+    # Ordered tasks share a changelog; B has no covering PASS for its later edit.
+    for task in plan['tasks']:
+        task['paths'] = ['CHANGELOG.md']
+    save()
+    a = commit('a changelog', 'CHANGELOG.md')
+    verdict('a', 'review', a)
+    git('switch', 'topic'); git('merge', '--no-ff', '-qm', 'merge a', 'topic-a')
+    git('switch', '--no-track', '-c', 'topic-b')
+    b = commit('b changelog', 'CHANGELOG.md')
+    if case == 'shared-path-review':
+        cli('verdict', str(pf), '--task', 'b', '--phase', 'review', '--sha', b,
+            '--by', 'claude', '--state', 'FAIL', '--note', 'needs fixes')
+    git('switch', 'topic'); git('merge', '--no-ff', '-qm', 'merge b', 'topic-b')
+    head = git('rev-parse', 'HEAD')
+    if case == 'shared-path-review':
+        git('branch', '-D', 'topic-b')
+    assert m.uncovered_changes(plan, reg, plan['tasks'][0], a, head) == ['CHANGELOG.md']
+    row = m.task_status(plan, reg, plan['tasks'][0], len(plan['tasks']))[0]  # status() rows omit the internal 'stale'
+    blocker = next(x for x in m.gate(plan, reg)['blockers'] if x.startswith('a: review is STALE'))
+    for text in (blocker, row['stale']['review'], *[n for n in row['notes'] if n.startswith('review at')]):
+        assert 'CHANGELOG.md (changed by later task b)' in text, text
+        assert 'delta review of a at the integration HEAD' in text, text
+        assert 'dispatch <plan> --task a --phase review --sha ' + head in text, text
+        assert 'verdict <plan> --task a --phase review --sha ' + head in text, text
+        assert "--by <reviewer> --state PASS --note 'delta after b'" in text, text
+    verdict('a', 'review', head, extra=('--note', 'delta after b'))
+    assert m.uncovered_changes(plan, reg, plan['tasks'][0], head, head) == []
+    assert not any(x.startswith('a: review is STALE') for x in m.gate(plan, reg)['blockers'])
+    row = m.task_status(plan, reg, plan['tasks'][0], len(plan['tasks']))[0]  # status() rows omit the internal 'stale'
+    assert not row['stale'].get('review'), row
+    print(case + ' assertions passed')
+    sys.exit(0)
 if case.startswith('stack-'):
     # stacked dispatch: a dependent task starts on its one in-flight dependency's tip, recorded by SHA
     info = m.repo_info(plan, reg, 'fixture')
@@ -6172,6 +6211,10 @@ st_json "status --json: a pending task has lead_report and ready_for_pr null; no
 refute "no integration commits in owned paths: no \"integrated earlier\" note" "no review record: integrated earlier" status "$ST"
 expect "the first Unity task is ready, the second waits for its QA" 0 "note: waits for c1" status "$ST"
 expect "status prints the ready wave and its tasks" 0 "^Ready wave: 1  \(dispatch: a, c1\)" status "$ST"
+expect "resume requires an existing task worktree" 1 "dispatch .* --phase lead.*without --resume" dispatch "$ST" --task a --phase lead --resume --runner orca
+for phase in implement review qa verify; do
+  expect "resume is a usage error outside lead ($phase)" 2 "--resume goes only with --phase lead" dispatch "$ST" --task a --phase "$phase" --resume --runner orca
+done
 git -C "$S" worktree add -q "$TMP/st-a" -b feat/core/st-a develop 2>/dev/null
 st_phase "task branch and worktree without commits: implementing" a implementing '^$'
 expect "a dependency without commits (implementing) is not stackable: a later-wave task lead starts from the base" 0 "worktree add --no-track -b feat/core/st-b .* develop" dispatch "$ST" --task b --phase lead --runner orca
@@ -6242,6 +6285,53 @@ expect "report --body-file records the report at its SHA" 0 "^recorded lead repo
 if jq -e --arg sha "$SD" '.sha == $sha and .task == "a" and (.summary | length) <= 200 and (.summary | endswith("...")) and (.body | contains("second line stays in the body")) and (.at | test("^[0-9]{4}-"))' "$RPG_FACTORY_STATE_DIR/pipeline/st/a__lead-report.json" >/dev/null
 then pass=$((pass + 1)); echo "PASS  the report record keeps SHA, time, a summary capped at 200 characters and the full body"
 else fail=$((fail + 1)); echo "FAIL  report record"; head -c 800 "$RPG_FACTORY_STATE_DIR/pipeline/st/a__lead-report.json"; fi
+# Replacement leads recover reports even when the old terminal died before committing its implementer's work.
+expect "report --subtask durably records the worker report" 0 "recorded subtask report for a/worker-1" report "$ST" --task a --subtask worker-1 --sha "$SA" --body-file "$TMP/lead-report.txt"
+if jq -e --arg sha "$SA" '.task == "a" and .subtask == "worker-1" and .sha == $sha and (.at | test("^[0-9]{4}-")) and (.summary | length) <= 200 and (.body | contains("second line"))' "$RPG_FACTORY_STATE_DIR/pipeline/st/a@worker-1__report.json" >/dev/null
+then pass=$((pass + 1)); echo "PASS  subtask report has the lead report shape plus subtask"
+else fail=$((fail + 1)); echo "FAIL  subtask report shape"; fi
+for sid in '../escape' 'bad/id' '@bad' ''; do
+  expect "report rejects invalid subtask id '$sid'" 2 "--subtask must match" report "$ST" --task a --subtask "$sid" --sha "$SA" --body x
+done
+for n in 1 2 3 4 5 6; do
+  expect "resume fixture records subtask s$n" 0 "recorded subtask report" report "$ST" --task a --subtask "s$n" --sha "$SA" --body "Worker $n report"
+done
+python3 - "$RPG_FACTORY_STATE_DIR/pipeline/st" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+for n in range(1, 7):
+    path = root / f'a@s{n}__report.json'
+    rec = json.loads(path.read_text())
+    rec['at'] = f'2099-01-0{n}T00:00:00Z'
+    path.write_text(json.dumps(rec))
+(root / 'a@s6__implementer.model.json').write_text(json.dumps({'agent': 'codex', 'at': '2099-01-06T00:00:00Z'}))
+PY
+echo pending >> "$TMP/st-a/sa/a.go"
+echo pending > "$TMP/st-a/sa/untracked with spaces.txt"
+expect_spec "resume writes the replacement lead block" 'Resume \(replacement task lead\)' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names the task branch tip" "\"task_branch_tip\": \"$SA\"" dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names the previous lead report" "\"sha\": \"$SD\"" dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names tracked uncommitted paths" 'sa/a.go' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume expands untracked paths and preserves spaces" 'sa/untracked with spaces.txt' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume names the subtask implementer" '"agent": "codex"' dispatch "$ST" --task a --phase lead --resume --runner orca
+expect_spec "resume preserves verdicts and fix round" "The task's verdicts and fix round carry over" dispatch "$ST" --task a --phase lead --resume --runner orca
+pp_spec dispatch "$ST" --task a --phase lead --resume --runner orca
+if python3 - "$SPEC" <<'PY'
+import json, sys
+block = sys.argv[1].replace('\r\n', '\n').split('Resume (replacement task lead)\n', 1)[1]
+context, _ = json.JSONDecoder().raw_decode(block)
+assert [r['subtask'] for r in context['newest_subtask_reports']] == ['s6', 's5', 's4', 's3', 's2'], context
+assert context['subtask_implementers'] == [{'subtask': 's6', 'agent': 'codex', 'at': '2099-01-06T00:00:00Z'}], context
+assert set(context['uncommitted_paths']) == {'sa/a.go', 'sa/untracked with spaces.txt'}, context
+PY
+then pass=$((pass + 1)); echo "PASS  resume keeps only the five newest reports in descending order and implementer provenance"
+else fail=$((fail + 1)); echo "FAIL  resume report ordering and provenance"; fi
+if [ "$(git -C "$TMP/st-a" rev-parse HEAD)" = "$SA" ] && grep -q pending "$TMP/st-a/sa/a.go" && [ -f "$TMP/st-a/sa/untracked with spaces.txt" ]; then
+  pass=$((pass + 1)); echo "PASS  resume preserves HEAD and dirty work"
+else fail=$((fail + 1)); echo "FAIL  resume changed HEAD or dirty work"; fi
+# Restore only the fixture files created by this test so later status cases keep their original candidate.
+git -C "$TMP/st-a" restore -- sa/a.go
+rm "$TMP/st-a/sa/untracked with spaces.txt" "$RPG_FACTORY_STATE_DIR/pipeline/st/a@s6__implementer.model.json"
 st_note "a report at an older commit is shown with the stale marker" a "^lead report: .* @${SD:0:10} First line.*\(stale: task HEAD is ${SA:0:10}\)$"
 st_note "a stale report: READY_FOR_PR: no names both commits" a "^READY_FOR_PR: no \(lead report is for ${SD:0:10}, task HEAD is ${SA:0:10}\)$"
 st_json "status --json: a stale report is lead_report with current false, ready_for_pr names both commits" \
@@ -6397,6 +6487,18 @@ else fail=$((fail + 1)); echo "FAIL  status --json lead report notes schema"; fi
 # the Unity project: tasks run on the integration branch in the main checkout
 gi "$C" checkout -qb feat/core/st develop
 mkdir -p "$C/Assets/C"; echo c > "$C/Assets/C/c.cs"
+echo pending > "$C/resume-unowned.txt"
+pp_spec dispatch "$ST" --task c1 --phase lead --resume --runner orca
+if [ "$RC" = 0 ] && python3 - "$SPEC" <<'PY'
+import json, sys
+block = sys.argv[1].replace('\r\n', '\n').split('Resume (replacement task lead)\n', 1)[1]
+context, _ = json.JSONDecoder().raw_decode(block)
+assert context['uncommitted_paths'] == ['Assets/C/c.cs'], context
+assert context['previous_lead_report'] is None and context['newest_subtask_reports'] == [], context
+PY
+then pass=$((pass + 1)); echo "PASS  no-worktree resume uses the main checkout and limits dirty paths to task ownership"
+else fail=$((fail + 1)); echo "FAIL  no-worktree resume scope"; fi
+rm "$C/resume-unowned.txt"
 st_phase "uncommitted work in the Unity task's paths: implementing" c1 implementing
 gi "$C" add Assets/C; gi "$C" commit -qm "feat: c1"; SC=$(git -C "$C" rev-parse HEAD)
 st_phase "a commit on the integration branch touching the task: candidate" c1 candidate "--task c1 --phase verify --sha $SC"
@@ -6825,6 +6927,69 @@ for case in $MULTIWAVE_CASES; do bg_report "multiwave $case" "multiwave-$case"; 
 case_end multiwave
 fi
 
+if has_case approval-commits; then
+case_start
+echo "-- signed approve-record commits are gate steps"
+if ! command -v ssh-keygen >/dev/null 2>&1; then
+  echo "SKIP  approval-commits: ssh-keygen is missing"
+else
+  AK="$TMP/approval-key"
+  ssh-keygen -q -t ed25519 -N '' -f "$AK"
+  for shape in signed unsigned field rev; do
+    AR="$TMP/approval-$shape"; git init -q -b main "$AR"
+    echo base > "$AR/base"; gi "$AR" add base; gi "$AR" commit -qm base
+    gi "$AR" checkout -qb feat/approval
+    # Nested authoring roots must bind records to the matching prefix and run id.
+    python3 -B - "$AR" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / 'authoring/assetgen/runs/texture-001/run.md'
+p.parent.mkdir(parents=True)
+front = {'kind': 'gen-run', 'id': 'AGEN-texture-001', 'status': 'reviewed', 'spec': {'prompt': 'keep'}}
+p.write_bytes(('---json\n' + json.dumps(front, indent=2) + '\n---\n- Status: reviewed\n').encode())
+PY
+    gi "$AR" add authoring; gi "$AR" commit -qm 'feat: texture'
+    AP=$(plan "approval-$shape" "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"approval-$shape\",\"title\":\"Approval\",\"topic\":\"feat/approval\",\"repos\":{\"r\":{\"path\":\"$AR\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t\",\"repo\":\"r\",\"objective\":\"texture\",\"paths\":[\"authoring/assetgen/\"],\"acceptance\":[\"reviewed\"]}]}")
+    AS=$(git -C "$AR" rev-parse HEAD)
+    python3 -B "$P" verdict "$AP" --task t --phase review --sha "$AS" --by codex --state PASS >/dev/null
+    python3 -B "$P" verdict "$AP" --task integration:r --phase qa --sha "$AS" --by codex --state PASS >/dev/null
+    python3 -B - "$ROOT" "$AR" "$shape" <<'PY'
+import json, pathlib, sys
+sys.path.insert(0, sys.argv[1] + '/scripts/assetgen')
+import approval
+root = pathlib.Path(sys.argv[2])
+run = root / 'authoring/assetgen/runs/texture-001'
+if sys.argv[3] == 'field':
+    p = run / 'run.md'
+    p.write_bytes(p.read_bytes().replace(b'"keep"', b'"changed"'))
+result = approval.approve_record(str(run), 'Fixture Person', today='2026-01-01')
+if sys.argv[3] == 'rev':
+    p = pathlib.Path(result['approval'])
+    record = json.loads(p.read_text())
+    record['rev'] = '0' * 40
+    p.write_text(json.dumps(record) + '\n')
+PY
+    gi "$AR" add authoring
+    if [ "$shape" = unsigned ]; then gi "$AR" -c commit.gpgsign=false commit -qm 'chore: approve'
+    else gi "$AR" -c gpg.format=ssh -c user.signingkey="$AK" commit -S -qm 'chore: approve'; fi
+    if [ "$shape" = signed ]; then
+      refute "approval: signed status-only change keeps review current in status" "review at .*STALE" status "$AP"
+      refute "approval: signed change keeps review current at gate" "t: review is STALE" gate "$AP" --no-run-checks
+      refute "approval: signed record is not stray" "changes outside every task's owned paths" gate "$AP" --no-run-checks
+      expect "approval: integration QA still needs the approval HEAD" 1 "BLOCKER r: QA is STALE" gate "$AP" --no-run-checks
+    else
+      expect "approval: $shape keeps review stale in status" 0 "review at .*STALE" status "$AP"
+      expect "approval: $shape keeps review stale at gate" 1 "BLOCKER t: review is STALE" gate "$AP" --no-run-checks
+      expect "approval: $shape record is stray" 1 "changes outside every task's owned paths: authoring/approvals/AGEN-texture-001/" gate "$AP" --no-run-checks
+    fi
+    python3 -B "$P" verdict "$AP" --task integration:r --phase qa --sha "$(git -C "$AR" rev-parse HEAD)" --by codex --state PASS >/dev/null
+    if [ "$shape" = signed ]; then
+      expect "approval: signed approval with fresh integration QA clears the gate" 0 "^Gate: READY_FOR_PR" gate "$AP" --no-run-checks
+    fi
+  done
+fi
+case_end approval-commits
+fi
+
 if has_case gate-merge; then
 case_start
 echo "-- gate after a merge of the default branch"
@@ -7136,6 +7301,83 @@ gn_build gn-evil 1 evil
 expect "gate-merge: an edit inside a task branch's sync merge commit keeps the earlier review STALE" 1 "BLOCKER ta: review is STALE - owned paths changed after .*own/a.txt" gate "$GXP" --no-run-checks
 gn_build gn-topic 1 topic
 expect "gate-merge: a direct post-review topic edit keeps the earlier review STALE" 1 "BLOCKER ta: review is STALE - owned paths changed after .*own/a.txt" gate "$GXP" --no-run-checks
+
+# gate grades the fast checks of a repo whose tasks own paths of two domains: one run-checks call per domain (run-checks.py
+# refuses the paths of several domains), the rows merged; a single-domain repo keeps its one call
+cat > "$TMP/gate-domains.py" <<'GATE_DOMAINS'
+import importlib.util, json, os, pathlib, subprocess, sys
+root, tmp = sys.argv[1:]
+spec = importlib.util.spec_from_file_location('gd_pipeline', root + '/scripts/factory-pipeline.py')
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+reg = json.loads(pathlib.Path(root + '/registry.json').read_text())
+work = pathlib.Path(tmp) / 'gate-domains'; work.mkdir()
+repo = work / 'repo'; repo.mkdir()
+os.environ['RPG_FACTORY_STATE_DIR'] = str(work / 'state')
+def git(*args):
+    p = subprocess.run(['git', '-C', str(repo), '-c', 'user.name=test', '-c', 'user.email=t@t', *args], capture_output=True, text=True)
+    assert p.returncode == 0, (args, p.stderr)
+    return p.stdout.strip()
+git('init', '-q', '-b', 'main')
+(repo / 'README.md').write_text('base\n'); git('add', '.'); git('commit', '-qm', 'base')
+topic = 'feat/vfx/gd'
+git('switch', '-q', '--no-track', '-c', topic)
+def plan_of(*paths):
+    tasks = [{'id': 't%d' % i, 'repo': 'authoring', 'objective': 'o', 'paths': [p], 'acceptance': ['a']} for i, p in enumerate(paths)]
+    return {'schema': m.SCHEMA, 'id': 'gd', 'title': 'GD', 'topic': topic, 'repos': {'authoring': {'path': str(repo), 'base': 'main'}},
+            'tasks': tasks, '_path': str(work / 'plan.json')}
+real_run, calls = m.subprocess.run, []
+def domain_of(path):
+    return 'assetgen' if path.startswith('assetgen/') else 'vfx'
+def fake_run(argv, *a, **k):
+    if not any(str(x).endswith('run-checks.py') for x in argv):
+        return real_run(argv, *a, **k)
+    paths = argv[argv.index('--paths') + 1:]
+    calls.append(paths)
+    domains = sorted({domain_of(p) for p in paths})
+    if len(domains) > 1:  # what run-checks.py does on an AMBIGUOUS routing
+        return subprocess.CompletedProcess(argv, 2, '', 'usage: --paths belong to more than one domain (assetgen, vfx)')
+    if mode['bad'] == domains[0]:
+        return subprocess.CompletedProcess(argv, 0, 'not json', 'boom')
+    state = 'FAIL' if mode['fail'] == domains[0] else 'PASS'
+    rows = [{'check': domains[0] + '-lint', 'tier': 'fast', 'state': state}, {'check': 'shared-fast', 'tier': 'fast', 'state': 'PASS'},
+            {'check': domains[0] + '-review', 'tier': 'extended', 'state': 'HUMAN_REQUIRED'}]
+    return subprocess.CompletedProcess(argv, 0, json.dumps({'checks': rows}), '')
+m.subprocess.run = fake_run
+mode = {'bad': None, 'fail': None}
+def gate(*paths):
+    del calls[:]
+    return m.gate(plan_of(*paths), reg)
+two = ('vfx/specs/a.md', 'assetgen/runs/x.json', 'vfx/specs/b.md')
+g = gate(*two)
+assert not any('more than one domain' in b or 'run-checks --status failed' in b for b in g['blockers']), g
+assert sorted(sorted(c) for c in calls) == [['assetgen/runs/x.json'], ['vfx/specs/a.md', 'vfx/specs/b.md']], calls
+assert not any('fast checks not PASS' in b for b in g['blockers']), g
+assert any(n.endswith('open (report them): vfx-review HUMAN_REQUIRED, assetgen-review HUMAN_REQUIRED') for n in g['notes']), g
+assert not any('shared-fast' in n for n in g['notes']), g
+# one failing fast check of one domain blocks, naming only that check once
+mode['fail'] = 'assetgen'
+bad = [b for b in gate(*two)['blockers'] if 'fast checks not PASS' in b]
+assert len(bad) == 1 and bad[0].endswith('assetgen-lint FAIL') and 'vfx-lint' not in bad[0], bad
+# a group whose run-checks prints no JSON blocks, naming the group's domain
+mode.update(fail=None, bad='assetgen')
+bad = [b for b in gate(*two)['blockers'] if 'run-checks --status failed' in b]
+assert len(bad) == 1 and 'run-checks --status failed (assetgen): boom' in bad[0], bad
+# a single-domain repo keeps one call with every path, and the failure text without a domain label
+mode.update(bad='vfx')
+bad = [b for b in gate('vfx/specs/a.md', 'vfx/specs/b.md')['blockers'] if 'run-checks --status failed' in b]
+assert calls == [['vfx/specs/a.md', 'vfx/specs/b.md']] and len(bad) == 1 and 'run-checks --status failed: boom' in bad[0], (calls, bad)
+# the grouping itself: unrouted-lead paths join the first group, jq failure falls back to the single call
+assert m.paths_by_domain(reg, 'authoring', list(two)) == [('vfx', ['vfx/specs/a.md', 'vfx/specs/b.md']), ('assetgen', ['assetgen/runs/x.json'])]
+real_static = m.static_resolve
+m.static_resolve = lambda *a: (None, 'jq unavailable')
+assert m.paths_by_domain(reg, 'authoring', list(two)) == [('', list(two))]
+m.static_resolve = real_static
+print('gate-domains assertions passed')
+GATE_DOMAINS
+python3 -B "$TMP/gate-domains.py" "$ROOT" "$TMP" > "$TMP/gate-domains.out" 2>&1
+if [ $? -eq 0 ] && grep -q "gate-domains assertions passed" "$TMP/gate-domains.out"
+then pass=$((pass + 1)); echo "PASS  gate-merge: a repo whose tasks own paths of two domains is graded with one run-checks call per domain, rows merged; a single-domain repo keeps one call"
+else fail=$((fail + 1)); echo "FAIL  gate-merge: a two-domain repo gate must call run-checks once per domain"; cat "$TMP/gate-domains.out"; fi
 
 case_end gate-merge
 fi

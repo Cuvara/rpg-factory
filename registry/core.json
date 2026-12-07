@@ -1282,7 +1282,7 @@
     },
     {
       "id": "design-review",
-      "rule": "A maintainer reviews and accepts a design artifact before it becomes approved; agents never approve their own proposals."
+      "rule": "A maintainer reviews and accepts a design artifact before it becomes approved; no agent approves on its own, and only after the maintainer's explicit yes does the run lead record the approval."
     },
     {
       "id": "art3d-visual-review",
@@ -1290,11 +1290,19 @@
     },
     {
       "id": "vfx-visual-review",
-      "rule": "A person judges the look, readability, overdraw and frame time of an effect in Play mode before it is accepted; agents never record this review, and those four criteria stay HUMAN_REQUIRED in every check."
+      "rule": "A person judges the look, readability, overdraw and frame time of an effect in Play mode before it is accepted; those four criteria stay HUMAN_REQUIRED in every check. No agent records the review on its own: after the person's explicit yes in chat the run lead runs approval.py approve-record --artifact and the SSH-signed commit with the person's key."
+    },
+    {
+      "id": "vfx-reference-approval",
+      "rule": "A person approves an effect's reference board before it grades the effect; no agent approves on its own. After the person's explicit yes in chat the run lead runs approval.py approve-record --reference and the SSH-signed commit with the person's key."
+    },
+    {
+      "id": "vfx-artifact-approval",
+      "rule": "A person approves a vfx-style profile, a vfx-direction or a vfx-spec before it binds an effect; no agent approves on its own. After the person's explicit yes in chat the run lead runs approval.py approve-record --artifact and the SSH-signed commit with the person's key."
     },
     {
       "id": "assetgen-approval",
-      "rule": "A person approves a generation run (gen-run) before its images become a production source in another domain; agents never approve, including their own generations."
+      "rule": "A person approves a generation run (gen-run) before its images become a production source in another domain; no agent approves on its own, including its own generations. After the person's explicit yes in chat the run lead runs assetgen.py approve-record and makes the SSH-signed commit with the person's key."
     }
   ],
   "contracts": [],

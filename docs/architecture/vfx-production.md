@@ -4,8 +4,9 @@ How one visual effect goes from an approved style profile to a reviewed delivery
 part, and what stays with a person. This page is the overview; each fact has one canonical copy that it links to:
 
 - Rules and steps of the lead: `skills/vfx/SKILL.md` and `skills/vfx/references/production-loop.md`.
-- Technology of the engine leg: `skills/vfx-graph/SKILL.md` and its references (`recipe-format.md`, `capture.md`,
-  `vfxgraph-review.md`).
+- Technology of the engine leg: `skills/vfx-graph/SKILL.md` and its references (`recipe-format.md` with its sections
+  "VFX Graph rules" and "Runtime API", `capture.md`, `critique.md`). Craft knowledge of the lead: `skills/vfx/references/`
+  (`techniques.md` for layers, timing and the authoring method; `style-profile.md` with its section "Style bible").
 - Domain rules, checks and gates: [VFX domain](domains/vfx.md).
 - The plan engine: `scripts/vfx/vfx_plan.py` with its rules in `scripts/vfx/data/plan.json`
   (`/rpg-factory:vfx-plan`).
@@ -34,7 +35,7 @@ the capture step includes the lint) and gives each a state (`DONE`, `IN_PROGRESS
 | Step | What happens | Output | Tool or verb |
 |---|---|---|---|
 | 1. Style profile | The project's one binding `vfx-style` profile: palette and colour ramps per element, HDR bands per importance tier, phase timing ratios, texture conventions, budgets, the capture viewing conditions and the asset-gen style for textures. A person approves it. | `vfx/style/<profile>.md` | `scripts/vfx/vfx_style.py show` |
-| 2. Textures | Effect textures are generated through `rpg-factory:asset-gen` with a vfx purpose (`vfx-flipbook`, `vfx-noise-tileable`, `vfx-trail`, `vfx-sprite`) and the profile's `assetgen_style`. A person approves each gen-run (gate `assetgen-approval`). | approved gen-runs in `assetgen/runs/`, cited in the spec's `sources` | handoff `assetgen-to-vfx` |
+| 2. Textures | Each spec texture row resolves through the kind table `scripts/vfx/data/texture-sources.json` (the ladder: [production-loop.md](../../skills/vfx/references/production-loop.md), section "Texture sources"): data kinds are procedural only, shape kinds procedural first, organic kinds by an `rpg-factory:asset-gen` gen-run (vfx purposes `vfx-flipbook`, `vfx-trail`, `vfx-sprite`, `vfx-albedo-variation`) with the profile's `assetgen_style`. A person approves each gen-run (gate `assetgen-approval`). | procedural provenance (texgen or `editor-procedural:<kind>`) or approved gen-runs in `assetgen/runs/`, cited in the spec's `sources` | `vfx_plan.py` textures step; handoff `assetgen-to-vfx` |
 | 3. Recipe | The approved spec, profile and gen-run IDs go to the Engineering leg, which writes `<Name>.vfxrecipe.json` (`cuvara.vfx-recipe/1`), builds `<Name>.vfx` next to it and imports the textures. | `Effects/<Name>/` in UnityVFX | handoff `vfx-spec-to-impl`; `Tools~/vfxcli.py build`, `import-texture`, `inspect` |
 | 4. Capture | The built effect plays in the agent-owned Sandbox at the profile's camera, lighting and seed. | `contact-sheet.png`, one PNG per sample, `stats.json` (`cuvara.vfx-capture/1`) | `Tools~/vfxcli.py capture` |
 | 5. Lint | The recipe, the inspect result and `stats.json` are graded against the profile: per-rule `PASS`, `FAIL`, `WARN` or `NOT_AVAILABLE` rows. The result is saved as `vfx-lint.json` next to `stats.json`. | `rpg-factory.vfx-lint/1` | `scripts/vfx/vfx_style.py lint`, `/rpg-factory:vfx-lint` |
@@ -60,9 +61,14 @@ Sandbox editor; the `vfx` lead reads the evidence it produces.
 ## What stays `HUMAN_REQUIRED`
 
 - **Contact-sheet and Play-mode review.** Look, readability, overdraw and frame time of an effect. Gate
-  `vfx-visual-review`; agents never record this review ([VFX domain](domains/vfx.md), section "Quality rules").
-- **Approvals.** A person approves the style profile, each texture gen-run (`assetgen-approval`), the spec and the
-  `vfx-asset` record. Agents never create approval records.
+  `vfx-visual-review`; no agent records this review on its own: after the person's explicit yes the run lead runs
+  `approval.py approve-record --artifact` and makes the SSH-signed commit with the person's key
+  ([VFX domain](domains/vfx.md), section "Quality rules").
+- **Approvals.** A person approves the style profile, the reference board (gate `vfx-reference-approval`, recorded with
+  `approval.py approve-record --reference`), each texture gen-run (`assetgen-approval`, `assetgen.py approve-record --run`),
+  the spec and the `vfx-asset` record. No agent approves on its own and approval records are immutable: only after the person's
+  explicit yes in chat does the run lead run `approve-record` and make the SSH-signed commit with the owner's key
+  (`skills/vfx/SKILL.md`, section "Rules").
 - **Editor runs without an editor.** Build, capture and the editor tests need Unity and the global `unity-mcp-cli`.
   Without them the verbs exit 3 and the step is `NOT_RUN` with the command it would run, never `PASS`
   (`skills/vfx-graph/SKILL.md`, section "Tools"). Where a tool or file is missing, a check reports `NOT_AVAILABLE`.

@@ -1,0 +1,377 @@
+[
+  {
+    "label": "negative High gpu_ms.p50",
+    "path": [
+      "quality_tiers",
+      "High",
+      "gpu_ms",
+      "p50"
+    ],
+    "value": -1,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative High gpu_ms.p95",
+    "path": [
+      "quality_tiers",
+      "High",
+      "gpu_ms",
+      "p95"
+    ],
+    "value": -1,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Medium gpu_ms.p50",
+    "path": [
+      "quality_tiers",
+      "Medium",
+      "gpu_ms",
+      "p50"
+    ],
+    "value": -1,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Medium gpu_ms.p95",
+    "path": [
+      "quality_tiers",
+      "Medium",
+      "gpu_ms",
+      "p95"
+    ],
+    "value": -1,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Low gpu_ms.p50",
+    "path": [
+      "quality_tiers",
+      "Low",
+      "gpu_ms",
+      "p50"
+    ],
+    "value": -1,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Low gpu_ms.p95",
+    "path": [
+      "quality_tiers",
+      "Low",
+      "gpu_ms",
+      "p95"
+    ],
+    "value": -1,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative High overdraw.p50",
+    "path": [
+      "quality_tiers",
+      "High",
+      "overdraw",
+      "p50"
+    ],
+    "value": -1,
+    "row": "budget-overdraw",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative High overdraw.p99",
+    "path": [
+      "quality_tiers",
+      "High",
+      "overdraw",
+      "p99"
+    ],
+    "value": -1,
+    "row": "budget-overdraw",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Medium overdraw.p50",
+    "path": [
+      "quality_tiers",
+      "Medium",
+      "overdraw",
+      "p50"
+    ],
+    "value": -1,
+    "row": "budget-overdraw",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Medium overdraw.p99",
+    "path": [
+      "quality_tiers",
+      "Medium",
+      "overdraw",
+      "p99"
+    ],
+    "value": -1,
+    "row": "budget-overdraw",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Low overdraw.p50",
+    "path": [
+      "quality_tiers",
+      "Low",
+      "overdraw",
+      "p50"
+    ],
+    "value": -1,
+    "row": "budget-overdraw",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "negative Low overdraw.p99",
+    "path": [
+      "quality_tiers",
+      "Low",
+      "overdraw",
+      "p99"
+    ],
+    "value": -1,
+    "row": "budget-overdraw",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "out-of-range luminance.core = -0.1",
+    "path": [
+      "luminance",
+      "core"
+    ],
+    "value": -0.1,
+    "row": "value-structure",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.core = 1.1",
+    "path": [
+      "luminance",
+      "core"
+    ],
+    "value": 1.1,
+    "row": "value-structure",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.fringe = -0.1",
+    "path": [
+      "luminance",
+      "fringe"
+    ],
+    "value": -0.1,
+    "row": "value-structure",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.fringe = 1.1",
+    "path": [
+      "luminance",
+      "fringe"
+    ],
+    "value": 1.1,
+    "row": "value-structure",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.mean_lit = -0.1",
+    "path": [
+      "luminance",
+      "mean_lit"
+    ],
+    "value": -0.1,
+    "row": "brightness-area",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.mean_lit = 1.1",
+    "path": [
+      "luminance",
+      "mean_lit"
+    ],
+    "value": 1.1,
+    "row": "brightness-area",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.lit_fraction = -0.1",
+    "path": [
+      "luminance",
+      "lit_fraction"
+    ],
+    "value": -0.1,
+    "row": "brightness-area",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.lit_fraction = 1.1",
+    "path": [
+      "luminance",
+      "lit_fraction"
+    ],
+    "value": 1.1,
+    "row": "brightness-area",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.near_white_threshold = -0.1",
+    "path": [
+      "luminance",
+      "near_white_threshold"
+    ],
+    "value": -0.1,
+    "row": "white-reserved",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.near_white_threshold = 1.1",
+    "path": [
+      "luminance",
+      "near_white_threshold"
+    ],
+    "value": 1.1,
+    "row": "white-reserved",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.near_white_fraction = -0.1",
+    "path": [
+      "luminance",
+      "near_white_fraction"
+    ],
+    "value": -0.1,
+    "row": "white-reserved",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.near_white_fraction = 1.1",
+    "path": [
+      "luminance",
+      "near_white_fraction"
+    ],
+    "value": 1.1,
+    "row": "white-reserved",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.near_white_outside_core_fraction = -0.1",
+    "path": [
+      "luminance",
+      "near_white_outside_core_fraction"
+    ],
+    "value": -0.1,
+    "row": "white-reserved",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range luminance.near_white_outside_core_fraction = 1.1",
+    "path": [
+      "luminance",
+      "near_white_outside_core_fraction"
+    ],
+    "value": 1.1,
+    "row": "white-reserved",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range color share = -0.1",
+    "path": [
+      "colors",
+      0,
+      "share"
+    ],
+    "value": -0.1,
+    "row": "palette-values",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "out-of-range color share = 1.1",
+    "path": [
+      "colors",
+      0,
+      "share"
+    ],
+    "value": 1.1,
+    "row": "palette-values",
+    "requirement": "a finite number in [0, 1]"
+  },
+  {
+    "label": "invalid draw_calls = -1",
+    "path": [
+      "quality_tiers",
+      "Low",
+      "draw_calls"
+    ],
+    "value": -1,
+    "row": "tier-parity",
+    "requirement": "an integer >= 0"
+  },
+  {
+    "label": "invalid draw_calls = 1.5",
+    "path": [
+      "quality_tiers",
+      "Low",
+      "draw_calls"
+    ],
+    "value": 1.5,
+    "row": "tier-parity",
+    "requirement": "an integer >= 0"
+  },
+  {
+    "label": "negative histogram count",
+    "path": [
+      "luminance",
+      "histogram",
+      0
+    ],
+    "value": -1,
+    "row": "golden-histogram",
+    "requirement": "non-negative counts"
+  },
+  {
+    "label": "invalid GPU type None",
+    "path": [
+      "quality_tiers",
+      "High",
+      "gpu_ms",
+      "p95"
+    ],
+    "value": null,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "invalid GPU type True",
+    "path": [
+      "quality_tiers",
+      "High",
+      "gpu_ms",
+      "p95"
+    ],
+    "value": true,
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  },
+  {
+    "label": "invalid GPU type 0.2",
+    "path": [
+      "quality_tiers",
+      "High",
+      "gpu_ms",
+      "p95"
+    ],
+    "value": "0.2",
+    "row": "budget-gpu-ms",
+    "requirement": "a finite number >= 0"
+  }
+]

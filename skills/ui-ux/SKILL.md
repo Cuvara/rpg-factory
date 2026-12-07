@@ -61,13 +61,13 @@ Use CORE artifact lint and trace checks plus the UI plugin.
 
 ## Human gates
 
-Independent review, approval, gameplay binding, and visual acceptance remain human decisions; agents never create approval records.
+Independent review, approval, gameplay binding, and visual acceptance remain human decisions. An approval record is written only by the run lead, after the owner's explicit yes in chat; never by hand and never without that yes. No agent approves on its own.
 
 ## Failure and recovery
 
 - Rejected artifacts recover through a new draft revision, then normal proposal and review. Never jump lifecycle states.
 - Missing upstream data blocks authoring of affected bindings; record `blocked_by` and a reason. Refresh `upstream` revisions and revalidate after source changes.
-- Request independent review before reviewed status. Approval, gameplay binding, and visual acceptance remain human decisions; agents never create approval records.
+- Request independent review before reviewed status. Approval, gameplay binding, and visual acceptance remain human decisions; only the run lead writes an approval record, after the owner's explicit yes in chat.
 
 ## Report additions
 

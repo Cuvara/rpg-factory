@@ -40,7 +40,20 @@
     },
     "checks": [
       "vfx-lint"
-    ]
+    ],
+    "critique": {
+      "path": "Captures/FireBolt/seed-1234-gameplay-dusk/critique.json",
+      "sha256": "55998da18fe44f6f04e3f6d55f405376cc2b95254c1e57b853029259a7af5b3c"
+    },
+    "lint": {
+      "state": "WARN",
+      "report_hash": "69d2e67e66f8c4e9276d07ce8c26102bb65ba55d51caff2fe5321aa63277ce3c"
+    },
+    "capture": {
+      "stats_hash": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a",
+      "seed": 1234,
+      "alive_peak": 300
+    }
   },
   "source_rev": "0000000000000000000000000000000000000000"
 }

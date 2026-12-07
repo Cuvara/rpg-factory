@@ -34,13 +34,14 @@
                                           resolve prints a summary, --verbose adds the field sources
   vfx-plan [--json] [--effect ID] [--root DIR] [--project DIR] [--style FILE] [--spec ID|FILE] [--asset ID|FILE]
            [--gen-run ID]... [--captures DIR] [--lint FILE] <request...>
-                                          scripts/vfx/vfx_plan.py: the five production steps of one VFX effect
-                                          (style, textures, recipe, capture, record), what is missing, next
+                                          scripts/vfx/vfx_plan.py: the eight production steps of one VFX effect
+                                          (style, look-target, compose, capture, critic, lint, review, record), what is missing, next
                                           steps (exit 3 = NEEDS_CONTEXT)
-  vfx-lint [--json] --style FILE --recipe FILE [--inspect FILE] [--stats FILE] [--spec FILE]
+  vfx-lint [--json] --style FILE --recipe FILE [--inspect FILE] [--stats FILE] [--spec FILE] [--golden DIR]
                                           scripts/vfx/vfx_style.py lint, read-only: a recipe against the vfx-style
                                           profile; a relative --style/--spec resolves under the authoring repo;
-                                          --out/--output/--write refused; exit 1 = a FAIL, 3 = input missing
+                                          --golden supplies anchor histograms; --out/--output/--write refused;
+                                          exit 1 = a FAIL, 3 = input missing
   help [--json]                           every command with its arguments, an example, the Claude form
                                           (/rpg-factory:<verb>) and the Codex form (python3 -B ...)
 
@@ -322,7 +323,10 @@ def cmd_assetgen(raw):
                 "scripts/assetgen/assetgen.py directly)" % args[0]
                 if args and args[0] in ("promote-anchor", "reject") else
                 " (approve-record writes a person's approval record: the asset-gen skill runs it only on that person's "
-                "explicit word, with scripts/assetgen/assetgen.py directly)"
+                "explicit word, with scripts/assetgen/assetgen.py directly; approved reference boards: "
+                "scripts/assetgen/approval.py approve-record --reference FILE; the owner's approval of a document, "
+                "gate vfx-visual-review of a vfx-asset: scripts/assetgen/approval.py approve-record --artifact FILE, "
+                "which also accepts vfx-style, vfx-direction and vfx-spec documents, gate vfx-artifact-approval)"
                 if args and args[0] == "approve-record" else
                 " (publish uploads to ComfyUI: the asset-gen skill runs scripts/assetgen/assetgen.py directly)"
                 if args and args[0] == "publish" else "")
@@ -344,7 +348,7 @@ def cmd_assetgen(raw):
 
 VFX_VERBS = ("vfx-plan", "vfx-lint")
 VFX_PLAN_VALUE_OPTS = ("--effect", "--root", "--project", "--style", "--spec", "--asset", "--gen-run", "--captures", "--lint")
-VFX_LINT_VALUE_OPTS = ("--style", "--recipe", "--inspect", "--stats", "--spec")
+VFX_LINT_VALUE_OPTS = ("--style", "--recipe", "--inspect", "--stats", "--spec", "--golden")
 VFX_WRITING_OPTS = ("--out", "--output", "--write")
 
 
@@ -611,10 +615,10 @@ VERBS = [  # help: one entry per verb; read_only is False only where the verb ru
     {"verb": "vfx-plan", "args": "[--json] [--effect <id>] [--root <authoring>] [--project <dir>] [--style <file>] [--spec <id|file>] "
                                  "[--asset <id|file>] [--gen-run <id>]... [--captures <dir>] [--lint <file>] <request>",
      "read_only": True, "example": "vfx-plan --json --effect fire-burst --project C:/Game/Packages/vfx",
-     "summary": "VFX production plan: state of the five steps (style, textures, recipe, capture, record) of one effect and what is missing"},
-    {"verb": "vfx-lint", "args": "[--json] --style <profile> --recipe <file> [--inspect <file>] [--stats <file>] [--spec <file>]",
-     "read_only": True, "example": "vfx-lint --style vfx/styles/house.md --recipe FireBurst.vfxrecipe.json --json",
-     "summary": "lint one VFX recipe against the project's vfx-style profile (read-only; refuses --out); a relative --style or --spec resolves under the authoring repo"},
+     "summary": "VFX production plan: state of the eight steps (style, look-target, compose, capture, critic, lint, review, record) of one effect and what is missing"},
+    {"verb": "vfx-lint", "args": "[--json] --style <profile> --recipe <file> [--inspect <file>] [--stats <file>] [--spec <file>] [--golden <dir>]",
+     "read_only": True, "example": "vfx-lint --style vfx/styles/house.md --recipe FireBurst.vfxrecipe.json --golden vfx/golden/fire-burst --json",
+     "summary": "lint one VFX recipe against the project's vfx-style profile (read-only; --golden supplies anchor histograms for golden-histogram); a relative --style or --spec resolves under the authoring repo"},
     {"verb": "help", "args": "[--json]", "read_only": True, "example": "help --json",
      "summary": "this list; no slash command - agents and Codex discover the commands here"},
 ]

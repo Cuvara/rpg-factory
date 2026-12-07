@@ -4878,7 +4878,7 @@
       "responsibility": "AI image generation: the game layer of asset-gen purposes, styles and ComfyUI workflow templates, and generation run records (gen-run) with prompt, reviews, QA and output hashes.",
       "depends_on": [],
       "rules": [
-        "Approval of a gen-run is human-only (gate assetgen-approval): an agent runs assetgen.py approve-record only on the person's explicit word (quoted), never approves on its own, and the person commits run.md and the approval record in one signed commit.",
+        "Approval of a gen-run is human-only (gate assetgen-approval): no agent approves on its own; after the person's explicit yes in chat (quoted in the report) the run lead runs assetgen.py approve-record and commits run.md and the approval record in one SSH-signed commit with the person's key.",
         "The prompt and image reviews come from a model other than the prompt author; a same-model review is an explicit SAME_MODEL fallback, never a silent pass.",
         "No credentials, endpoints or provider URLs in templates or run records; the ComfyUI node reads its own credentials."
       ],
@@ -5080,7 +5080,7 @@
       "responsibility": "Game design approvals/ authoring artifacts.",
       "depends_on": [],
       "rules": [
-        "Human-only immutable approval records; agents never write or modify approvals."
+        "Immutable approval records; agents never modify them and never approve on their own. After the person's explicit yes the run lead records the approval with approve-record."
       ],
       "generated": [],
       "tools": [],
@@ -6386,7 +6386,7 @@
     },
     {
       "id": "design-review",
-      "rule": "A maintainer reviews and accepts a design artifact before it becomes approved; agents never approve their own proposals."
+      "rule": "A maintainer reviews and accepts a design artifact before it becomes approved; no agent approves on its own, and only after the maintainer's explicit yes does the run lead record the approval."
     },
     {
       "id": "art3d-visual-review",
@@ -6394,11 +6394,19 @@
     },
     {
       "id": "vfx-visual-review",
-      "rule": "A person judges the look, readability, overdraw and frame time of an effect in Play mode before it is accepted; agents never record this review, and those four criteria stay HUMAN_REQUIRED in every check."
+      "rule": "A person judges the look, readability, overdraw and frame time of an effect in Play mode before it is accepted; those four criteria stay HUMAN_REQUIRED in every check. No agent records the review on its own: after the person's explicit yes in chat the run lead runs approval.py approve-record --artifact and the SSH-signed commit with the person's key."
+    },
+    {
+      "id": "vfx-reference-approval",
+      "rule": "A person approves an effect's reference board before it grades the effect; no agent approves on its own. After the person's explicit yes in chat the run lead runs approval.py approve-record --reference and the SSH-signed commit with the person's key."
+    },
+    {
+      "id": "vfx-artifact-approval",
+      "rule": "A person approves a vfx-style profile, a vfx-direction or a vfx-spec before it binds an effect; no agent approves on its own. After the person's explicit yes in chat the run lead runs approval.py approve-record --artifact and the SSH-signed commit with the person's key."
     },
     {
       "id": "assetgen-approval",
-      "rule": "A person approves a generation run (gen-run) before its images become a production source in another domain; agents never approve, including their own generations."
+      "rule": "A person approves a generation run (gen-run) before its images become a production source in another domain; no agent approves on its own, including its own generations. After the person's explicit yes in chat the run lead runs assetgen.py approve-record and makes the SSH-signed commit with the person's key."
     }
   ],
   "contracts": [
@@ -7491,7 +7499,12 @@
         "assetgen-to-vfx"
       ],
       "may_own_feature_state": false,
-      "approvers": [],
+      "approvers": [
+        {
+          "principal": "CuongND",
+          "ssh_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINH9iu/UWMKRlc82+xY2H3gHGWsx8YrQe48/qTbdfVw2"
+        }
+      ],
       "quality_plugin": "scripts/checks/domains/assetgen.py",
       "reviewers": []
     },
@@ -7590,7 +7603,9 @@
         "asset-manifest"
       ],
       "human_gates": [
-        "vfx-visual-review"
+        "vfx-visual-review",
+        "vfx-artifact-approval",
+        "vfx-reference-approval"
       ],
       "handoffs": [
         "assetgen-to-vfx",
@@ -7600,15 +7615,32 @@
         "vfx-spec-to-impl"
       ],
       "may_own_feature_state": false,
-      "approvers": [],
+      "approvers": [
+        {
+          "principal": "CuongND",
+          "ssh_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINH9iu/UWMKRlc82+xY2H3gHGWsx8YrQe48/qTbdfVw2"
+        }
+      ],
       "quality_plugin": "scripts/checks/domains/vfx.py",
       "engineering_event_ids": [
         "vfx.showcase.chain-lightning",
-        "vfx.showcase.ground-slam"
+        "vfx.showcase.ground-slam",
+        "GAME_EVENT_TYPE_ABILITY_CAST",
+        "GAME_EVENT_TYPE_PROJECTILE_HIT",
+        "GAME_EVENT_TYPE_DAMAGE",
+        "GAME_EVENT_TYPE_HEAL",
+        "GAME_EVENT_TYPE_STATUS_APPLIED",
+        "GAME_EVENT_TYPE_STATUS_REMOVED"
       ],
       "engineering_event_descriptions": {
         "vfx.showcase.chain-lightning": "Showcase trigger of the UnityVFX Samples~/Showcase scene for the chain lightning effect; not a gameplay binding.",
-        "vfx.showcase.ground-slam": "Showcase trigger of the UnityVFX Samples~/Showcase scene for the ground slam effect; not a gameplay binding."
+        "vfx.showcase.ground-slam": "Showcase trigger of the UnityVFX Samples~/Showcase scene for the ground slam effect; not a gameplay binding.",
+        "GAME_EVENT_TYPE_ABILITY_CAST": "wire.proto enum GameEventType: the source successfully cast ability_id when the cast resolves on the server.",
+        "GAME_EVENT_TYPE_PROJECTILE_HIT": "wire.proto enum GameEventType: a projectile owned by source hit target; any damage is carried separately as a DAMAGE event.",
+        "GAME_EVENT_TYPE_DAMAGE": "wire.proto enum GameEventType: target took amount damage from source, with amount representing damage applied after mitigation.",
+        "GAME_EVENT_TYPE_HEAL": "wire.proto enum GameEventType: target was healed amount by source.",
+        "GAME_EVENT_TYPE_STATUS_APPLIED": "wire.proto enum GameEventType: source applied status effect_id to target; amount is the stack count after applying.",
+        "GAME_EVENT_TYPE_STATUS_REMOVED": "wire.proto enum GameEventType: status effect_id ended on target, whether expired, cleansed, or replaced."
       },
       "reviewers": []
     }
@@ -10972,7 +11004,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-artifact-approval"
+          ]
         },
         "in-implementation": {
           "needs_trace": [
@@ -11085,7 +11119,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-artifact-approval"
+          ]
         },
         "in-implementation": {
           "needs_trace": [
@@ -11201,7 +11237,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-visual-review"
+          ]
         },
         "in-implementation": {
           "needs_trace": [
@@ -11317,7 +11355,9 @@
       },
       "requirements": {
         "approved": {
-          "approval_when_binding": true
+          "approval_when_binding": [
+            "vfx-artifact-approval"
+          ]
         },
         "in-implementation": {
           "needs_trace": [

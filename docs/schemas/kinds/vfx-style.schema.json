@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "VFX style profile (vfx-style) spec",
-  "description": "The spec body of a vfx-style artifact: one per project, binding (binding_values true), stored under the authoring repo's vfx/style/. It fixes the look and the limits every effect of the project is graded against by scripts/vfx/vfx_style.py lint: palette and colour ramps per element, HDR intensity bands per importance tier, phase timing ratios, texture conventions, allowed outputs, blend modes and shaders, per-platform budgets, the capture viewing conditions and the asset-gen style the effect textures are generated with. Field values are compared with the com.cuvara.vfx recipe (cuvara.vfx-recipe/1), inspect output (cuvara.vfx-inspect/1) and capture statistics (cuvara.vfx-capture/1, mirror: docs/schemas/vfx-capture.schema.json).",
+  "description": "The spec body of a vfx-style artifact: one per project, binding (binding_values true), stored under the authoring repo's vfx/style/. It fixes the look and the limits every effect of the project is graded against by scripts/vfx/vfx_style.py lint: palette and colour ramps per element, HDR intensity bands per importance tier, phase timing ratios, texture conventions, allowed outputs, blend modes and shaders, per-platform budgets, the capture viewing conditions and the asset-gen style the effect textures are generated with. Field values are compared with the com.cuvara.vfx recipe (cuvara.vfx-recipe/1), inspect output (cuvara.vfx-inspect/1) and capture statistics (cuvara.vfx-capture/1, mirror: docs/schemas/vfx-capture.schema.json). The optional fields layer_count, value_structure, white_reserved, value_bands, brightness_area, perf_budgets and golden feed the capture v2 lint rows (scripts/vfx/vfx_lint_rules.py); a profile without one of them leaves its row NOT_AVAILABLE.",
   "type": "object",
   "required": [
     "purpose",
@@ -78,6 +78,15 @@
         },
         "ambient": {
           "$ref": "#/$defs/intensity_band"
+        },
+        "order": {
+          "type": "array",
+          "const": [
+            "primary",
+            "secondary",
+            "ambient"
+          ],
+          "description": "Importance tiers in strictly decreasing intended brightness: primary > secondary > ambient. Schema fixes the declared order, not cross-field numeric band inequalities (bands may overlap); verify actual brightness in capture review."
         }
       }
     },
@@ -104,6 +113,52 @@
           "type": "number",
           "minimum": 0,
           "description": "largest difference between the sum of the phase seconds and meta.duration_seconds"
+        },
+        "max_dissipation_to_build_up_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Maximum dissipation duration divided by build-up duration (anticipation + impact). At most 1 enforces the intended dissipation <= build-up relation. Actual phase durations, including any extra phases, require review; schema cannot compare sibling duration values."
+        },
+        "loop": {
+          "type": "object",
+          "required": [
+            "phases",
+            "onset_seconds",
+            "period_seconds",
+            "fade_out_seconds",
+            "max_fade_out_to_build_up_ratio"
+          ],
+          "additionalProperties": false,
+          "description": "Loop timing (style profile rev 3 rule 'Loop timing'): a looping effect, whose recipe meta.phases are exactly onset, sustain, fade-out in this order, is graded by these seconds bands instead of the one-shot share bands above (anticipation, impact, dissipation), which stay the grade of a one-shot effect. The sustain phase seconds are one loop period. The schema fixes the shape, not the sibling inequalities: the lint rule timing-loop compares the recipe phases with the bands and with the ratio.",
+          "properties": {
+            "phases": {
+              "type": "array",
+              "const": [
+                "onset",
+                "sustain",
+                "fade-out"
+              ],
+              "description": "Phase names of a looping recipe, in this order; a recipe or spec with exactly these phases is a loop."
+            },
+            "onset_seconds": {
+              "$ref": "#/$defs/seconds_band",
+              "description": "Fade-in: seconds of the onset phase."
+            },
+            "period_seconds": {
+              "$ref": "#/$defs/seconds_band",
+              "description": "Loop period: seconds of the sustain phase (one period). The minimum is above 0."
+            },
+            "fade_out_seconds": {
+              "$ref": "#/$defs/seconds_band",
+              "description": "Seconds of the fade-out phase."
+            },
+            "max_fade_out_to_build_up_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Maximum fade-out seconds divided by the build-up (onset seconds + one sustain period)."
+            }
+          }
         }
       }
     },
@@ -225,8 +280,10 @@
           "enum": [
             "gameplay",
             "close",
-            "side"
-          ]
+            "side",
+            "client"
+          ],
+          "description": "capture camera; client is the IndieRPGMMOAdventure gameplay camera: follow offset (0, 10, -8) looking at the target, perspective, vertical FOV 60, near 0.3, far 1000"
         },
         "lighting": {
           "enum": [
@@ -239,6 +296,138 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295
+        }
+      }
+    },
+    "layer_count": {
+      "type": "object",
+      "required": [
+        "primary",
+        "secondary",
+        "ambient"
+      ],
+      "additionalProperties": false,
+      "description": "number of render layers (capture v2 quality_tiers.<highest captured tier>.layers) an effect of each importance tier may have; lint row layer-count",
+      "properties": {
+        "primary": {
+          "$ref": "#/$defs/count_band"
+        },
+        "secondary": {
+          "$ref": "#/$defs/count_band"
+        },
+        "ambient": {
+          "$ref": "#/$defs/count_band"
+        }
+      }
+    },
+    "value_structure": {
+      "type": "object",
+      "required": [
+        "min_core_to_fringe_ratio"
+      ],
+      "additionalProperties": false,
+      "description": "value structure: the core reads brighter than its fringe; lint row value-structure (capture v2 luminance.core and luminance.fringe)",
+      "properties": {
+        "min_core_to_fringe_ratio": {
+          "type": "number",
+          "minimum": 1,
+          "description": "smallest core luminance divided by fringe luminance"
+        }
+      }
+    },
+    "white_reserved": {
+      "type": "object",
+      "required": [
+        "max_near_white_fraction"
+      ],
+      "additionalProperties": false,
+      "description": "near-white is reserved: a small share of the lit pixels, and only in the core; lint row white-reserved (capture v2 luminance.near_white_fraction and near_white_outside_core_fraction)",
+      "properties": {
+        "max_near_white_fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "largest share of the lit pixels that may be near-white"
+        },
+        "max_outside_core_fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "largest share of the lit pixels that may be near-white outside the core; default 0"
+        }
+      }
+    },
+    "value_bands": {
+      "type": "array",
+      "minItems": 1,
+      "description": "value bands in luma Y' (Rec.709 coefficients on the sRGB-encoded channels, 0..1) every sampled colour of the capture falls in, greys and other achromatic colours too; lint row palette-values (capture v2 colors)",
+      "items": {
+        "$ref": "#/$defs/value_band"
+      }
+    },
+    "brightness_area": {
+      "type": "object",
+      "required": [
+        "primary",
+        "secondary",
+        "ambient"
+      ],
+      "additionalProperties": false,
+      "description": "brightness budget per importance tier: mean lit luminance times the lit share of the frame (capture v2 luminance.mean_lit * luminance.lit_fraction) at or under max; lint row brightness-area",
+      "properties": {
+        "primary": {
+          "$ref": "#/$defs/brightness_cap"
+        },
+        "secondary": {
+          "$ref": "#/$defs/brightness_cap"
+        },
+        "ambient": {
+          "$ref": "#/$defs/brightness_cap"
+        }
+      }
+    },
+    "perf_budgets": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "GPU time and overdraw budget per target platform id and quality tier (High, Medium, Low: the tiers of com.cuvara.vfx effect files); lint rows budget-gpu-ms (capture v2 quality_tiers.<tier>.gpu_ms.p95, graded on the capture's gpu_platform only) and budget-overdraw (quality_tiers.<tier>.overdraw.p99, graded on every platform)",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "High": {
+            "$ref": "#/$defs/perf_cell"
+          },
+          "Medium": {
+            "$ref": "#/$defs/perf_cell"
+          },
+          "Low": {
+            "$ref": "#/$defs/perf_cell"
+          }
+        }
+      }
+    },
+    "golden": {
+      "type": "object",
+      "required": [
+        "max_histogram_distance"
+      ],
+      "additionalProperties": false,
+      "description": "golden anchors: the luma histograms of approved effects (<dir>/<anchor id>/histogram.json, rpg-factory.vfx-luma-histogram/1, aggregate.bins); lint row golden-histogram grades the total variation distance of the capture histogram to the nearest anchor",
+      "properties": {
+        "max_histogram_distance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "largest total variation distance (0 identical, 1 disjoint) to the nearest golden anchor"
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "folder of the golden anchors, relative to the profile file (for example ../golden for vfx/golden/); lint --golden overrides it"
         }
       }
     },
@@ -278,10 +467,93 @@
         "ramp": {
           "type": "array",
           "minItems": 2,
-          "description": "colour names of this element in over-life order (birth to death)",
+          "description": "colour names of this element in ramp_order order: over-life (birth to death, the default) or luminance (ascending luma, see ramp_order)",
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "ramp_order": {
+          "enum": [
+            "over-life",
+            "luminance"
+          ],
+          "default": "over-life",
+          "description": "What the order of ramp means. over-life (default when absent): the ramp reads birth to death. luminance: the ramp is a gradient map for a texture used as luminance only, listing the colours by strictly ascending Rec. 709 luma Y' of the sRGB hex; the over-life order is the ramp read backwards. A luminance ramp that is not strictly ascending in luma FAILs (vfx_style.py)."
+        },
+        "saturation_order": {
+          "type": "array",
+          "const": [
+            "core",
+            "body",
+            "edge"
+          ],
+          "description": "Spatial roles in increasing saturation order: core <= body <= edge, independent of the temporal ramp. Actual palette saturation and spatial placement require capture review."
+        },
+        "color_budget": {
+          "type": "object",
+          "required": [
+            "dominant",
+            "secondary",
+            "accent"
+          ],
+          "additionalProperties": false,
+          "description": "60/30/10 colour shares in percent (sum 100); each role names a colour in this element. Colour membership and measured coverage require review.",
+          "properties": {
+            "dominant": {
+              "type": "object",
+              "required": [
+                "color",
+                "share"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "share": {
+                  "type": "number",
+                  "const": 60
+                }
+              }
+            },
+            "secondary": {
+              "type": "object",
+              "required": [
+                "color",
+                "share"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "share": {
+                  "type": "number",
+                  "const": 30
+                }
+              }
+            },
+            "accent": {
+              "type": "object",
+              "required": [
+                "color",
+                "share"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "share": {
+                  "type": "number",
+                  "const": 10
+                }
+              }
+            }
           }
         }
       }
@@ -293,6 +565,25 @@
         "max"
       ],
       "additionalProperties": false,
+      "properties": {
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "seconds_band": {
+      "type": "object",
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "description": "A band in seconds, min <= max (the schema cannot compare siblings; vfx_style.py checks it).",
       "properties": {
         "min": {
           "type": "number",
@@ -370,6 +661,79 @@
           "type": "integer",
           "minimum": 0,
           "description": "largest sum of the estimated GPU bytes of the effect's textures (inspect totals.texture_bytes)"
+        }
+      }
+    },
+    "count_band": {
+      "type": "object",
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "value_band": {
+      "type": "object",
+      "required": [
+        "name",
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "brightness_cap": {
+      "type": "object",
+      "required": [
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "perf_cell": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "max_gpu_ms_p95": {
+          "type": "number",
+          "minimum": 0,
+          "description": "largest GPU milliseconds per frame, p95"
+        },
+        "max_overdraw_p99": {
+          "type": "number",
+          "minimum": 0,
+          "description": "largest overdraw per pixel, p99 over the frames"
         }
       }
     }

@@ -1,0 +1,21 @@
+{
+  "schema": "rpg-factory.vfx-reference/1",
+  "id": "fire-bolt-anticipation-fixture",
+  "effect": "fire-bolt",
+  "phase": "anticipation",
+  "source_url": "https://example.invalid/fixture",
+  "retrieved": "2026-11-30",
+  "license": "test fixture, never shipped",
+  "status": "approved",
+  "note": "Synthetic planner fixture, not a production reference.",
+  "frames": [
+    {
+      "file": "frame.png",
+      "url": "https://example.invalid/frame.png",
+      "sha256": "a38a4ff7320a3d8764ac959b264f15e335360d7c1e23a0627dee7f366c95c58f",
+      "width": 1,
+      "height": 1,
+      "what_it_shows": "Synthetic phase fixture"
+    }
+  ]
+}

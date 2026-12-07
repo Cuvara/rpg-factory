@@ -1,0 +1,9 @@
+{
+  "artifact": "fire-bolt-anticipation-fixture",
+  "gate": "vfx-reference-approval",
+  "scope": "vfx",
+  "rev": "7bb61adccd2e09633e3061928459d12b79889ead",
+  "date": "2026-11-30",
+  "by": "Fixture Person",
+  "note": "Synthetic reference approval fixture; not a production approval."
+}

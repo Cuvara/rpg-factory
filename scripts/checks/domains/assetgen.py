@@ -41,6 +41,22 @@ A gen-run is <authoring>/assetgen/runs/<run_id>/run.md, written by scripts/asset
                        style inputs it graded with (style_binding = runfiles.qa_style_binding of spec.json and the run's
                        anchor copies: style ref, effective style data hash, family, anchor copy hashes), else FAIL as
                        stale (re-run qa and manifest); a report without style_binding counts as stale.
+                       Import crop: the one exception to the PASS rule is a png-size FAIL that is the ONLY non-PASS row
+                       (besides style WARN/NOT_AVAILABLE) of the original qa.json, with qa state FAIL, no other problem
+                       and every binding above intact, when the run records an import crop (the generator answered
+                       another aspect than the purpose accepts; the crop is import evidence, never an output). It
+                       grades WARN, never PASS, naming the original size, the source output, the crop box and
+                       review/import-crop-qa.json, when ALL hold: review/import-crop-box.json, review/import-crop.png and
+                       review/import-crop-qa.json exist; the box names the failing output as source with its recorded
+                       sha256, cropped_png review/import-crop.png and cropped_sha256 = the SHA-256 of that file, a crop_box
+                       {x, y, w, h} inside the source size, and the PNG decodes to w x h; the crop QA is PASS, lists
+                       exactly one output whose sha256 is the crop's, has a PASS row for every non-style check and every
+                       purpose-required check (no FAIL row), carries the run's purpose_sha256 and requested size when it
+                       records them, and png-size re-graded here on the crop (scripts/assetgen/qa.py check_size) against
+                       the purpose qa.size block and the run's requested size is PASS. Any other failure, and every
+                       invalid or partial crop (a hash that differs, a crop QA that is not PASS, a missing file, a box
+                       outside the source, a wrong crop size), FAILS with the reason named. Nothing is written: qa.json
+                       and the original output stay the graded evidence.
   gen-run-outputs      outputs recorded, inside the run directory and under outputs/, on disk, sha256 equal; discarded
                        outputs have a reason and matching bytes under outputs-rejected/ in spec.trace.discarded. No
                        unrecorded PNGs in either directory (previews/ is never listed: preview files are not deliverables).
@@ -96,30 +112,32 @@ REVIEW_FILES = {"prompt": "review-prompt.json", "image": "review-image.json"}
 CLAUDE_REVIEW = "review-image-claude.json"
 REVIEW_TIERS = ROOT / "scripts" / "assetgen" / "data" / "review-tiers.json"
 KNOWN_NODES = ROOT / "scripts" / "assetgen" / "data" / "known-nodes.json"
+IMPORT_CROP = {"box": "review/import-crop-box.json", "png": "review/import-crop.png", "qa": "review/import-crop-qa.json"}
 _engine = {}
 _review_tiers = []
+# plain-name imports of an engine module that engine() binds to the private copies while it loads the module
+_SIBLINGS = {"stylelock": ("layers",), "imaging": ("png",), "qa": ("consistency", "imaging", "png", "pixelgrid", "runfiles")}
 
 
 def engine(name):
     """scripts/assetgen/<name>.py (layers: the resolver; runfiles: evidence rules; stylelock: anchors and style refs;
-    graphstyle: the workflow style guide),
-    loaded once under a private name. stylelock's `import layers` is bound to the private layers module for the load
-    only, so sys.modules keeps no engine module under its plain name."""
+    graphstyle: the workflow style guide; png: the decoder; qa: the output grading),
+    loaded once under a private name. The sibling modules a module imports by plain name (_SIBLINGS) are bound to their
+    private copies for the load only, so sys.modules keeps no engine module under its plain name."""
     if name not in _engine:
         spec = importlib.util.spec_from_file_location("assetgen_" + name, ROOT / "scripts" / "assetgen" / (name + ".py"))
         module = importlib.util.module_from_spec(spec)
-        if name == "stylelock":
-            saved = sys.modules.get("layers")
-            sys.modules["layers"] = engine("layers")
-            try:
-                spec.loader.exec_module(module)
-            finally:
-                if saved is None:
-                    del sys.modules["layers"]
-                else:
-                    sys.modules["layers"] = saved
-        else:
+        needs = {n: engine(n) for n in _SIBLINGS.get(name, ())}
+        saved = {n: sys.modules.get(n) for n in needs}
+        sys.modules.update(needs)
+        try:
             spec.loader.exec_module(module)
+        finally:
+            for n, old in saved.items():
+                if old is None:
+                    del sys.modules[n]
+                else:
+                    sys.modules[n] = old
         _engine[name] = module
     return _engine[name]
 
@@ -166,6 +184,116 @@ def sha256_file(path):
         for block in iter(lambda: f.read(1 << 16), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def read_object(path):
+    """The JSON object in a file, or None (unreadable, not JSON, not an object)."""
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def import_crop(resolve, source, source_sha, source_size, purpose_qa, purpose_sha, size, required):
+    """The recorded import crop of a run whose original output `source` (recorded sha256 source_sha, (width, height)
+    source_size from qa.json) fails only png-size. None: the run records no crop (none of the three files exists).
+    Else (fails, warn): fails name every reason the crop does not hold (nothing else is waived), warn is the text of the
+    waived png-size FAIL when it holds. The crop files are read, never written."""
+    paths = {key: resolve(rel) for key, rel in IMPORT_CROP.items()}
+    present = {key: p is not None and p.is_file() for key, p in paths.items()}
+    if not any(present.values()):
+        return None
+    lead = "import crop of %s not accepted: " % source
+    missing = [IMPORT_CROP[key] for key in IMPORT_CROP if not present[key]]
+    if missing:
+        return [lead + "%s is missing (the crop needs %s)" % (", ".join(missing), ", ".join(IMPORT_CROP.values()))], None
+    fails = []
+    box = read_object(paths["box"])
+    if box is None:
+        return [lead + "%s is not a JSON object" % IMPORT_CROP["box"]], None
+    if box.get("source") != source:
+        fails.append("%s names source %r, the output that fails png-size is %s" % (IMPORT_CROP["box"], box.get("source"), source))
+    if box.get("source_sha256") != source_sha:
+        fails.append("%s source_sha256 %s differs from the recorded sha256 of %s (%s)"
+                     % (IMPORT_CROP["box"], box.get("source_sha256"), source, source_sha))
+    if box.get("cropped_png") != IMPORT_CROP["png"]:
+        fails.append("%s cropped_png is %r, expected %s" % (IMPORT_CROP["box"], box.get("cropped_png"), IMPORT_CROP["png"]))
+    crop_sha = sha256_file(paths["png"])
+    if box.get("cropped_sha256") != crop_sha:
+        fails.append("%s cropped_sha256 %s differs from the SHA-256 of %s (%s)"
+                     % (IMPORT_CROP["box"], box.get("cropped_sha256"), IMPORT_CROP["png"], crop_sha))
+    cb = box.get("crop_box")
+    cw = ch = None
+    if not isinstance(cb, dict) or not all(is_int(cb.get(k)) for k in ("x", "y", "w", "h")):
+        fails.append("%s crop_box is not {x, y, w, h} integers" % IMPORT_CROP["box"])
+    else:
+        x, y, cw, ch = cb["x"], cb["y"], cb["w"], cb["h"]
+        if x < 0 or y < 0 or cw <= 0 or ch <= 0 or x + cw > source_size[0] or y + ch > source_size[1]:
+            fails.append("crop box x=%d y=%d w=%d h=%d is not inside the %dx%d source %s"
+                         % (x, y, cw, ch, source_size[0], source_size[1], source))
+    png = engine("png")
+    img = None
+    try:
+        img = png.decode(str(paths["png"]))
+    except (png.Invalid, png.Unsupported) as exc:
+        fails.append("%s cannot be decoded: %s" % (IMPORT_CROP["png"], exc))
+    if img is not None and cw is not None and (img.width, img.height) != (cw, ch):
+        fails.append("%s is %dx%d, the crop box is %dx%d" % (IMPORT_CROP["png"], img.width, img.height, cw, ch))
+    cqa = read_object(paths["qa"])
+    if cqa is None:
+        fails.append("%s is not a JSON object" % IMPORT_CROP["qa"])
+    else:
+        fails += crop_qa_problems(cqa, crop_sha, purpose_sha, size, required)
+    if img is not None:
+        verdict, reasons = engine("qa").check_size(img, purpose_qa.get("size", {"mode": "any"}), size)
+        if verdict != "PASS":
+            fails.append("png-size of %s re-graded against the purpose and requested size %s is %s: %s"
+                         % (IMPORT_CROP["png"], size, verdict, "; ".join(reasons)))
+    if fails:
+        return [lead + f for f in fails], None
+    return [], ("png-size of the original output %s (%dx%d) is FAIL; waived by the recorded import crop: crop box x=%d y=%d "
+                "w=%d h=%d, crop %dx%d %s, %s PASS (png-size re-graded PASS on the crop against the unchanged purpose "
+                "and requested size %s); qa.json and the output stay the graded evidence"
+                % (source, source_size[0], source_size[1], cb["x"], cb["y"], cw, ch, img.width, img.height, IMPORT_CROP["png"],
+                   IMPORT_CROP["qa"], size))
+
+
+def crop_qa_problems(cqa, crop_sha, purpose_sha, size, required):
+    """What review/import-crop-qa.json lacks as the QA of the crop PNG (hash crop_sha): state PASS, one output entry with
+    that hash, a PASS row for every non-style check and every purpose-required check, no FAIL row, and, when it records
+    them, the purpose hash and requested size of the run."""
+    name, problems = IMPORT_CROP["qa"], []
+    if cqa.get("state") != "PASS":
+        problems.append("%s state is %s, not PASS" % (name, cqa.get("state")))
+    entries = [o for o in cqa.get("outputs") or [] if isinstance(o, dict)]
+    if len(entries) != 1 or entries[0].get("sha256") != crop_sha:
+        problems.append("%s must list exactly one output whose sha256 is the crop PNG's %s (found %s)"
+                        % (name, crop_sha, ", ".join(str(o.get("sha256")) for o in entries) or "none"))
+    if "purpose_sha256" in cqa and cqa["purpose_sha256"] != purpose_sha:
+        problems.append("%s was graded with another purpose qa block (purpose_sha256 %s, the run records %s)"
+                        % (name, cqa["purpose_sha256"], purpose_sha))
+    if "requested_size" in cqa and cqa["requested_size"] != size:
+        problems.append("%s was graded for requested size %r, the run requests %r" % (name, cqa["requested_size"], size))
+    rows = [r for r in cqa.get("results") or [] if isinstance(r, dict)]
+    if len(entries) == 1:
+        path = entries[0].get("path")
+        other = sorted({str(r.get("output")) for r in rows if r.get("output") != path})
+        if other:
+            problems.append("%s has rows for other outputs: %s" % (name, ", ".join(other)))
+        mine = [r for r in rows if r.get("output") == path]
+        bad = ["%s %s" % (r.get("check"), r.get("state")) for r in mine
+               if r.get("state") == "FAIL" or (r.get("state") != "PASS" and not str(r.get("check", "")).startswith("style-"))]
+        if bad:
+            problems.append("%s rows are not PASS: %s" % (name, ", ".join(bad)))
+        lacking = [c for c in required if not any(r.get("check") == c and r.get("state") == "PASS" for r in mine)]
+        if lacking:
+            problems.append("%s lacks a PASS row for the required check(s) %s" % (name, ", ".join(lacking)))
+    return problems
 
 
 def check(artifact, ctx):
@@ -388,7 +516,7 @@ def check(artifact, ctx):
     state = disk.get("state") if disk is not None else None
     all_rows = [r for r in (disk or {}).get("results") or [] if isinstance(r, dict)]
     rows = [r for r in all_rows if not (str(r.get("check", "")).startswith("style-") and r.get("state") in ("WARN", "NOT_AVAILABLE"))]
-    required, problems = None, []
+    required, problems, crop_warns = None, [], []
     rec_purpose = spec.get("purpose") if isinstance(spec.get("purpose"), dict) else {}
     if purpose is None:
         todo.append("spec.json is missing from the run directory; the purpose's required QA checks are unknown")
@@ -421,8 +549,10 @@ def check(artifact, ctx):
                         if (was or {}).get(k) != (now or {}).get(k)] or ["style_lock"]
                 fails.append("qa.json was graded with other style inputs (%s differ from spec.json and the run's "
                              "anchor copies); re-run qa and manifest" % ", ".join(what))
+        qa_todo = None
         if state != "PASS":
-            todo.append("QA is %s; run assetgen.py qa until it reports PASS, then manifest" % (state or "missing"))
+            qa_todo = "QA is %s; run assetgen.py qa until it reports PASS, then manifest" % (state or "missing")
+            todo.append(qa_todo)
         for path in recorded:
             mine = [r for r in rows if r.get("output") == path]
             bad = ["%s %s" % (r.get("check"), r.get("state")) for r in mine if r.get("state") != "PASS"]
@@ -438,6 +568,23 @@ def check(artifact, ctx):
         stale = sorted({str(r.get("output")) for r in all_rows} - set(recorded) - {"outputs/"})
         if stale:
             fails.append("QA results name outputs that are not recorded: " + ", ".join(stale))
+        # an import crop waives a png-size FAIL only when it is the one thing the QA reports (qa state FAIL, one non-PASS
+        # row besides style WARN/NOT_AVAILABLE, no other problem or failure); anything else grades as without a crop
+        failing = [r for r in rows if r.get("state") != "PASS"]
+        if (state == "FAIL" and not fails and required is not None and len(failing) == 1 and failing[0].get("check") == "png-size"
+                and failing[0].get("state") == "FAIL" and failing[0].get("output") in recorded
+                and problems == ["QA of %s: png-size FAIL" % failing[0].get("output")]):
+            source = failing[0]["output"]
+            entry = next((o for o in disk.get("outputs") or [] if isinstance(o, dict) and o.get("path") == source), {})
+            if is_int(entry.get("width")) and is_int(entry.get("height")):
+                crop = import_crop(resolve, source, recorded[source], (entry["width"], entry["height"]),
+                                   purpose["data"].get("qa", {}), rec_purpose.get("sha256"), size, required)
+                if crop is not None:
+                    crop_fails, crop_warn = crop
+                    fails += crop_fails
+                    if crop_warn:
+                        problems, crop_warns = [], [crop_warn]
+                        todo.remove(qa_todo)
         if state == "PASS" and (problems or any(r.get("state") != "PASS" for r in rows)):
             fails.append("qa.json claims PASS but contradicts its own rows: " + ("; ".join(problems) or "a row is not PASS"))
         else:
@@ -445,7 +592,7 @@ def check(artifact, ctx):
     style_warns = ["style consistency %s: %s %s%s" % (r.get("output"), r.get("check"), r.get("state"),
                                                        " (%s)" % "; ".join(map(str, r.get("reasons") or [])) if r.get("reasons") else "")
                    for r in all_rows if str(r.get("check", "")).startswith("style-") and r.get("state") == "WARN"]
-    grade("gen-run-qa", fails, todo, style_warns)
+    grade("gen-run-qa", fails, todo, crop_warns + style_warns)
 
     prov = artifact.get("provenance") if isinstance(artifact.get("provenance"), dict) else {}
     gen = spec.get("generation") if isinstance(spec.get("generation"), dict) else {}
@@ -612,7 +759,8 @@ def pending_approval(authoring, run_id):
 def anchor_problems(rec, stylelock, ctx, authoring):
     """(fails, warns, human) of one anchor record: well formed, a person approved it, image bytes, source gen-run
     approved in the engine view (run.md status) and by its signed approval. A retired anchor only warns. An approval
-    record that is on disk but not committed or not signed is HUMAN_REQUIRED (the person commits and signs it), the
+    record that is on disk but not committed or not signed is HUMAN_REQUIRED (the run lead commits it SSH-signed with
+    the person's key after their explicit yes), the
     grade the trace check gives."""
     data, fails, warns, human = rec["data"], [], [], []
     aid = rec["id"]
@@ -657,7 +805,8 @@ def anchor_problems(rec, stylelock, ctx, authoring):
                 pending = pending_approval(authoring, source)
                 if pending and (not pending[1] or state in ("missing", "untrusted")):
                     human.append("anchor %s: the approval of source gen-run AGEN-%s is present but not committed/signed (%s): "
-                                 "the person commits run.md and the record in one signed commit" % (aid, source, pending[0]))
+                                 "the run lead commits run.md and the record in one SSH-signed commit with the person's key after their "
+                                 "explicit yes in chat" % (aid, source, pending[0]))
                 else:
                     fails.append("anchor %s: the approval of source gen-run AGEN-%s is %s (%s)" % (
                         aid, source, state, "; ".join((verdict or {}).get("reasons") or [] if isinstance(verdict, dict) else [])))

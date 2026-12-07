@@ -207,9 +207,10 @@ Run directory (<authoring>/assetgen/runs/<run-id>/, run-id = <slug>-NNN, e.g. ir
                       run to proposed. This record makes no measured or quality claim.
   approvals/AGEN-<run-id>/assetgen-approval-<rev>.json  (authoring repo) approve-record --by NAME: a person's approval
                       (approval.approve_record: refuses an agent or model name and names the run records as agents or
-                      reviewers; sets run.md status approved; rev = the git blob id of that run.md). An agent runs it
-                      only on the person's explicit word; the person commits run.md and the record in one SSH-signed
-                      commit whose signer principal is NAME (until then: present but not committed/signed)
+                      reviewers; sets run.md status approved; rev = the git blob id of that run.md). Only the run lead
+                      runs it, after the person's explicit yes in chat (quoted); it then commits run.md and the record
+                      in one SSH-signed commit with the person's key, whose signer principal is NAME (until then:
+                      present but not committed/signed)
 
 finalize (scripts/assetgen/finalize.py): run it after fetch_outputs. Fit pads only alpha-channel outputs with a
 mismatched orientation that pass the size floors, when qa.size.fit is pad and qa.alpha is required; it preserves
@@ -2086,17 +2087,17 @@ def main(argv=None):
             return 1 if counts["FAIL"] else 0
         if a.cmd == "approve-record":
             if not a.by or not a.by.strip():
-                fail("approve-record needs --by NAME: the person who approves the run (an agent runs it only on that "
-                     "person's explicit word)", 2)
+                fail("approve-record needs --by NAME: the person who approves the run (the run lead runs it only after "
+                     "that person's explicit yes in chat)", 2)
             res = approval.approve_record(a.run, a.by, a.note)
             rel = os.path.relpath(res["approval"], os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(a.run)))))
             res = dict(res, run_md=res["run_md"].replace(os.sep, "/"), approval=res["approval"].replace(os.sep, "/"))
             emit(res, a.json, "\n".join([
                 "wrote %s: status approved" % res["run_md"],
                 "wrote %s: %s by %s, rev %s" % (rel.replace(os.sep, "/"), approval.GATE, res["record"]["by"], res["rev"]),
-                "next: %s commits run.md and this record together in one SSH-signed commit (git commit -S) whose signer "
-                "principal is %s; until then the checks report the approval as present but not committed/signed"
-                % (res["record"]["by"], res["record"]["by"]),
+                "next: the run lead commits run.md and this record together in one SSH-signed commit (git commit -S) with %s's "
+                "key, whose signer principal is %s; until then the checks report the approval as present but not "
+                "committed/signed" % (res["record"]["by"], res["record"]["by"]),
                 "do not edit run.md or the record before that commit: the record binds the blob %s of run.md" % res["rev"]]))
             return 0
         if a.cmd == "publish":

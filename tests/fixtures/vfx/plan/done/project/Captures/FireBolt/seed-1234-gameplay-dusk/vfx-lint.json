@@ -17,17 +17,21 @@
    "sha256": "f994b2cbbecfd0304f56ae71073345a01f9be0ef922ae42d9df013d46a43c033"
   },
   "inspect": null,
-  "stats": "project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json",
-  "spec": "authoring/vfx/specs/fire-bolt.md"
+  "stats": {
+   "path": "project/Captures/FireBolt/seed-1234-gameplay-dusk/stats.json",
+   "sha256": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a"
+  },
+  "spec": "authoring/vfx/specs/fire-bolt.md",
+  "golden": null
  },
  "element": "fire",
  "tier": "primary",
  "status": "WARN",
  "counts": {
-  "PASS": 13,
+  "PASS": 17,
   "FAIL": 0,
   "WARN": 2,
-  "NOT_AVAILABLE": 4
+  "NOT_AVAILABLE": 9
  },
  "rows": [
   {
@@ -176,6 +180,69 @@
    "evidence": [
     "duration: recipe 1, spec 1",
     "phases: recipe anticipation 0.1, impact 0.3, dissipation 0.6, spec anticipation 0.1, impact 0.3, dissipation 0.6"
+   ]
+  },
+  {
+   "id": "layer-count",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no layer_count"
+   ]
+  },
+  {
+   "id": "value-structure",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no value_structure"
+   ]
+  },
+  {
+   "id": "white-reserved",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no white_reserved"
+   ]
+  },
+  {
+   "id": "palette-values",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no value_bands"
+   ]
+  },
+  {
+   "id": "brightness-area",
+   "state": "NOT_AVAILABLE",
+   "evidence": [
+    "the profile sets no brightness_area"
+   ]
+  },
+  {
+   "id": "budget-gpu-ms",
+   "state": "PASS",
+   "evidence": [
+    "Synthetic planner fixture: completed budget-gpu-ms"
+   ]
+  },
+  {
+   "id": "budget-overdraw",
+   "state": "PASS",
+   "evidence": [
+    "Synthetic planner fixture: completed budget-overdraw"
+   ]
+  },
+  {
+   "id": "tier-parity",
+   "state": "PASS",
+   "evidence": [
+    "Synthetic planner fixture: completed tier-parity"
+   ]
+  },
+  {
+   "id": "golden-histogram",
+   "state": "PASS",
+   "evidence": [
+    "Synthetic planner fixture: completed golden-histogram"
    ]
   }
  ]

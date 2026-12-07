@@ -3,7 +3,7 @@
  "title": "VFX trail strip",
  "description": "Landscape opaque pure-black strip with one horizontal streak that repeats seamlessly left to right, for trails, ribbons and beams.",
  "handoff_domain": "vfx",
- "default_template": "image-generate",
+ "default_template": "staged-vfx",
  "default_family": "vfx",
  "dimensions": [
   "palette",

@@ -162,7 +162,7 @@
       "responsibility": "Game design approvals/ authoring artifacts.",
       "depends_on": [],
       "rules": [
-        "Human-only immutable approval records; agents never write or modify approvals."
+        "Immutable approval records; agents never modify them and never approve on their own. After the person's explicit yes the run lead records the approval with approve-record."
       ],
       "generated": [],
       "tools": [],

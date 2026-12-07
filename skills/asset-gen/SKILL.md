@@ -21,7 +21,8 @@ verb, the data layers and the run directory). `<A>` is the authoring repo root f
 
 ## Scope
 
-Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purposes,styles,templates}/`, run directories `runs/<run-id>/`, style lock (`project.json`, `styles/<style-id>/` anchors and rejections). Core data (`templates/assetgen/`) changes only through a plugin task. Drives the handoffs `assetgen-to-art2d`, `-art3d`, `-ui` and `-vfx`. Effect textures use the vfx purposes `vfx-flipbook`, `vfx-noise-tileable`, `vfx-trail` and `vfx-sprite` (the vfx-style profile's `assetgen_style`), handed after approval to `rpg-factory:vfx` through `assetgen-to-vfx`.
+Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purposes,styles,templates}/`, run directories `runs/<run-id>/`, style lock (`project.json`, `styles/<style-id>/` anchors and rejections). Core data (`templates/assetgen/`) changes only through a plugin task. Drives the handoffs `assetgen-to-art2d`, `-art3d`, `-ui` and `-vfx`. Effect textures use the vfx purposes `vfx-flipbook`, `vfx-trail`, `vfx-sprite` and `vfx-albedo-variation` (the vfx-style profile's `assetgen_style`), handed after approval to `rpg-factory:vfx` through `assetgen-to-vfx`.
+**VFX art only:** the vfx purposes make art: shapes, flipbooks and albedo variation (`vfx-albedo-variation`). Data maps (noise, erosion, height, normal, flow) never go through AI: they come from the UnityVFX procedural generators with a provenance file (`rpg-factory:vfx-graph`). Which kinds may use asset-gen at all is decided by the kind table: the texture source ladder of `rpg-factory:vfx` (production-loop section "Texture sources") and `scripts/vfx/data/texture-sources.json` (data kinds never, shape kinds only with a recorded reason, organic and albedo kinds by default). `vfx-noise-tileable` is a legacy purpose kept only so existing runs still resolve (its description points at the ladder); never start a new run with it.
 
 ## Workflow delta
 
@@ -85,15 +86,16 @@ Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purpos
    regenerate in a new run directory (next free NNN) with a new prompt review, at most 2 regenerations, then stop and
    report; failed attempts get no `run.md`; `manifest` lists them in `spec.trace.failed_attempts`. A service-caused FAIL
    (`rpg-factory:comfyui` Pitfalls): stop regenerating, `manifest` the last attempt with its QA FAIL visible, report.
-   **Discard:** `assetgen.py discard --run <run> --output N|name --reason TEXT` moves one output to `outputs-rejected/` (never overwrites or deletes), appends `discards.json` and names the stale records (`qa.json`, image reviews: re-run them); it refuses an approved `run.md`, a blank reason and the last output. After a QA FAIL, `finalize --discard-qa-fail` discards the outputs with an output-specific FAIL row and grades the rest again (all failing: nothing discarded). `manifest` records `spec.trace.discarded` and a `- Discarded:` body line, `gen-run-outputs` checks them. `budget` counts `outputs/*.png` only, so a discard frees a slot: never discard to make room.
-   **Pixel grid** (pixel-art style or purpose): `finalize --pixel-grid [--max-colors N]` (2..256, default 16; a structured style palette wins) detects the grid, downsamples to one pixel per cell, binarizes alpha and limits colours; originals in `outputs-raw/pixelgrid/`, record `pixelgrid.json`, QA row `png-pixel-grid` (no grid found: WARN, output untouched); 8-bit PNGs only (others skipped untouched with the reason); `png-size` grades a gridded output at its recorded source size.
-   **Sheet:** `finalize --rows R --cols C` (or `slice --run <run> --rows R --cols C`) slices every output as one sheet at content gutters into `outputs/<stem>-r<R>c<C>.png`; the sheet moves to `sheets/`, `sheet.json` records hashes and boxes. All-or-nothing (a wrong cell count is a FAIL row and writes nothing); a sliced sheet counts as one generation for `budget`; `manifest` adds a `- Sheet:` body line.
+   **Discard, pixel grid, sheet slicing:** `discard`, `finalize --discard-qa-fail`, `--pixel-grid` and `--rows/--cols`
+   follow [references/run-files.md](references/run-files.md) "Finalize options"; never discard to make room.
+   **Import crop:** only when the original fails QA only on `png-size` and a crop of it, with no resize, recolour or regeneration, meets the request; the original, `qa.json`, reviews and approvals are never rewritten and stay the graded evidence. The run records `review/import-crop-box.json` (`source`, `source_size`, `source_sha256`, `crop_box` x/y/w/h, `resize` false, `cropped_png`, `cropped_sha256`), `review/import-crop.png`, `review/import-crop-qa.json` (QA of the crop against the unchanged purpose and requested size: PASS, output `sha256` = crop hash, `purpose_sha256`, `requested_size`) and a "Crop at import" section in `run.md`. `gen-run-qa` then grades the `png-size` FAIL as WARN (original size, crop QA) and re-grades `png-size` on the crop; any other failure, a non-PASS crop QA, a hash mismatch or a missing crop file stays FAIL. A crop never approves a run.
 8. **Record.** `assetgen.py manifest --run <run> [--title T]` writes `run.md` (`gen-run`, status `proposed`); never
    hand-edit it: fix the run, rerun `manifest`. Run the fast checks (validation delta). A person approves (gate below):
-   only on their explicit word, quoted in the report, `assetgen.py approve-record --run <run> --by <their name> [--note
-   T]` writes the approval record and status `approved`; the person commits both in one SSH-signed commit as that name
-   (until then `HUMAN_REQUIRED`), and `manifest` keeps `approved` only while `run.md` stays byte-identical. Then hand
-   off to the lead of `spec.handoff_domain` through its contract (art2d, art3d, ui, vfx: `rpg-factory:art-2d`, `art-3d`,
+   only on their explicit yes in chat, quoted in the report. After that yes the run lead (never a task session, never
+   without the quote) runs `assetgen.py approve-record --run <run> --by <their name> [--note T]` (writes the approval
+   record and status `approved`) and commits `run.md` and the record in one SSH-signed commit (`git commit -S`) with the
+   person's key, whose signer principal is that name (the registered approver `principal`); until then `HUMAN_REQUIRED`.
+   `manifest` keeps `approved` only while `run.md` stays byte-identical. Then hand off to the lead of `spec.handoff_domain` through its contract (art2d, art3d, ui, vfx: `rpg-factory:art-2d`, `art-3d`,
    `ui-ux`, `vfx`) with the gen-run ID, output paths and SHA-256. Before approval the images are concept drafts only.
 9. **Promote** a tuned purpose, style or template into the game layer (`extends` with only the changed fields) only
    when the user asks, then `lint`. **Style lock** (`rpg-factory:asset-style`): `promote-anchor` when a person
@@ -109,15 +111,8 @@ Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purpos
 - comfy-mcp runs only `<run>/workflow.json` rendered from the purpose's template (core or game-layer `extends`), after
   `graph-lint` and a live `validate_workflow`; a `set_workflow_slot` patch or hand edit runs only after a new `render`;
   no free-form graph (gallery templates, `generate_image`): `rpg-factory:comfyui` Idioms "Authoring rule". Never install a pack (`install_node`), download a model (`download_model`, a manual download, the cut-out node's first-run weight) or update ComfyUI without the user's yes: list what is missing and ask, never swap a model silently.
-
-## Generated & protected paths
-
-- `<run>/spec.json`, `workflow.json`, `workflow.ui.json`, `references/anchor-*.png`, `outputs-raw/` (`pixelgrid/`), `outputs-rejected/`, `sheets/`, `raw/`, `previews/`, `defringe.json`, `pixelgrid.json`, `sheet.json`, `discards.json`, `finalize.json`, `qa.json`, `review/*.png` (tile and composite previews), `run.md`: `assetgen.py`.
-- `<run>/review-prompt.json`, `review-image.json`: the reviewer's (`-o` of the printed command); `review-image-claude.json`, `fetch.json`: yours.
-- `<run>/outputs/*.png`: comfy-mcp `fetch_outputs`, then only `finalize` or `discard` (filter to `previews/`, slice, fit, defringe, pixel-grid, embed); the SHA-256 after it is the record.
-- `approvals/AGEN-<run_id>/`: `approve-record` on a person's explicit word; the person commits and signs it.
-- `assetgen/styles/<style-id>/anchors/`: `promote-anchor` writes `proposed`; only a person sets `active`,
-  `approved_by`, `approved_on`. `rejections/`: `reject`, on a person's word.
+- Generated and protected paths (who writes each run file, what only a person sets):
+  [references/run-files.md](references/run-files.md); read it before writing in a run directory.
 
 ## Validation delta
 
@@ -130,8 +125,9 @@ Repo `authoring`, module `authoring.assetgen` (`assetgen/`): game layer `{purpos
 
 ## Human gates
 
-- `assetgen-approval`: a person approves the gen-run; stop at `proposed` and ask. Agents never approve on their own:
-  `approve-record` only on the person's explicit word (quote it), and only the person commits and signs it.
+- `assetgen-approval`: a person approves the gen-run; stop at `proposed` and ask. The decision is the person's and no
+  agent approves on its own: `approve-record` and the SSH-signed commit with the person's key run only after their
+  explicit yes in chat, quoted in the report, and only the run lead runs them; a task session stops at `proposed`.
 - Anchors: a person picks and activates them; `project.json` and a new style version only on the user's request.
 - Generating spends credits on the user's provider; a batch beyond the task's request or over `budget` needs their yes.
 
@@ -151,7 +147,7 @@ Run id and gen-run ID, purpose / style / template with their layer, the prompt, 
 reviewers (SAME_MODEL named), the review tier, tool states (comfy-mcp, codex), outputs (path, size, SHA-256), QA table,
 your visual findings, budget line, regenerations and failed attempt ids, discards (output, reason), finalize (defringe state, pixel-grid state, sheet rows x cols, a FAIL's step), style
 ref, family, override, selected anchors (cross-family named), drift items, publish state, an outdated `comfyui_9router`
-pack, record status, approval (the person's quoted word, committed and signed or not) and handoff target. A local or hybrid run adds the profile (`spec.profile`: id, source), the local models (`spec.generation.local`: checkpoint, LoRAs, hashes or "unverified") and the seed, and states "UNTESTED on RTX 5060" with no VRAM, timing or quality claim until the user confirms.
+pack, record status, approval (the person's quoted yes, committed and signed or not) and handoff target. A local or hybrid run adds the profile (`spec.profile`: id, source), the local models (`spec.generation.local`: checkpoint, LoRAs, hashes or "unverified") and the seed, and states "UNTESTED on RTX 5060" with no VRAM, timing or quality claim until the user confirms.
 
 ## Tools
 

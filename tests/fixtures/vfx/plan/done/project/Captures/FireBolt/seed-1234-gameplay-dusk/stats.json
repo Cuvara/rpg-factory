@@ -41,5 +41,82 @@
     512
   ],
   "probe_interval": 0.05,
-  "settle_frames": 2
+  "settle_frames": 62,
+  "quality_tiers": {
+    "High": {
+      "layers": [
+        {
+          "name": "core",
+          "role": "core"
+        },
+        {
+          "name": "glow",
+          "role": "glow"
+        },
+        {
+          "name": "sparks",
+          "role": "sparks"
+        },
+        {
+          "name": "smoke",
+          "role": "smoke"
+        }
+      ],
+      "gpu_ms": {
+        "p50": 0.4,
+        "p95": 0.6
+      },
+      "overdraw": {
+        "p50": 2.0,
+        "p99": 5.0
+      },
+      "draw_calls": 4
+    },
+    "Medium": {
+      "layers": [
+        {
+          "name": "core",
+          "role": "core"
+        },
+        {
+          "name": "glow",
+          "role": "glow"
+        },
+        {
+          "name": "sparks",
+          "role": "sparks"
+        }
+      ],
+      "gpu_ms": {
+        "p50": 0.3,
+        "p95": 0.45
+      },
+      "overdraw": {
+        "p50": 1.6,
+        "p99": 3.5
+      },
+      "draw_calls": 3
+    },
+    "Low": {
+      "layers": [
+        {
+          "name": "core",
+          "role": "core"
+        },
+        {
+          "name": "glow",
+          "role": "glow"
+        }
+      ],
+      "gpu_ms": {
+        "p50": 0.2,
+        "p95": 0.3
+      },
+      "overdraw": {
+        "p50": 1.2,
+        "p99": 2.5
+      },
+      "draw_calls": 2
+    }
+  }
 }

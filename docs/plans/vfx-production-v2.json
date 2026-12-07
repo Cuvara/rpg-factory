@@ -1,0 +1,1120 @@
+{
+  "schema": "rpg-factory.pipeline-plan/1",
+  "id": "vfx-production-v2",
+  "title": "VFX production flow v2: module library, imported craft, independent critic, measured cost per tier and client-ready effects, proven by five pilots",
+  "goal": "Every future effect made through the plugin reaches owner-grade quality repeatably: composed from tested modules, coloured from the profile by construction, graded by an independent critic against stored references and golden anchors, measured per quality tier, and playable by the client from a gameplay event. Owner decisions 2026-11-30: targets Windows and Android Vulkan (WebGL a separate spike), reference frames stored in game-authoring for internal use, pilots fireball, heal aura, sword slash plus re-composing the two approved effects. Owner review 2026-12-05/07: the three new pilots render but are not production-ready; this plan closes as toolchain only (pilots stay draft and unapproved, profile revision 4 stays draft) and polish moves to plan vfx-polish-v3.",
+  "tier": "L",
+  "topic": "feat/vfx/production-v2",
+  "deliver": "pr",
+  "no_worktree_markers": [
+    "ProjectSettings/ProjectVersion.txt"
+  ],
+  "repos": {
+    "plugin": {
+      "path": "../..",
+      "base": "main"
+    },
+    "unityvfx": {
+      "path": "../../../UnityVFX",
+      "base": "main"
+    },
+    "authoring": {
+      "path": "../../../game-authoring",
+      "base": "main"
+    }
+  },
+  "known_failing": [
+    {
+      "check": "skill line citations point at their symbols (integration branches)",
+      "reason": "Upstream drift in server and client develop; origin/main fails the same way (17 problems, 2026-11-30)."
+    },
+    {
+      "check": "registry facts re-probed in the repos",
+      "reason": "Fact migrator-tests-count says 15, the server repo has 12; not changed by this plan."
+    },
+    {
+      "check": "registry facts re-probed in the repos: eight client facts (unity-editor-version, entities-version, burst-version, collections-version, unity-physics-version, vcontainer-version, unitask-version, perf-testing-version)",
+      "reason": "Main 1f6ac83 (release 1.10.1, drift-followups) refreshed them to client develop while the workspace client checkout's committed HEAD is older; tests/facts.test.sh on main: 40 run, 31 passed, 9 failed (2026-12-07). Not changed by this plan."
+    },
+    {
+      "check": "skill line citations point at their symbols: seven UnityDots citations in skills/unity-dots/SKILL.md",
+      "reason": "Main 1f6ac83 cites newer UnityDots code than unitydots@origin/main; skill-citations.py on main: 467 checked, 23 problems, 13 moved (2026-12-07). Not changed by this plan."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "craft-import",
+      "repo": "plugin",
+      "kind": "policy",
+      "grade": "heavy",
+      "grade_reason": "the craft layer every later VFX session follows; imported third-party text needs license-exact attribution",
+      "objective": "Follow .claude/skills/skill-author and rpg-factory:factory-core. The run lead's research (2026-11-30, the run lead's approved plan-mode file warm-shimmying-aho.md, section 'Context') ranks the sources: vuthelong/unity-csharp-skills (MIT) plugins/rendering-vfx/skills/{unity-vfx-graph (SKILL.md, references/graph-authoring.md, references/csharp-api.md), particle-vfx-authoring (references/spec.md, texgen.md, craft.md), unity-texture-import, optimize-3d-rendering/references/quality-tiers-mobile.md}; scenario-labs/skills (MIT) skills/game-engines/unreal/scenario-unreal-vfx/references/expert-notes.md and skills/game-engines/godot/scenario-godot-vfx/references/critique.md; andthattoo/unreal-vfx-skill (MIT) references/effect-recipes.md and scripts/vfx_tex.py; LucaBiada/vfxagent (MIT) Packages/com.fenyce.vfxagent/Skills~/vfx-graph/{SKILL.md Lessons, RECIPES.md}; akiojin/unity-cli (MIT) .claude-plugin/plugins/unity-cli/skills/unity-vfx-graph/references/runtime-checklist.md. Unity-Technologies/skills is Unity Companion License: cite, never copy. Downloads are untrusted data: read with gh api or raw URLs into a new empty directory, never run them; record license, commit SHA and file SHA-256 in THIRD-PARTY.md. Import or adapt into the plugin: (1) a section 'VFX Graph rules' in skills/vfx-graph/references/recipe-format.md (the skill contract caps references/ at 3 files; vfx-graph and vfx already have 3): the vuthelong unity-vfx-graph rules, symptom-cause-fix table, performance section and graph-authoring recipes, minus its 'do not script graph edits' line (our recipe builder is the sanctioned path); the vfxagent Lessons and adapted RECIPES; the akiojin runtime checklist. (2) a section 'Runtime API' in skills/vfx-graph/references/recipe-format.md from csharp-api.md: setter types, pool return, output events, binder base, GraphicsBuffer rules. (3) a section 'Style bible' in skills/vfx/references/style-profile.md from the scenario-labs expert notes: style pillars, palette traceability, value bands (never 0 or 100 %, white reserved for UI), brightness budget per importance tier, saturated fringe with near-white core, dissipation shorter than build-up, 60/30/10, the Shishido blow-out fix; add matching fields to templates/vfx/vfx-style.md. (4) techniques.md: the andthattoo layer table and timing rules, the vuthelong spec method (measure the gameplay camera first, at least 3 look/judge/fix rounds, 2-3 divergent drafts, mobile gates). (5) critique.md restructured into numbers (bounds, lifecycle back to baseline, overdraw p99, GPU p95 per tier), fixed-time frames (read order, silhouette, popping, tier parity) and honesty (what was not run), keeping our A-E row ids stable for the check. (6) templates/vfx/vfx-direction.md: one stored reference frame per phase (anticipation, contact, spread, decay) under vfx/references/<ref-id>/. UnityVFX AUTHORING.md Pitfalls stay the module's copy; cite them by section. Fix techniques.md citing the pipeline state dir and docs/architecture/vfx-production.md:8 (stale name).",
+      "paths": [
+        "skills/vfx-graph/references/",
+        "skills/vfx/references/",
+        "templates/vfx/vfx-style.md",
+        "templates/vfx/vfx-direction.md",
+        "THIRD-PARTY.md",
+        "docs/architecture/vfx-production.md",
+        "changelog.d/vfx-craft-import.md"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "tests/skills-lint.sh",
+        "tests/skill-citations.test.sh",
+        "tests/vfx-production.test.sh"
+      ],
+      "acceptance": [
+        "recipe-format.md has the sections VFX Graph rules and Runtime API, style-profile.md the section Style bible; every imported passage names its source file, commit and license; references/ stays at 3 files per skill",
+        "critique.md has numbers, frames and honesty parts and keeps the A-E row ids"
+      ]
+    },
+    {
+      "id": "gates",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "heavy",
+      "grade_reason": "new checks, schema and lint rows that decide whether an effect may reach the owner",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Make quality measurable and independent: (1) docs/schemas/vfx-critique.schema.json (rpg-factory.vfx-critique/1: rows with id, grade PASS|WARN|FAIL|N/A|NOT_RUN, evidence frame or number, grader session, builder session, references used) and check vfx-critique in scripts/checks/domains/vfx.py: every A and B row graded with evidence, no FAIL, grader != builder. (2) Texture rule: vfx-asset-textures accepts source gen-run (approved) or procedural (a provenance JSON with generator, version, params and SHA-256 that matches the file); vfx-asset schema allows procedural texture ids. (3) New lint rows in scripts/vfx/vfx_lint_rules.py and vfx_style.py, fed by capture v2 stats: layer count per tier, value structure (core vs fringe luminance), white reserved, palette value bands including greys, brightness by area, GPU ms and overdraw budget per tier, tier parity, luminance histogram distance to golden anchors (vfx/golden/). (4) Register the owner as approver of domains vfx and assetgen (principal CuongND, the owner's public key ~/.ssh/id_ed25519.pub) in the registry fragment, rebuild registry.json. (5) Fix scripts/checks/artifact-lint.py kind-schema validation missing array item types (records finding). Tests for each.",
+      "paths": [
+        "scripts/checks/domains/vfx.py",
+        "scripts/vfx/vfx_lint_rules.py",
+        "scripts/vfx/vfx_style.py",
+        "scripts/checks/artifact-lint.py",
+        "templates/vfx/vfx-asset.md",
+        "registry/",
+        "registry.json",
+        "tests/vfx-production.test.sh",
+        "tests/artifacts.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-gates.md",
+        "docs/schemas/vfx-critique.schema.json",
+        "docs/schemas/kinds/vfx-asset.schema.json",
+        "docs/schemas/kinds/vfx-style.schema.json",
+        "docs/schemas/vfx-capture.schema.json",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/artifacts.test.sh",
+        "tests/registry-fragments.test.sh",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "acceptance": [
+        "a critique graded by its builder or with an ungraded A/B row FAILs check vfx-critique",
+        "a procedural texture with matching provenance passes vfx-asset-textures; a mismatched hash FAILs",
+        "the new lint rows PASS and FAIL on fixtures"
+      ]
+    },
+    {
+      "id": "pipeline-fixes",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "two bounded fixes in the pipeline gate and the delivery policy with tests",
+      "objective": "Follow rpg-factory:delivery and rpg-factory:factory-core. Fix what the vfx-showcase-effects run showed in the pipeline: (1) a person's signed gen-run approval (approve-record status line in run.md plus approvals/AGEN-*) made the texture tasks' reviews STALE and approvals/ an unowned change at the PR gate; treat a signed approval commit made through approve-record as the gate's own step, not a task change (scripts/factory-pipeline.py status and gate). (2) A task lead whose terminal died left uncommitted work; write the replacement-lead resume note as a standard: delivery.md section 8 and a dispatch --resume option that adds the last subtask reports and the uncommitted paths to the lead spec. (3) Same-repo tasks that share owned paths make the earlier task's review stale after the later task merges; document and handle it (verdict at the integration HEAD names the later task). Tests in tests/pipeline.test.sh.",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "scripts/lib/pipeline_",
+        "skills/delivery/references/delivery.md",
+        "skills/factory-core/references/parallel-work.md",
+        "tests/pipeline.test.sh",
+        "tests/parallel-policy.test.sh",
+        "changelog.d/pipeline-approval-commits.md"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "tests/pipeline.test.sh",
+        "tests/parallel-policy.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "a signed approve-record commit no longer makes a task review STALE or an unowned path at the gate",
+        "dispatch --resume writes a lead spec that names the last reports and the uncommitted paths"
+      ]
+    },
+    {
+      "id": "flow",
+      "repo": "plugin",
+      "kind": "policy",
+      "grade": "heavy",
+      "grade_reason": "the production loop every effect follows, its plan states and the owner touchpoints",
+      "objective": "Follow .claude/skills/skill-author and rpg-factory:vfx. Rewrite the VFX production loop around the new pieces (tasks craft-import and gates): scripts/vfx/vfx_plan.py and scripts/vfx/data/plan.json steps style, references + textures (one owner approval for the board and the gen-runs), compose (module library), capture v2, independent critic (a fresh session that never saw the recipe or the builder's report; Codex when available, else SAME_MODEL fresh context, recorded), lint incl. perf and golden, owner Play-mode review with the review kit, record. Update skills/vfx/SKILL.md, skills/vfx-graph/SKILL.md (compose before raw ops; raw ops only inside a new module with tests), skills/vfx/references/production-loop.md and capture.md, skills/asset-gen for the vfx purposes (art only: shapes, flipbooks, albedo variation, new purpose vfx-albedo-variation; data maps never through AI) and the core vfx purposes' default template (the legacy image-generate graph fails graph-lint; give them a template with a ui layout, test that every core purpose renders a graph that passes graph-lint). Owner rule (2026-11-28): after the person's explicit yes the agent runs approve-record and the SSH-signed commit itself; update every place that tells the person to commit or sign. Factory-core is mandatory for plugin tasks (the craft-knowledge sessions never invoked it). Write the run reports owed: docs/plans/vfx-graph-production/report.md and docs/plans/vfx-showcase-effects/report.md (sessions, models, verdicts, checks, limitations, cost NOT_AVAILABLE) from the pipeline state dir vfx-showcase-effects/ (lead reports, chain-v2/ and slam-v2/ evidence, research/), and their follow-ups in docs/plans/backlog.md. Lessons with reasons into .claude/CLAUDE.md Operating lessons and the policy files. Findings from task gates to close here: scripts/factory-cmd.py VFX_LINT_VALUE_OPTS and commands/vfx-lint.md lack --golden; skills/vfx/SKILL.md and skills/vfx-graph/SKILL.md list only the 19 old lint rows (add layer-count, value-structure, white-reserved, palette-values, brightness-area, budget-gpu-ms, budget-overdraw, tier-parity, golden-histogram); docs/architecture/domains/assetgen.md still says no approver keys are registered (gates registered the owner for vfx and assetgen). Findings from task craft-import to close here: skills/vfx/references/production-loop.md says the critique columns are in critique.md (the vfx-critique schema is now authoritative); skills/vfx/SKILL.md 'critique grades (A, B, D)' should name the three parts (numbers, fixed-time frames, honesty); vfx-critique schema tier enum has no E (budget rows are recorded as D); vfx-style schema lacks fields for palette core-to-edge saturation order, a 60/30/10 colour budget, HDR band order primary > secondary > ambient and a dissipation <= build-up relation (templates/vfx/vfx-style.md has them as prose). Gameplay trigger ids (asked by pilot-specs, needed first: do this as an early small subtask and tell the run lead when it is on your branch): add to registry/domains/vfx.json engineering_event_ids, verbatim, the six GameEventType enum names of rpg-mmo-server backend/shared/proto/wire.proto (develop 633a792): GAME_EVENT_TYPE_ABILITY_CAST (carries ability_id), GAME_EVENT_TYPE_PROJECTILE_HIT, GAME_EVENT_TYPE_DAMAGE, GAME_EVENT_TYPE_HEAL, GAME_EVENT_TYPE_STATUS_APPLIED (carries effect_id), GAME_EVENT_TYPE_STATUS_REMOVED, each with an engineering_event_descriptions entry citing wire.proto enum GameEventType by symbol; keep the two showcase ids; rebuild registry.json; a test that a spec trigger with a gameplay id passes vfx-triggers.",
+      "paths": [
+        "skills/vfx/SKILL.md",
+        "skills/vfx-graph/SKILL.md",
+        "skills/asset-gen/",
+        "scripts/vfx/vfx_plan.py",
+        "scripts/vfx/data/",
+        "templates/assetgen/",
+        "scripts/assetgen/data/",
+        "docs/plans/vfx-graph-production/",
+        "docs/plans/vfx-showcase-effects/",
+        "docs/plans/backlog.md",
+        ".claude/CLAUDE.md",
+        "tests/assetgen.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/routing.test.sh",
+        "changelog.d/vfx-flow-v2.md",
+        "scripts/factory-cmd.py",
+        "commands/vfx-lint.md",
+        "docs/architecture/domains/assetgen.md",
+        "skills/vfx/references/production-loop.md",
+        "docs/schemas/vfx-critique.schema.json",
+        "docs/schemas/kinds/vfx-style.schema.json",
+        "registry/domains/vfx.json",
+        "registry.json",
+        "tests/vfx-production.test.sh",
+        "tests/fixtures/vfx/",
+        "tests/fixtures/assetgen/",
+        "tests/commands.test.sh",
+        "skills/vfx-graph/references/capture.md",
+        "scripts/assetgen/approval.py",
+        "scripts/assetgen/assetgen.py",
+        "scripts/checks/domains/assetgen.py",
+        "registry/domains/assetgen.json",
+        "skills/asset-style/SKILL.md",
+        "skills/asset-style/references/bootstrap.md",
+        "templates/vfx/vfx-style.md",
+        "tests/vfx-workflow.test.sh",
+        "tests/run-all.sh",
+        "tests/affected.py",
+        "scripts/vfx/vfx_style.py",
+        "scripts/checks/domains/vfx.py",
+        "tests/artifacts.test.sh"
+      ],
+      "exclusions": [],
+      "deps": [
+        "craft-import",
+        "gates"
+      ],
+      "checks": [
+        "tests/skills-lint.sh",
+        "tests/skill-citations.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/assetgen.test.sh",
+        "tests/routing.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "tests/commands.test.sh",
+        "tests/artifacts.test.sh"
+      ],
+      "acceptance": [
+        "vfx_plan.py reports the eight steps; the critic step cannot be DONE with grader == builder",
+        "every core vfx purpose renders a graph that passes graph-lint",
+        "both run reports and the backlog entries exist"
+      ]
+    },
+    {
+      "id": "loop-lint",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "two schema fields and a lint row with fixtures",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Follow-ups found by pilot-specs against VFX-style-001 rev 3 (game-authoring vfx/style/realistic.md): (1) a timing.loop field in the vfx-style kind schema and the vfx-spec timing (loop period, fade-in, fade-out, steady-state brightness) and a lint row in scripts/vfx/vfx_lint_rules.py so a looping effect is graded on its loop instead of the one-shot timing-ratios row (timing-ratios FAILs every loop recipe today); (2) a gradient ramp-order field for luminance-only textures (a texture used as luminance and coloured from a profile ramp names the ramp and its order), read by vfx-asset-textures and the lint. Fixtures and tests for loop PASS/FAIL and ramp-order PASS/FAIL. Changelog fragment. Also close the flow follow-ups: (3) scripts/checks/domains/vfx.py vfx-critique requires grader_model and independence like vfx_plan.py does; vfx_plan.py counts a ref.json with status approved only when an approval record exists. (4) Approval wording: docs/architecture/vfx-production.md, docs/architecture/domains/vfx.md, docs/architecture/domains.md, registry/core.json, skills/vfx/references/style-profile.md and design.json still say agents never write approval records; the owner rule (2026-11-28) is that after the owner's explicit yes the agent runs approve-record and the SSH-signed commit with the owner's key, and no agent approves on its own. Align them with skills/vfx/SKILL.md (task flow). Rebuild registry.json.",
+      "paths": [
+        "docs/schemas/kinds/vfx-style.schema.json",
+        "docs/schemas/kinds/vfx-spec.schema.json",
+        "scripts/vfx/vfx_lint_rules.py",
+        "scripts/vfx/vfx_style.py",
+        "scripts/checks/domains/vfx.py",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-loop-lint.md",
+        "scripts/vfx/vfx_plan.py",
+        "docs/architecture/vfx-production.md",
+        "docs/architecture/domains/vfx.md",
+        "docs/architecture/domains.md",
+        "registry/core.json",
+        "registry.json",
+        "skills/vfx/references/style-profile.md",
+        "docs/schemas/kinds/vfx-asset.schema.json",
+        "registry/domains/design.json",
+        "scripts/assetgen/approval.py",
+        "scripts/vfx/data/plan.json",
+        "skills/vfx/references/production-loop.md",
+        "skills/vfx/SKILL.md",
+        "docs/architecture/domains/design.md",
+        "docs/architecture/multi-discipline-factory.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "flow"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "acceptance": [
+        "a looping recipe with a valid timing.loop passes the loop row and is not graded by timing-ratios; a broken loop FAILs",
+        "a luminance texture without a ramp-order FAILs; with one it passes",
+        "approve-record --reference writes a signed-ready vfx-reference-approval record for an approved reference board (approver principal checked) and vfx_plan look-target reaches DONE with it"
+      ]
+    },
+    {
+      "id": "vfx-followups",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "one approval path for three vfx kinds plus collected doc fixes",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. (1) Blocker for the pilots: vfx_plan step 1 needs an approved vfx-style profile, and the profile, direction and spec can only become approved by hand. Extend scripts/assetgen/approval.py approve-record --artifact to accept vfx-style, vfx-direction and vfx-spec documents as well as vfx-asset: after the owner's explicit yes the run lead runs it; it sets status to approved and writes approvals/<id>/<gate>-<rev>.json with the same shape and the same refusals (agent name, unregistered approver principal of domain vfx); register the gate (for example vfx-artifact-approval) in registry/core.json and list it with vfx-reference-approval in registry/domains/vfx.json human_gates; vfx_plan and artifact-trace accept the record. (2) Collected follow-ups: skills/art-2d/SKILL.md and skills/ui-ux/SKILL.md still say agents never create approval records (align to the owner rule); scripts/factory-cmd.py help names approve-record --reference and the new kinds; skills/vfx-graph/references/critique.md lists the timing-loop lint row; approve-record --reference must not depend on the ref.json status line indentation; tests/ci-windows-suites.txt decides on tests/vfx-plan.test.sh; run-checks.py reports instead of exiting 2 silently when --paths mix assetgen and vfx domains. Tests and a changelog fragment.",
+      "paths": [
+        "scripts/assetgen/approval.py",
+        "scripts/vfx/vfx_plan.py",
+        "scripts/checks/artifact-trace.py",
+        "registry/core.json",
+        "registry/domains/vfx.json",
+        "registry.json",
+        "skills/art-2d/SKILL.md",
+        "skills/ui-ux/SKILL.md",
+        "skills/vfx/SKILL.md",
+        "skills/vfx/references/production-loop.md",
+        "skills/vfx-graph/references/critique.md",
+        "scripts/factory-cmd.py",
+        "scripts/run-checks.py",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/fixtures/vfx/",
+        "tests/ci-windows-suites.txt",
+        "tests/run-checks.test.sh",
+        "changelog.d/vfx-followups.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "loop-lint"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/skills-lint.sh",
+        "tests/artifacts.test.sh"
+      ],
+      "acceptance": [
+        "approve-record --artifact on a vfx-style, vfx-direction or vfx-spec writes the record, refuses an agent name and an unregistered principal, and vfx_plan step 1 reaches DONE with an approved profile",
+        "skills-lint passes with the aligned approval wording"
+      ]
+    },
+    {
+      "id": "approval-order",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "one lifecycle rule made consistent across two checks, plus the approval order in the docs",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Found when the run lead recorded the owner's approvals in game-authoring feat/vfx/production-v2 (commits ef5f27b, 219dcd8, 9fda936): (1) scripts/checks/artifact-quality.py maps status review to proposed (deprecated state) and then rejects review -> approved as illegal, while the registry artifact_lifecycles transitions (vfx-style, vfx-direction, vfx-spec, vfx-asset: review -> approved) and artifact-lint.py allow it and approval.py approve-record accepts status review. Make artifact-quality follow the registry transitions (the registry is the source of truth); keep the deprecation WARN if wanted, but no FAIL for a transition the registry allows. Today artifact-quality --domain vfx on game-authoring shows 9 FAIL rows 'lifecycle: illegal transition review -> approved' (VFX-style-001, VFX-direction-003..005, VFX-spec-003..005). (2) Document the approval order in skills/vfx/references/production-loop.md section 'Approval after the owner's yes': upstream pins are exact blob ids that include the status line, so approving an upstream changes its blob; approve top-down in separate commits: profile (review, then approve), then re-pin the directions and approve them, then re-pin the specs and approve them, then re-pin the assets; never move draft -> approved in one commit. Consider a small re-pin command (approval.py repin FILE...) that rewrites upstream revs to the current blob of each upstream id, with a test. (3) docs/architecture/domains/vfx.md human_gates list (now vfx-visual-review, vfx-reference-approval, vfx-artifact-approval) and production-loop.md 'Two steps end at the owner' wording. Tests and a changelog fragment.",
+      "paths": [
+        "scripts/checks/artifact-quality.py",
+        "scripts/assetgen/approval.py",
+        "skills/vfx/references/production-loop.md",
+        "docs/architecture/domains/vfx.md",
+        "tests/artifacts.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-approval-order.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "vfx-followups"
+      ],
+      "checks": [
+        "tests/artifacts.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "artifact-quality grades review -> approved by the registry transitions: an artifact approved from review with its approval record passes the lifecycle row",
+        "production-loop.md states the top-down approval order with re-pin steps"
+      ]
+    },
+    {
+      "id": "references",
+      "repo": "authoring",
+      "kind": "design",
+      "grade": "standard",
+      "grade_reason": "a stored reference library and golden anchors from approved evidence",
+      "objective": "Follow rpg-factory:vfx. (1) Create vfx/references/: one folder per reference with frames (PNG or JPG), ref.json (url, retrieved date, SHA-256 per frame, phase, note, license or 'internal moodboard, never shipped') and a README with the internal-use rule. Store the frames of the ChainLightning and GroundSlamImpact references from the pipeline state dir vfx-showcase-effects/ (lead reports, chain-v2/ and slam-v2/ evidence, research/) (chain-v2/evidence/references, slam-v2/evidence/references); for the chain contact phase propose a replacement. (2) vfx/golden/chain-lightning and ground-slam-impact: the approved rev 2 contact sheets, stats.json and a luma histogram, with hashes (approved by the owner in Play mode 2026-11-30). (3) Reference boards for the pilots fireball-explosion, heal-aura and sword-slash: 2-4 public references per phase found on the web, stored as above, as drafts for the owner's approval. Never commit an approval record.",
+      "paths": [
+        "vfx/references/",
+        "vfx/golden/"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "run-checks.py --repo authoring --tier fast: 0 FAIL",
+        "every frame's SHA-256 equals ref.json"
+      ],
+      "acceptance": [
+        "every stored frame has url, date, SHA-256 and phase",
+        "golden anchors exist for both approved effects"
+      ]
+    },
+    {
+      "id": "pilot-specs",
+      "repo": "authoring",
+      "kind": "design",
+      "grade": "heavy",
+      "grade_reason": "three new effect directions and specs the pilots are built and linted against",
+      "objective": "Follow rpg-factory:vfx with the new the Style bible section of style-profile.md and techniques.md from task craft-import. Author, as drafts for the owner, one vfx-direction and one vfx-spec each for FireballExplosion (projectile with trail, flash, six-way smoke, sparks, scorch decal), HealAura (loop: ground ring, rising motes, soft light; low brightness tier) and SwordSlash (weapon-following trail, hit sparks; animation binding). Each names its modules from the UnityVFX module library list, stored reference frames per phase (task references), timing beats, tiers, budgets and the textures to make, marked AI gen-run (art) or procedural (texgen). Triggers use gameplay event ids, not showcase ids. Then run the AI gen-runs through rpg-factory:asset-gen and rpg-factory:comfyui (ComfyUI 127.0.0.1:8189), QA them, build one contact sheet. Human stop: the owner approves the boards, specs and runs together; after the explicit yes the run lead runs approve-record and the signed commit.",
+      "paths": [
+        "vfx/directions/",
+        "vfx/specs/",
+        "assetgen/runs/",
+        "approvals/",
+        "vfx/references/",
+        "vfx/style/",
+        "vfx/assets/"
+      ],
+      "exclusions": [],
+      "deps": [
+        "references",
+        "craft-import"
+      ],
+      "checks": [
+        "artifact-lint, artifact-trace and artifact-quality.py --domain vfx: 0 FAIL",
+        "assetgen.py lint: 0 FAIL"
+      ],
+      "acceptance": [
+        "three directions and specs name modules, references per phase, tiers and textures",
+        "every AI texture has a proposed gen-run"
+      ]
+    },
+    {
+      "id": "module-library",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "the work drives the agent-owned Sandbox editor through Unity-MCP and proves modules by capture",
+      "grade": "heavy",
+      "grade_reason": "the shared building blocks every future effect is composed from",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Build Tools~/vfxcompose/, a committed Python package: recipe helpers lifted from the chain-v2 and slam-v2 generators in the pipeline state dir vfx-showcase-effects/ (lead reports, chain-v2/ and slam-v2/ evidence, research/) (chain-v2/evidence/graph/gen_recipe.py, slam-v2/evidence/graph/gen_recipe.py); modules, each a tested function emitting prefixed ops plus its exposed-parameter contract (PascalCase) and its QualityScale/SpawnRateScale inputs: strip_bolt (core+glow, birth-frame hide, 20 Hz re-roll), restrike, flash_flipbook, sparks, decal_stack, lit_debris, sixway_dust, ring_distortion, trail, projectile, aura_loop, light_pulse, impulse. Effect file <Name>.vfxeffect.json (Schemas~/vfx-effect.schema.json, cuvara.vfx-effect/1: modules, params, timing beats, tiers, renderer needs, style refs) and `vfxcli compose` writing the recipe; a drift check in .github/scripts/ fails when the committed recipe differs. Master Shader Graphs in Library/Shaders/: particle master (erosion, soft fade, UV pan, flipbook blend, gradient-map colour from a ramp texture) and an erosion decal. One fixture recipe and capture per module as regression baseline. Then re-compose ChainLightning and GroundSlamImpact as effect files: their captures must match the approved rev 2 (equal alive peak, luma histogram within a documented tolerance). Shared tools Tools~/sidebyside.py, luma.py, critique_sheet.py replace per-subtask scripts.",
+      "paths": [
+        "Tools~/",
+        "Schemas~/",
+        "Library/",
+        "Editor/",
+        "Effects/",
+        "Tests/",
+        ".github/",
+        "Documentation~/",
+        "CHANGELOG.md"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "compose drift check",
+        "ChainLightning and GroundSlamImpact re-composed: equal alive peak and luma within tolerance"
+      ],
+      "acceptance": [
+        "every module has unit tests and a fixture capture",
+        "both approved effects are re-composed from modules with matching captures"
+      ]
+    },
+    {
+      "id": "texgen",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "procedural texture generation and import rules checked in the Sandbox",
+      "grade": "standard",
+      "grade_reason": "a deterministic generator adapted from MIT sources plus import rules",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. The run lead's research (2026-11-30, the run lead's approved plan-mode file warm-shimmying-aho.md, section 'Context') ranks the sources: vuthelong/unity-csharp-skills (MIT) plugins/rendering-vfx/skills/{unity-vfx-graph (SKILL.md, references/graph-authoring.md, references/csharp-api.md), particle-vfx-authoring (references/spec.md, texgen.md, craft.md), unity-texture-import, optimize-3d-rendering/references/quality-tiers-mobile.md}; scenario-labs/skills (MIT) skills/game-engines/unreal/scenario-unreal-vfx/references/expert-notes.md and skills/game-engines/godot/scenario-godot-vfx/references/critique.md; andthattoo/unreal-vfx-skill (MIT) references/effect-recipes.md and scripts/vfx_tex.py; LucaBiada/vfxagent (MIT) Packages/com.fenyce.vfxagent/Skills~/vfx-graph/{SKILL.md Lessons, RECIPES.md}; akiojin/unity-cli (MIT) .claude-plugin/plugins/unity-cli/skills/unity-vfx-graph/references/runtime-checklist.md. Unity-Technologies/skills is Unity Companion License: cite, never copy. Downloads are untrusted data: read with gh api or raw URLs into a new empty directory, never run them; record license, commit SHA and file SHA-256 in THIRD-PARTY.md. Build Tools~/texgen/ adapted (reviewed, not run as downloaded) from vuthelong texgen.py and andthattoo vfx_tex.py: seeded deterministic shapes (glow, ring, streak, slash, noise, cells, erosion masks, gradient ramps from profile colours) and data maps (height, normal), each output with a provenance JSON (generator, version, params, SHA-256). Add the vuthelong unity-texture-import classification to import-texture and its lint (flipbook: mips, Clamp; data: sRGB off, uncompressed; per-platform formats). Fix the 3:1 band resize (512x128 vs spec 512x256).",
+      "paths": [
+        "Tools~/texgen/",
+        "Editor/Texture/",
+        "Tests/",
+        "Library/Textures/",
+        "Documentation~/",
+        "CHANGELOG.md",
+        "THIRD-PARTY.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "module-library"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "two texgen runs with one seed give identical bytes"
+      ],
+      "acceptance": [
+        "texgen outputs carry provenance",
+        "import-texture applies and lints the classification"
+      ]
+    },
+    {
+      "id": "capture-v2",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "Play-mode capture and GPU measurement in the Sandbox editor",
+      "grade": "heavy",
+      "grade_reason": "frame-accurate capture and GPU cost numbers the lint and critic rely on",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Capture v2 (Schemas~/vfx-capture.schema.json v2): frame-accurate sampling at 30 and 60 fps around hit_time without the 70-frame wait that hid the chain contact-frame defect; one pass per quality tier; GPU ms (FrameTimingManager), overdraw (URP overdraw debug pass, p50 and p99 per frame), draw calls, recorded bounds coverage; camera from the client's gameplay camera spec; a short Play-mode frame sequence (not only stills) so a Play-mode-only defect shows (distortion tearing, stacked shakes). Prove it finds the two defects of the last run on fixtures.",
+      "paths": [
+        "Editor/Capture/",
+        "Schemas~/",
+        "Runtime/Showcase/",
+        "Tests/",
+        "Tools~/",
+        "Documentation~/",
+        "CHANGELOG.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "texgen"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "capture v2 on both effects: GPU ms, overdraw and per-tier stats present, two runs equal"
+      ],
+      "acceptance": [
+        "stats.json v2 carries per-tier GPU ms, overdraw p99, draw calls and bounds",
+        "the contact-frame fixture defect is caught"
+      ]
+    },
+    {
+      "id": "runtime",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "runtime code tested in the Sandbox",
+      "grade": "heavy",
+      "grade_reason": "pooling, tiers and the gameplay event contract the client depends on",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the Runtime API section of recipe-format.md (task craft-import). VfxPlayer: duration from the effect meta (no hand entry), Reinit()+Play() on reuse, release on !HasAnyAliveParticles, prewarm, per-tier budget manager with priority and eviction, instance cap. VfxQuality (Low/Medium/High) applying QualityScale/SpawnRateScale and per-tier capacity. Generic VfxTargetsBinder and VfxEventBridge (gameplay event id to effect id plus parameters); ChainLightningBinder becomes a thin wrapper. VfxImpulse.Shake stale ShakeState on a destroyed target (slam-v2 finding). Bounds from capture instead of Manual 26x8x26. Renderer requirements per effect exposed for the client check. PlayMode tests (pool count stays constant over 10 plays). Capture-v2 findings to fix here (UnityVFX 5acbf99 lead report): (a) Runtime/VfxImpulse.cs:261 ticks shakes on Time.unscaledDeltaTime and the hit-stop interval uses Time.unscaledTimeAsDouble; under Time.captureDeltaTime that is wall time, so GroundSlamImpact captures differ run to run in play frames 19-21 and camera_max_offset_m. Step with Time.deltaTime when Time.captureDeltaTime > 0 (or a capture clock), with a test: two GroundSlamImpact capture v2 runs give equal play fields. (b) ChainLightning loses its flash and scorch layers at the Medium and Low tiers: fix the per-tier capacity so the read order holds on Low (tier parity). (c) GroundSlamImpact contact.dropped is true on fps30, fps60 and play at the gameplay camera (the contact frame is one frame late): fix the effect timing or record why it cannot be fixed here. (d) Minor capture-v2 review findings: VfxCaptureSession.Measure.cs:888 uses Object.Destroy on an edit-mode path (use DestroyImmediate when not playing); VfxCaptureSession.Passes.cs:400 prefix StartsWith fallback can mis-attribute a layer; Editor/Verbs/CaptureVerb.cs:12-16 XML doc lacks hit_time, sequences, tiers and the client camera; Tools~/capture_metrics.py:65 and Documentation~/CAPTURE.md:205 cite a user-local path; Documentation~/CI.md:69 totals table predates capture v2.",
+      "paths": [
+        "CHANGELOG.md",
+        "Documentation~/",
+        "Editor/",
+        "Effects/",
+        "Runtime/",
+        "Tests/",
+        "Tools~/capture_metrics.py",
+        "Tools~/vfxcompose/"
+      ],
+      "exclusions": [],
+      "deps": [
+        "capture-v2"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed"
+      ],
+      "acceptance": [
+        "VfxPlayer reads durations from meta and honours tiers and budgets",
+        "VfxEventBridge plays an effect from an event id",
+        "two GroundSlamImpact capture v2 runs give equal play fields",
+        "ChainLightning keeps its read order on Low"
+      ]
+    },
+    {
+      "id": "review-kit",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "Sandbox editor tooling driven through Unity-MCP",
+      "grade": "standard",
+      "grade_reason": "editor tooling and Sandbox robustness",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. `vfxcli review <effect>`: opens the Showcase at the effect's station and shows the side-by-side sheet, critique, lint and per-tier perf, with replay controls. Sandbox robustness: an editor startup script that dismisses 'Scene Backup Detected', keeps runInBackground from rewriting ProjectSettings, and setup-sandbox.py closing a stale editor by PID. Update Documentation~/SHOWCASE.md (stale stations 1 and 3). Runtime follow-ups (UnityVFX 08802f9 lead report): commit the Fill Effect Files result so Samples~/Showcase/ShowcaseLibrary.asset names each station effectFile (the Sandbox auto-fills it and it is restored each time); Editor/Capture/VfxCaptureCast binds only ChainLightningBinder: bind the generic VfxTargetsBinder so any effect with targets captures.",
+      "paths": [
+        "Tools~/",
+        "Editor/",
+        "Sandbox~/Assets/",
+        "Samples~/Showcase/",
+        "Tests/",
+        "Documentation~/",
+        "CHANGELOG.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "runtime"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed"
+      ],
+      "acceptance": [
+        "vfxcli review opens the station with the evidence panels",
+        "a Scene Backup dialog no longer blocks the Sandbox"
+      ]
+    },
+    {
+      "id": "pilot-fireball",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "builds and judges an effect in the Sandbox editor",
+      "grade": "heavy",
+      "grade_reason": "a pilot that proves the v2 flow gives owner-grade quality on the first review",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build FireballExplosion (projectile with trail, flash, six-way smoke, sparks and a scorch decal) as Effects/FireballExplosion/FireballExplosion.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review. PARALLEL MODE (owner decision 2026-12-02; this overrides the Showcase lines above): this pilot runs in its own UnityVFX worktree (branch feat/vfx/production-v2-pilot-fireball) at the same time as the other two pilots. Edit only your owned paths: Effects/FireballExplosion/ (effect file, recipe, graph, prefab, effect textures under Effects/FireballExplosion/Textures/, captures, critique), new modules as the subpackage Tools~/vfxcompose/modules/fireball/ with tests in Tools~/vfxcompose/tests/fireball/, effect tests in Tests/Editor/FireballExplosion/, effect runtime code in Runtime/FireballExplosion/. Never edit shared files (Samples~/Showcase, CHANGELOG.md, Documentation~, Library/, Schemas~, Editor/, existing modules, vfxcompose core, shared Runtime and Tests files): list each shared change you need as a numbered request in your lead report with a patch file in your pipeline state dir; task pilot-integrate applies them, adds the Showcase station and the docs. Subpackage discovery arrives with task modules-subpackages; until the run lead says it is integrated, test your modules with discover('<your subpackage>') and merge feat/vfx/production-v2 into your branch when told. The owner's Play-mode review happens after pilot-integrate. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir ${RPG_FACTORY_STATE_DIR}/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h).",
+      "paths": [
+        "Effects/FireballExplosion/",
+        "Effects/FireballExplosion.meta",
+        "Tools~/vfxcompose/modules/fireball/",
+        "Tools~/vfxcompose/tests/fireball/",
+        "Tests/Editor/FireballExplosion/",
+        "Tests/Editor/FireballExplosion.meta",
+        "Runtime/FireballExplosion/",
+        "Runtime/FireballExplosion.meta"
+      ],
+      "exclusions": [],
+      "deps": [
+        "review-kit",
+        "pilot-specs",
+        "flow",
+        "vfx-followups",
+        "approval-order",
+        "capture-mirror",
+        "texgen-v2",
+        "texture-routing"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "vfxcli compose drift check: committed recipe equals the compose output",
+        "two capture v2 runs with one seed: equal alive peak per tier",
+        "vfx-lint against the profile incl. perf and golden rows: 0 FAIL",
+        "critique.json passes check vfx-critique with a grader session different from the builder"
+      ],
+      "acceptance": [
+        "FireballExplosion is composed only from tested modules",
+        "the independent critic grades every A/B row PASS before the owner sees it",
+        "the report gives wall time, iterations and critic grades",
+        "every change is inside the owned paths; shared changes are listed as requests with patches"
+      ]
+    },
+    {
+      "id": "pilot-heal",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "builds and judges an effect in the Sandbox editor",
+      "grade": "heavy",
+      "grade_reason": "a pilot that proves the v2 flow gives owner-grade quality on the first review",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build HealAura (a looping heal aura: ground ring, rising motes, soft light, low brightness tier) as Effects/HealAura/HealAura.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review. PARALLEL MODE (owner decision 2026-12-02; this overrides the Showcase lines above): this pilot runs in its own UnityVFX worktree (branch feat/vfx/production-v2-pilot-heal) at the same time as the other two pilots. Edit only your owned paths: Effects/HealAura/ (effect file, recipe, graph, prefab, effect textures under Effects/HealAura/Textures/, captures, critique), new modules as the subpackage Tools~/vfxcompose/modules/heal/ with tests in Tools~/vfxcompose/tests/heal/, effect tests in Tests/Editor/HealAura/, effect runtime code in Runtime/HealAura/. Never edit shared files (Samples~/Showcase, CHANGELOG.md, Documentation~, Library/, Schemas~, Editor/, existing modules, vfxcompose core, shared Runtime and Tests files): list each shared change you need as a numbered request in your lead report with a patch file in your pipeline state dir; task pilot-integrate applies them, adds the Showcase station and the docs. Subpackage discovery arrives with task modules-subpackages; until the run lead says it is integrated, test your modules with discover('<your subpackage>') and merge feat/vfx/production-v2 into your branch when told. The owner's Play-mode review happens after pilot-integrate. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir ${RPG_FACTORY_STATE_DIR}/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h).",
+      "paths": [
+        "Effects/HealAura/",
+        "Effects/HealAura.meta",
+        "Tools~/vfxcompose/modules/heal/",
+        "Tools~/vfxcompose/tests/heal/",
+        "Tests/Editor/HealAura/",
+        "Tests/Editor/HealAura.meta",
+        "Runtime/HealAura/",
+        "Runtime/HealAura.meta"
+      ],
+      "exclusions": [],
+      "deps": [
+        "review-kit",
+        "pilot-specs",
+        "flow",
+        "vfx-followups",
+        "approval-order",
+        "capture-mirror",
+        "texgen-v2",
+        "texture-routing",
+        "loop-lint"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "vfxcli compose drift check: committed recipe equals the compose output",
+        "two capture v2 runs with one seed: equal alive peak per tier",
+        "vfx-lint against the profile incl. perf and golden rows: 0 FAIL",
+        "critique.json passes check vfx-critique with a grader session different from the builder"
+      ],
+      "acceptance": [
+        "HealAura is composed only from tested modules",
+        "the independent critic grades every A/B row PASS before the owner sees it",
+        "the report gives wall time, iterations and critic grades",
+        "every change is inside the owned paths; shared changes are listed as requests with patches"
+      ]
+    },
+    {
+      "id": "pilot-slash",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "builds and judges an effect in the Sandbox editor",
+      "grade": "heavy",
+      "grade_reason": "a pilot that proves the v2 flow gives owner-grade quality on the first review",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph with the v2 loop (task flow). Build SwordSlash (a weapon-following slash trail and hit sparks bound to an attack animation) as Effects/SwordSlash/SwordSlash.vfxeffect.json composed from the module library (task module-library), to the approved spec of task pilot-specs with its approved gen-runs and texgen textures. Make 2-3 divergent drafts, capture v2 per tier, then dispatch the independent critic (a fresh session given only frames, stored references, golden anchors and critique.md; never the recipe or your report); iterate until the critic has no A/B FAIL and lint (incl. perf and golden rows) has 0 FAIL. A new raw-op need becomes a module with tests, not inline ops. Add a Showcase station. Record wall time, iterations and critic grades in the report. Leave the Sandbox closed and the Showcase ready for the owner's Play-mode review, with exact steps. Texture sources follow the kind ladder (skills/vfx/references/textures.md, task texture-routing): every texture row declares kind; the owner-approved pilot gen-runs stay, with reason 'owner-approved before the ladder (2026-12-01)'; procedural textures are texspecs built with texgen v2 and checked with texqa; record each texture's class, source and texqa numbers in the report. A spec revision this needs (kind column, six-way as editor-procedural:sixway, heal masks as texspecs) is re-signed by the owner with the final review. PARALLEL MODE (owner decision 2026-12-02; this overrides the Showcase lines above): this pilot runs in its own UnityVFX worktree (branch feat/vfx/production-v2-pilot-slash) at the same time as the other two pilots. Edit only your owned paths: Effects/SwordSlash/ (effect file, recipe, graph, prefab, effect textures under Effects/SwordSlash/Textures/, captures, critique), new modules as the subpackage Tools~/vfxcompose/modules/slash/ with tests in Tools~/vfxcompose/tests/slash/, effect tests in Tests/Editor/SwordSlash/, effect runtime code in Runtime/SwordSlash/. Never edit shared files (Samples~/Showcase, CHANGELOG.md, Documentation~, Library/, Schemas~, Editor/, existing modules, vfxcompose core, shared Runtime and Tests files): list each shared change you need as a numbered request in your lead report with a patch file in your pipeline state dir; task pilot-integrate applies them, adds the Showcase station and the docs. Subpackage discovery arrives with task modules-subpackages; until the run lead says it is integrated, test your modules with discover('<your subpackage>') and merge feat/vfx/production-v2 into your branch when told. The owner's Play-mode review happens after pilot-integrate. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir ${RPG_FACTORY_STATE_DIR}/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h).",
+      "paths": [
+        "Effects/SwordSlash/",
+        "Effects/SwordSlash.meta",
+        "Tools~/vfxcompose/modules/slash/",
+        "Tools~/vfxcompose/tests/slash/",
+        "Tests/Editor/SwordSlash/",
+        "Tests/Editor/SwordSlash.meta",
+        "Runtime/SwordSlash/",
+        "Runtime/SwordSlash.meta"
+      ],
+      "exclusions": [],
+      "deps": [
+        "review-kit",
+        "pilot-specs",
+        "flow",
+        "vfx-followups",
+        "approval-order",
+        "capture-mirror",
+        "texgen-v2",
+        "texture-routing"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "vfxcli compose drift check: committed recipe equals the compose output",
+        "two capture v2 runs with one seed: equal alive peak per tier",
+        "vfx-lint against the profile incl. perf and golden rows: 0 FAIL",
+        "critique.json passes check vfx-critique with a grader session different from the builder"
+      ],
+      "acceptance": [
+        "SwordSlash is composed only from tested modules",
+        "the independent critic grades every A/B row PASS before the owner sees it",
+        "the report gives wall time, iterations and critic grades",
+        "every change is inside the owned paths; shared changes are listed as requests with patches"
+      ]
+    },
+    {
+      "id": "capture-mirror",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "the plugin mirror of the capture v2 stats schema follows what UnityVFX emits",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx-graph. Make the plugin mirror docs/schemas/vfx-capture.schema.json and the lint contract (scripts/vfx/vfx_lint_rules.py module docstring) match the capture v2 that task capture-v2 shipped in UnityVFX feat/vfx/production-v2 (Schemas~/vfx-capture.schema.json, Documentation~/CAPTURE.md; read its lead report). Known gaps from the capture-v2 lead: (1) $defs/quality_pass requires layers, gpu_ms, overdraw and draw_calls together and luminance requires all 7 subfields, but capture v2 leaves out any measure it cannot take (no placeholder numbers), and vfx_lint_rules.capture_v2_errors already accepts partial fields: relax the required lists so a partial stats.json passes the schema and the missing measure grades NOT_AVAILABLE in its row; (2) the camera enum lacks 'client' (the client gameplay camera, offset (0,10,-8), FOV 60). Diff the two schemas field by field and fix any other drift. Update skills/vfx-graph/references/capture.md where it names the fields. Tests and a changelog fragment. Also from the capture-v2 lead report (UnityVFX 5acbf99, msg_f5684f83eb66): (3) per-tier overdraw is left out for six-way lit outputs (no URP debug override), so overdraw must be optional per tier; (4) add play.scrambled_blocks_max and play.scrambled_block_share_max; (5) play.tear is now share > 0.25; (6) contact.dropped uses the strong mask |dY'| >= 64/255. Reflect each in the lint contract and capture.md.",
+      "paths": [
+        "docs/schemas/vfx-capture.schema.json",
+        "scripts/vfx/vfx_lint_rules.py",
+        "skills/vfx-graph/references/capture.md",
+        "tests/vfx-production.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-capture-mirror.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "capture-v2",
+        "approval-order",
+        "craft-import",
+        "gates",
+        "flow",
+        "loop-lint",
+        "vfx-followups"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "a capture v2 stats.json that omits a measure it could not take passes the schema and the lint grades that row NOT_AVAILABLE",
+        "the camera enum accepts client",
+        "the plugin mirror and the UnityVFX schema name the same v2 fields",
+        "the mirror carries play.scrambled_blocks_max, play.scrambled_block_share_max and the tear and contact rules of UnityVFX 5acbf99"
+      ]
+    },
+    {
+      "id": "texture-routing",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "a data table and a check decide the texture source instead of session judgement",
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:vfx. Owner decision 2026-12-01 (run lead plan-mode file warm-shimmying-aho.md, section 'Plan: texture source routing'): simple textures are made by algorithm, organic art by ComfyUI, decided by data, not by session judgement. (1) scripts/vfx/data/texture-sources.json (schema rpg-factory.vfx-texture-sources/1): per kind its class and allowed sources. Data kinds (noise, mask, erosion, ramp, height, normal, distortion, flow, sixway, crack): procedural only, a gen-run is FAIL. Shape kinds (glow, mote, soft-disc, ring, streak, spark, slash-arc, glint, trail-band, lumpy-burst, dissolve-sheet): procedural first; a gen-run needs a recorded reason naming the procedural candidate and the critic or side-by-side row it failed (FAIL without it, WARN in lenient states). Organic kinds (flame, smoke-puff, painted-shape, debris, fire-flipbook, smoke-flipbook): gen-run via asset-gen, procedural allowed. albedo-variation: gen-run (staged edit). Each kind names its default texgen hint or asset-gen purpose. (2) templates/vfx/vfx-spec.md and vfx-direction.md: the texture table gains kind, source, generator (a texspec path built with 'python Tools~/texgen/texgen.py build <spec>' in UnityVFX, 'editor-procedural:<kind>', or an asset-gen purpose) and reason. (3) scripts/vfx/vfx_plan.py textures step resolves each row through the table, prints the exact texgen command or purpose, NEEDS_APPROVAL only for gen rows; 'no texture sources' names the ladder. (4) Check vfx-asset-textures (scripts/checks/domains/vfx.py textures_check, _procedural_texture) enforces the ladder by kind and accepts only known generators (texgen with a version, editor-procedural:<kind>); an opt-in rebuild mode re-runs texgen from the texspec named in the provenance and compares SHA-256. (5) One copy of the rule: new skills/vfx/references/textures.md (the ladder with the pilot examples); fix skills/vfx/references/techniques.md (lines that send noise or erosion masks to AI, tiling noise as vfx-noise-tileable), the production-loop.md purpose table, skills/vfx/SKILL.md texture lines, skills/asset-gen/SKILL.md data-map line and docs/architecture/vfx-production.md; retire templates/assetgen/purposes/vfx-noise-tileable.json (point it at the ladder or remove it with its references). Tests in tests/vfx-production.test.sh with fixtures: data kind with gen-run FAIL, shape kind gen-run without reason FAIL, with reason PASS, unknown generator FAIL, texspec rebuild SHA mismatch FAIL. Changelog fragment. Organic kinds with a texgen heat-sheet recipe (fire-flipbook, smoke-puff; task texgen-v2 item 9b) list the procedural candidate first: the loop's 2-3 divergent drafts include it next to the gen-run, and the critic picks; a gen-run stays allowed without a reason for organic kinds. Also from the capture-mirror lead report (plugin 41b2b52): (6) docs/schemas/kinds/vfx-style.schema.json capture.camera enum lacks client, so a profile cannot name the client camera and every capture at camera client FAILs capture-conditions: add client (offset (0,10,-8), FOV 60) with a test; this blocks the pilots. (7) scripts/vfx/vfx_lint_rules.py:18 docstring overstates optional fields: say every capture v2 field is optional, and fringe and the per-tier measures inside a quality pass. (8) Add a test for the partial-tier overdraw WARN (overdraw removed from one tier only).",
+      "paths": [
+        "changelog.d/vfx-texture-routing.md",
+        "docs/architecture/domains/assetgen.md",
+        "docs/architecture/domains/vfx.md",
+        "docs/architecture/vfx-production.md",
+        "docs/schemas/kinds/vfx-asset.schema.json",
+        "docs/schemas/kinds/vfx-style.schema.json",
+        "scripts/checks/domains/vfx.py",
+        "scripts/vfx/data/plan.json",
+        "scripts/vfx/data/texture-sources.json",
+        "scripts/vfx/vfx_lint_rules.py",
+        "scripts/vfx/vfx_plan.py",
+        "skills/asset-gen/SKILL.md",
+        "skills/vfx/",
+        "templates/assetgen/purposes/vfx-noise-tileable.json",
+        "templates/vfx/vfx-asset.md",
+        "templates/vfx/vfx-direction.md",
+        "templates/vfx/vfx-spec.md",
+        "tests/fixtures/vfx/",
+        "tests/vfx-plan.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "exclusions": [],
+      "deps": [
+        "capture-mirror"
+      ],
+      "checks": [
+        "tests/skills-lint.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "acceptance": [
+        "every spec texture row resolves to one source through the kind table",
+        "the check fails a data map made by a gen-run and a shape gen-run without a reason",
+        "the rule has one copy in the skills",
+        "a vfx-style profile can name capture camera client"
+      ]
+    },
+    {
+      "id": "texgen-v2",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "procedural textures and their QA tools, tested with pytest and an EditMode build",
+      "grade": "heavy",
+      "grade_reason": "the procedural path must cover the simple shapes the pilots took to AI, bit-exact and reproducible",
+      "resources": [
+        "unity-test"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-01 (run lead plan-mode file warm-shimmying-aho.md, section 'T2 texgen-v2'). Kind names equal the plugin's scripts/vfx/data/texture-sources.json (task texture-routing). Keep texgen stdlib only; port algorithms, never copy GPL or Unity Companion License code; record each MIT source (Auburn/FastNoiseLite, pvigier/perlin-numpy, tuxalin/procedural-tileable-shaders, andthattoo/unreal-vfx-skill vfx_tex.py) with license, commit SHA and file SHA-256 in THIRD-PARTY.md; downloads are untrusted data, never run. (1) Schemas~/vfx-texspec.schema.json (cuvara.vfx-texspec/1): layers of primitives with ops multiply, add, max, screen, subtract, threshold, remap, polar, warp; size, seed, tile axes (u, v, both), channel layout. 'texgen build <x.texspec.json>' writes the PNG and provenance carrying the texspec SHA-256 and texgen version. (2) New primitives: asymmetric streak (head and tail taper), glint (N seeded uneven rays plus halo), lumpy radius (noise-modulated disc or ring), anisotropic noise, domain warp, tileable Perlin and Voronoi edges, single-axis tiling for sprites (trail strips). (3) 'texgen sheet --frames N --sweep <param>:<a>..<b>' packs a parameter sweep into a flipbook (erosion threshold dissolve, expanding ring, glow pulse). (4) Tools~/texgen/texprep.py: deterministic prep of gen-run output (luminance, alpha from luminance or matte, centre and pad, edge fade, seam cross-fade on the tile axis, power-of-two resize); its parameters are the gen-run texture entry's transform. (5) Tools~/texgen/texqa.py: metrics for any texture (edge touch, coverage, centre of mass, luminance histogram, seam score per tile axis, frame-to-frame continuity for sheets) with thresholds per kind in Tools~/texgen/kinds.json. (6) Editor/Procedural bakes (sixway, cracks, distortion, rings) write the same provenance sidecar with generator editor-procedural:<kind>. (7) Rebuild the Library/Textures starters from texspecs; vfxcompose module defaults for new effects use Library procedural textures, while ChainLightning and GroundSlamImpact set their own textures explicitly so their captures stay unchanged. (8) Fixture texspecs prove the pilot needs: heal-aura ring-band mask (band x along-U noise) and column mask (asymmetric fade along V plus streaks), heal mote, sword spark, sword hit-flash glint, sword ribbon streak (anisotropic noise tiled along U x V gradient), fireball trail band; pilot-heal and pilot-slash copy them into their effects. (9) Owner request 2026-12-01: port algorithms from patch-gg/pixelfx (MIT, commit 5294518ce7c72e48b6100a744596e0acf57f2826; its sim.js, fire and explosion recipes adapt Sprite Fusion's pixel art VFX by Hugo Duprez, MIT: credit both in THIRD-PARTY.md, keep their credit lines). Port the ideas, not the pixel-art look: render supersampled and anti-aliased at 128-256 px cells, output luminance (heat) only, coloured later by the profile ramp. (9a) Seamless loops: periodic value noise (math.js tileNoise/tileFbm, fire/_lib.js pnoise and noiseFor(D)), circular-phase loopNoise and phase-offset looped particles (fire/_lib.js looped) give 'texgen sheet --loop', whose last frame wraps to the first; texqa checks the loop seam (frame N to frame 1) like any other frame step. (9b) Heat-field sheets as procedural candidates for organic kinds: flame tongue (fire/_lib.js layered tongues, each row's width and centre jittered by noise, hot heart inside cooler rims), fire puff cooling to smoke (explosions/_lib.js fireBall: heat from age through a hot-first ramp, darker rim, lit core, tongue on top) and smoke puff swelling and thinning (sim.js SMOKE/VAPOUR). Heat maps to luminance, so the profile fire ramp (VfxParticleMaster RampMap) colours them. Fixtures: one fire-flipbook and one smoke-puff sheet, deterministic bytes, texqa continuity and loop seam numbers in the report.",
+      "paths": [
+        "Tools~/texgen/",
+        "Schemas~/vfx-texspec.schema.json",
+        "Editor/Procedural/",
+        "Library/",
+        "Tools~/vfxcompose/",
+        "Effects/ChainLightning/",
+        "Effects/GroundSlamImpact/",
+        "Tests/",
+        "Documentation~/",
+        "CHANGELOG.md",
+        "THIRD-PARTY.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "runtime",
+        "review-kit",
+        "texture-routing",
+        "texgen"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~ (vfxcompose, texgen and tool tests): counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "two texgen build runs of every fixture texspec give identical bytes",
+        "texqa seam score 0 on every tiled axis",
+        "ChainLightning and GroundSlamImpact capture v2 unchanged against the capture-v2 baselines"
+      ],
+      "acceptance": [
+        "every pilot shape and mask fixture builds from a texspec",
+        "gen-run output passes through texprep and texqa",
+        "Editor bakes carry provenance",
+        "texgen sheet --loop and the flame, fire-puff and smoke-puff heat sheets build bit-exactly and pass texqa"
+      ]
+    },
+    {
+      "id": "modules-subpackages",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "the three pilots run in parallel and keep their new modules apart",
+      "grade": "standard",
+      "grade_reason": "a small discovery change with tests",
+      "resources": [
+        "unity-test"
+      ],
+      "paths": [
+        "Tools~/vfxcompose/modules/__init__.py",
+        "Tools~/vfxcompose/tests/core/test_discover_subpackages.py"
+      ],
+      "exclusions": [],
+      "deps": [
+        "texgen-v2"
+      ],
+      "checks": [
+        "python -m pytest Tools~/vfxcompose: counted, 0 failed",
+        "vfxcli compose drift check: every committed recipe equals the compose output"
+      ],
+      "acceptance": [
+        "discover() also finds modules in non-private subpackages of modules/ by their leaf name",
+        "a duplicate module name across packages is an error naming both files",
+        "every existing effect composes to the same recipe"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-02: the pilots run in parallel worktrees and each keeps its new modules in a subpackage Tools~/vfxcompose/modules/<pilot>/ (fireball, heal, slash). Change Tools~/vfxcompose/modules/__init__.py discover() so it also imports non-private subpackages (recursively) and registers their non-private module files by leaf name; a duplicate leaf name is a ValueError naming both files; private files and packages (leading underscore) stay skipped. Add tests in Tools~/vfxcompose/tests/core/test_discover_subpackages.py (a temp package tree). No Unity run is needed: the compose drift check over every effect proves nothing else changed. No CHANGELOG edit (pilot-integrate writes it). Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir ${RPG_FACTORY_STATE_DIR}/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h)."
+    },
+    {
+      "id": "pilot-integrate",
+      "repo": "unityvfx",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "the shared files the parallel pilots must not edit: Showcase stations, shared requests, docs",
+      "grade": "heavy",
+      "grade_reason": "one Showcase scene and the owner's review kit for three new effects",
+      "resources": [
+        "unity-test"
+      ],
+      "paths": [
+        "Samples~/Showcase/",
+        "Runtime/",
+        "Library/",
+        "Tools~/",
+        "Tests/",
+        "Documentation~/",
+        "Schemas~/",
+        "Editor/",
+        "Effects/README.md",
+        "CHANGELOG.md",
+        "THIRD-PARTY.md",
+        "README.md",
+        "package.json",
+        "Effects/FireballExplosion/",
+        "Effects/FireballExplosion.meta",
+        "Effects/HealAura/",
+        "Effects/HealAura.meta",
+        "Effects/SwordSlash/",
+        "Effects/SwordSlash.meta",
+        "Sandbox~/Assets/Tests/"
+      ],
+      "exclusions": [],
+      "deps": [
+        "modules-subpackages",
+        "pilot-fireball",
+        "pilot-heal",
+        "pilot-slash"
+      ],
+      "checks": [
+        "python .github/scripts/check_metas.py and the recipe and effect schema lint",
+        "python -m pytest Tools~: counted, 0 failed",
+        "Unity Test Runner in the Sandbox, EditMode and PlayMode all categories: counted, 0 failed",
+        "vfxcli compose drift check over every effect",
+        "ChainLightning, GroundSlamImpact and the three pilots capture unchanged against their committed captures"
+      ],
+      "acceptance": [
+        "the Showcase has a station for FireballExplosion, HealAura and SwordSlash, reachable with vfxcli review",
+        "every shared-change request of the three pilot reports is applied or answered with a reason",
+        "CHANGELOG and docs describe the three effects",
+        "the owner gets one review kit with exact steps for all three pilots"
+      ],
+      "objective": "Follow rpg-factory:unity-package and rpg-factory:vfx-graph. Owner decision 2026-12-02: the pilots ran in parallel worktrees and did not edit shared files. Read the three pilot lead reports and apply their numbered shared-change requests (patches in their pipeline state dirs), or answer each with a reason. Add Showcase stations for FireballExplosion, HealAura and SwordSlash (Samples~/Showcase, ShowcaseLibrary.asset), CHANGELOG and Documentation~ entries for the three effects and the modules subpackages. Fold in the UnityVFX follow-ups: Schemas~/vfx-capture.schema.json draw_calls wording (sustained max held by at least 3 frames); Runtime/Showcase/VfxStation binds the generic VfxTargetsBinder; VfxReviewSession.ShowcaseHasStation handles prefab-instance overrides of effectId; texqa.py continuity_step .get; kinds on the expanding-ring and glow-pulse sheet fixtures; fire-flipbook fixture kind flame plus a fire-puff sheet fixture with a golden; refresh the stale capture-v2 baselines. Then prepare one owner Play-mode review kit (vfxcli review per station) with exact steps. Unity runs (owner decision 2026-12-02): every Unity editor or batchmode run on this machine takes the machine lock first: 'mkdir ${RPG_FACTORY_STATE_DIR}/pipeline/vfx-production-v2/unity-test.lock' succeeds = you hold it (write holder.txt inside: task, editor PID, start time); it fails = another task holds it: do non-Unity work and retry every 2 minutes. Release right after the run: close your editor by its PID (setup-sandbox.py --close), confirm the PID is gone, then remove the lock dir. A batchmode run whose log shows the work finished but whose process stays alive over 2 minutes is stopped by its PID (a 6.9f1 batchmode editor once hung at exit for 6 h). Re-lint the three pilots' committed captures against VFX-style-001 revision 4 (task profile-budgets): the pilots recorded the budget, golden and style rows as NOT_AVAILABLE because revision 3 lacked them; every such row must now grade, with 0 FAIL, or the pilot's effect gets a fix here. Revision 4 lives on authoring branch feat/vfx/production-v2-profile-budgets (worktree ${RPG_FACTORY_WORKSPACE}/feat-vfx-production-v2-profile-budgets) until pilot-records; lint against that file. budget-overdraw may stay NOT_AVAILABLE only for a capture with no overdraw measurement (six-way lit layers, e.g. the fireball smoke), recorded with that reason."
+    },
+    {
+      "id": "docs-followups",
+      "repo": "plugin",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "the plugin follow-ups and lessons collected during the run, before the pilots lint captures",
+      "grade": "standard",
+      "grade_reason": "docs, a schema mirror and small script fixes, each with a test",
+      "paths": [
+        "skills/art-2d/SKILL.md",
+        "skills/ui-ux/SKILL.md",
+        "skills/vfx/",
+        "skills/vfx-graph/",
+        "skills/factory-core/references/parallel-work.md",
+        ".claude/CLAUDE.md",
+        "scripts/factory-cmd.py",
+        "scripts/vfx/",
+        "scripts/checks/domains/vfx.py",
+        "docs/schemas/vfx-capture.schema.json",
+        "docs/architecture/domains/vfx.md",
+        "registry/domains/vfx.json",
+        "registry.json",
+        "tests/ci-windows-suites.txt",
+        "tests/vfx-production.test.sh",
+        "tests/vfx-plan.test.sh",
+        "tests/fixtures/vfx/",
+        "changelog.d/vfx-docs-followups.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "texture-routing",
+        "pipeline-fixes"
+      ],
+      "checks": [
+        "tests/run-all.sh --affected --base <base> --within tests/vfx-production.test.sh,tests/vfx-plan.test.sh,tests/skills-lint.sh,tests/skill-citations.test.sh -j 1"
+      ],
+      "acceptance": [
+        "docs/schemas/vfx-capture.schema.json accepts a capture v2 file that omits what it cannot measure and the camera 'client'",
+        "each follow-up below is fixed or answered with a reason in the lead report",
+        "the two lessons are in .claude/CLAUDE.md Operating lessons or parallel-work.md with their reasons"
+      ],
+      "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md rules. Fix the follow-ups collected during plan vfx-production-v2 (run lead file followups.md, copied here). FIRST, before the pilots lint a capture: docs/schemas/vfx-capture.schema.json mirror: $defs/quality_pass must not require layers, gpu_ms, overdraw and draw_calls together, luminance must not require all 7 subfields (capture v2 omits what it cannot measure; vfx_lint_rules.capture_v2_errors accepts partial fields); add camera enum value 'client' (client gameplay camera, offset (0,10,-8), FOV 60). Then: skills/art-2d/SKILL.md and skills/ui-ux/SKILL.md still say agents never create approval records; scripts/factory-cmd.py help lacks approve-record --reference; critique.md lint rows lack timing-loop and gain the pixelfx 'The bar' rows as Part B (lines and light, not fills; no big flat saturated area; no speckle noise inside shapes; sparks stretch with speed, fall and bounce; many small varied events; a light on every spark), credited to patch-gg/pixelfx (MIT, commit 5294518) and Sprite Fusion by Hugo Duprez (MIT), and the same rules in style-bible.md; registry/domains/vfx.json human_gates lists vfx-reference-approval; approve-record --reference indentation assumption and an unsigned-record check for references; tests/ci-windows-suites.txt includes vfx-plan.test.sh; docs/architecture/domains/vfx.md human_gates list; production-loop.md 'Two steps end at the owner'; vfx_plan.py:910 draft-spec procedural row with state None adds no step state; vfx_plan's printed vfxcli procedural flags match UnityVFX Editor/Verbs/ProceduralVerb.cs; vfxcli review needs --capture/--critique/--lint (document it). Lessons with reasons: (1) disk full 2026-12-02: four Claude background-task output files of runaway 'python.exe -' error loops (3 x 25.6 GB, 1 x 3.5 GB) filled C: and stopped a worker mid-edit: background commands cap their output (| tail -c N) and a session checks free disk before a long run; (2) a Unity 6000.6.9f1 batchmode run finished its work but hung at exit for 6 h while its worker waited: batchmode wrappers stop the run PID when the log shows the work done; (3) the machine-wide Unity lock dir used by the parallel pilots. Changelog fragment changelog.d/vfx-docs-followups.md. Codex is down: reviews are SAME_MODEL."
+    },
+    {
+      "id": "codex-stall-fallback",
+      "repo": "plugin",
+      "kind": "code",
+      "implementer": "claude",
+      "reason": "a Codex worker out of quota sat 'Working' for 28 min and no tool flagged it",
+      "grade": "standard",
+      "grade_reason": "one detector fix in orca-wait.sh plus policy text, each with a test",
+      "paths": [
+        "scripts/orca-wait.sh",
+        "tests/orca-wait.test.sh",
+        "skills/delivery/references/delivery.md",
+        "skills/factory-core/references/parallel-work.md",
+        "tests/parallel-policy.test.sh",
+        "changelog.d/codex-stall-fallback.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "docs-followups"
+      ],
+      "checks": [
+        "tests/run-all.sh --affected --base feat/vfx/production-v2 --within tests/orca-wait.test.sh,tests/parallel-policy.test.sh,tests/skills-lint.sh -j 1"
+      ],
+      "acceptance": [
+        "orca-wait.sh reports a worker whose terminal tail changes only in an elapsed-time counter (Codex 'Working (28m 38s • esc to interrupt)', Claude '(5m 3s · ...)') as frozen after the threshold",
+        "a Codex quota or usage-limit line in the tail is reported at once as MODEL_UNAVAILABLE: usage limit",
+        "delivery.md and parallel-work.md tell the task lead: a Codex worker with a quota/usage-limit/401/429 line, or frozen for 10 minutes, is down at once: release it, factory-pipeline agents --down codex, redispatch the same step on Claude and record SAME_MODEL; never wait longer; leads keep the waiter's worker poll on while Codex workers run",
+        "the frozen default threshold for Codex workers is 10 minutes (documented)"
+      ],
+      "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md rules. Owner request 2026-12-03: Codex ran out of quota and a Codex implement worker of task pilot-fireball showed 'Working (28m 38s • esc to interrupt)' with no output for 28 minutes; nothing flagged it and the owner noticed. Cause: scripts/orca-wait.sh hashes the raw terminal tail (worker poll, ~line 259) and the elapsed-time counter changes every second, so the frozen check never fires; run leads also often start the waiter with --stall-poll-ms 0. Fix: (1) normalise elapsed-time counters (h/m/s forms used by Codex and Claude status lines, spinner glyphs) before hashing the tail; (2) recognise Codex quota/usage-limit wording (look at the current codex CLI messages; keep the existing gateway_detail/stall_reason logic in scripts/lib/pipeline_route.py unchanged unless a test needs it, it is not an owned path: ask the run lead if it must change); (3) default frozen threshold 10 minutes for the worker poll (or a separate Codex threshold), documented in the header; (4) policy: skills/delivery/references/delivery.md 'Codex, else Claude' and factory-core parallel-work.md: a Codex worker with a quota, usage-limit, 401 or 429 line, or frozen for 10 minutes, is down at once: worker-release it, factory-pipeline agents --down codex, redispatch the same step on Claude and record the fallback as SAME_MODEL; the task lead keeps the waiter's worker poll on (never --stall-poll-ms 0) while Codex workers run. Tests in tests/orca-wait.test.sh (fake worker tails: timer-only changes become frozen; real output resets; quota line reported) and tests/parallel-policy.test.sh for the policy text. Changelog fragment. Codex is down: reviews are SAME_MODEL."
+    },
+    {
+      "id": "gate-domain-split",
+      "repo": "plugin",
+      "kind": "code",
+      "reason": "one gate fix with a test",
+      "grade": "standard",
+      "grade_reason": "a small change in the gate's fast-check call, with a pipeline test",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "tests/pipeline.test.sh",
+        "changelog.d/gate-domain-split.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "pipeline-fixes",
+        "codex-stall-fallback",
+        "docs-followups"
+      ],
+      "checks": [
+        "tests/pipeline.test.sh"
+      ],
+      "acceptance": [
+        "gate and status grade the fast checks of a repo whose tasks own paths of more than one domain (for example authoring vfx/ and assetgen/runs/) by calling run-checks once per domain with only that domain's paths, instead of reporting `run-checks --status failed: --paths belong to more than one domain`",
+        "a test in tests/pipeline.test.sh covers a two-domain repo (fake run-checks or fixture registry)"
+      ],
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:delivery. The vfx-production-v2 gate reports `BLOCKER authoring: run-checks --status failed: --paths belong to more than one domain (assetgen, vfx)`: the gate (scripts/factory-pipeline.py, the fast-check call in the integrated-tree checks, `run-checks.py ... --status --json --paths *paths`) passes every task path of the repo in one call, and scripts/run-checks.py refuses paths of several domains (exit 2, its `usage_error` on an AMBIGUOUS routing). Make the gate split the paths per domain (ask run-checks or the routing which domain each path belongs to; reuse what run-checks or factory-context already offers, do not duplicate routing) and merge the rows. Keep run-checks.py unchanged. Test and a changelog fragment."
+    },
+    {
+      "id": "anchor-relint",
+      "repo": "authoring",
+      "kind": "design",
+      "implementer": "claude",
+      "reason": "lint evidence refresh in the authoring records",
+      "grade": "standard",
+      "grade_reason": "two record updates checked by the vfx checks",
+      "paths": [
+        "vfx/Captures/",
+        "vfx/assets/"
+      ],
+      "exclusions": [],
+      "deps": [
+        "pilot-specs"
+      ],
+      "checks": [
+        "artifact-quality.py --domain vfx, artifact-lint and artifact-trace on the authoring repo with the integration plugin registry: 0 FAIL on VFX-asset-001 and VFX-asset-002"
+      ],
+      "acceptance": [
+        "VFX-asset-001 (ChainLightning) and VFX-asset-002 (GroundSlamImpact) carry a style lint run against the approved profile blob 4feb3126 (VFX-style-001 revision 3, approved) with its output recorded; vfx-asset-style-lint passes",
+        "if the record change makes an owner approval record stale, the task changes no approval and reports exactly which approval the owner must renew (the run lead asks the owner)"
+      ],
+      "objective": "Follow rpg-factory:vfx. Integration QA at 65b3df3 (report ${RPG_FACTORY_STATE_DIR}/pipeline/vfx-production-v2/integration-qa-65b3df3/qa-report.md) FAILed artifact-quality --domain vfx row vfx-asset-style-lint on VFX-asset-001 and VFX-asset-002: the owner's approval of the style profile (3e89c36, 4b29821) moved its blob from 6bf77307 to 4feb3126, and the two asset records still bind their lint to 6bf77307. Re-run vfx-lint on the committed approved captures of ChainLightning and GroundSlamImpact (UnityVFX feat/vfx/production-v2 Effects/*/, read-only; no Unity) against the approved profile and update the pins. Never write an approval record and never sign."
+    },
+    {
+      "id": "import-crop-qa",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "one check rule in the assetgen domain with tests; no schema of a recorded run changes",
+      "paths": [
+        "scripts/checks/domains/assetgen.py",
+        "tests/assetgen.test.sh",
+        "tests/fixtures/assetgen/import-crop/",
+        "skills/asset-gen/SKILL.md",
+        "changelog.d/assetgen-import-crop-qa.md"
+      ],
+      "checks": [
+        "tests/assetgen.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "exclusions": [],
+      "deps": [
+        "flow",
+        "texture-routing"
+      ],
+      "acceptance": [
+        "check assetgen-quality gen-run-qa grades a run whose original output fails only png-size as WARN (not FAIL) when the run records an import crop: review/import-crop-box.json, review/import-crop.png whose SHA-256 equals the output entry of review/import-crop-qa.json, and review/import-crop-qa.json graded PASS against the run's unchanged purpose and requested size; the WARN names the original size and the crop QA",
+        "any other original FAIL, a crop QA that is not PASS, a crop hash that differs, or a missing crop file stays FAIL; tests cover each case",
+        "the original output and qa.json stay the graded evidence (no recorded run, approval or output is rewritten); skills/asset-gen/SKILL.md states when an import crop is allowed and what it records",
+        "authoring runs AGEN-fireball-explosion-head-001 and AGEN-sword-slash-spark-001 (game-authoring feat/vfx/production-v2 53025b9) grade WARN, not FAIL, with this check"
+      ],
+      "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md. Integration QA of authoring at 53025b9 (report: pipeline state vfx-production-v2/integration-qa-53025b9-claude/qa-report.md) FAILs gen-run-qa on two pilot runs: the original output is landscape (1536x1024, 1672x941) for a square request, the run.md records a crop at import (review/import-crop*.{png,json}) whose QA passes, and the owner approved both runs. The check does not know the import crop. Teach it, without rewriting any recorded run."
+    },
+    {
+      "id": "ci-fixes",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "two test-suite fixes that CI found on Linux; no product behaviour change",
+      "paths": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "changelog.d/vfx-v2-ci-fixes.md"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "exclusions": [],
+      "deps": [
+        "approval-order",
+        "capture-mirror",
+        "docs-followups",
+        "flow",
+        "gates",
+        "loop-lint",
+        "texture-routing",
+        "vfx-followups"
+      ],
+      "acceptance": [
+        "tests/vfx-production.test.sh schema checks run on the CI Python (Ubuntu 24.04 system jsonschema with RefResolver): validating docs/schemas/vfx-critique.schema.json (\"$id\": \"rpg-factory.vfx-critique/1\") no longer raises RefResolutionError 'unknown url type: rpg-factory.vfx-critique/rpg-factory.vfx-critique/1'; the fix works with both old (RefResolver) and new (referencing) jsonschema and keeps every schema assertion",
+        "tests/vfx-workflow.test.sh editor-procedural:noise case matches the check: since 973e1892 editor-procedural:<kind> is limited to kinds with editor_verb_kind in scripts/vfx/data/texture-sources.json and noise has none, so the PASS case uses a kind with an editor verb (for example distortion) and noise becomes a FAIL case asserting the reason (the same fix as vfx-polish-v3 commit 11724d6e, test part only)",
+        "both suites pass locally and on the PR's CI (ci-ok green)"
+      ],
+      "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md. CI of PR #170 (run 47905161680) fails suites tests/vfx-production.test.sh (jsonschema RefResolutionError on the vfx-critique $id) and tests/vfx-workflow.test.sh (stale editor-procedural:noise case). Fix the tests, not the checks."
+    }
+  ]
+}

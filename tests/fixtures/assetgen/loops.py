@@ -6,7 +6,8 @@ costs 0.5-1.5 s on a Windows host. Here one interpreter does the same work in-pr
 same checks made, and writes one result line per assertion for the suite to report with its own ok/no:
   OK<TAB>label
   NO<TAB>label<TAB>detail file (its text is the failure detail)
-Usage: loops.py golden ROOT RUNS GOLD UPDATE(0|1) RESULTS   render every core purpose and variant against golden/
+Usage: loops.py golden ROOT RUNS GOLD UPDATE(0|1) RESULTS   render every core purpose and variant against golden/;
+                                                         graph-lint every default template and rendered run
        loops.py ui ROOT RUNS RESULTS                        re-render them and convert each workflow.ui.json back
 RUNS is the run directory the suite resolves into (<authoring>/assetgen/runs).
 """
@@ -163,6 +164,24 @@ def golden(loop, gold, update):
             except (OSError, ValueError):
                 diff = ""
             loop.no("render %s rc=%d" % (g, rc), out + "\n" + diff)
+        if not t:
+            # Every core default must be runnable, including retained legacy purposes. Explicit legacy variants
+            # still exercise compatibility above, but cannot relax this requirement for a purpose's default.
+            try:
+                template = loop.load(os.path.join(loop.runs, run, "spec.json"))["template"]["id"]
+                lint_rc, lint_out = loop.ag(["graph-lint", os.path.join(loop.core, "workflows", template + ".json"),
+                                             "--run", os.path.join(loop.runs, run), "--json"])
+                lint = json.loads(lint_out)
+                clean = (rc == 0 and lint_rc == 0 and len(lint["results"]) == 2
+                         and all(row["state"] == "PASS" for row in lint["results"])
+                         and lint["summary"]["PASS"] == 2 and lint["summary"]["WARN"] == 0
+                         and lint["summary"]["FAIL"] == 0)
+            except (OSError, ValueError, KeyError, TypeError):
+                clean, lint_out = False, traceback.format_exc()
+            if clean:
+                loop.ok("core purpose %s: default template and rendered run graph-lint 2 PASS, 0 WARN, 0 FAIL" % p)
+            else:
+                loop.no("core purpose %s: default template or rendered run graph-lint not clean" % p, lint_out)
 
 
 def ui(loop):

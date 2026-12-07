@@ -1,9 +1,9 @@
 {
  "schema": "rpg-factory.assetgen-purpose/1",
  "title": "VFX tileable noise",
- "description": "Seamless grayscale noise texture, tileable on both axes, for effect masks, distortion and dissolve.",
+ "description": "Legacy purpose retained so existing gen-runs resolve. Do not use for new runs: noise is a data kind, always procedural (skills/vfx/references/production-loop.md, section 'Texture sources'; table scripts/vfx/data/texture-sources.json). The purpose loader has no retirement flag.",
  "handoff_domain": "vfx",
- "default_template": "image-generate",
+ "default_template": "staged-vfx",
  "default_family": "vfx",
  "dimensions": [
   "palette",

@@ -26,7 +26,8 @@ repo (`<A>` below). `assetgen.py` is `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/asse
   template, node or comfy-mcp side (`comfyui`).
 - **Human gates, never yours:** setting an anchor `active`, writing `approved_by` or `approved_on`, activating a bumped
   style version (replacing the style file, `status: active`, `project.json` `style.version`), and approving a run
-  (the person approves; `approve-record` runs only on their explicit word, per `asset-gen`). Prepare, list and
+  (the person decides; the run lead runs `approve-record` and the SSH-signed commit with the person's key only after
+  their explicit yes in chat, per `asset-gen`). Prepare, list and
   report; name what awaits the person.
 
 ## Scope

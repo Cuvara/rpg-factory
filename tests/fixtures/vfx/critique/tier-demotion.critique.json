@@ -1,0 +1,239 @@
+{
+  "schema": "rpg-factory.vfx-critique/1",
+  "effect": "fire-bolt",
+  "grader_session": "critic-session-7f2a",
+  "builder_session": "builder-session-41c9",
+  "references": [
+    "vfx/golden/fire-bolt/anchor-impact.png",
+    "VFX-direction-001"
+  ],
+  "rows": [
+    {
+      "id": "A1",
+      "tier": "D",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "bolt head reads against dusk sky"
+    },
+    {
+      "id": "A5",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "number": 0.62,
+        "unit": "core-minus-fringe luminance"
+      }
+    },
+    {
+      "id": "B14",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.25.png"
+      },
+      "note": "impact hold matches the reference"
+    },
+    {
+      "id": "B12",
+      "tier": "B",
+      "grade": "N/A",
+      "note": "a bolt has no secondary debris layer"
+    },
+    {
+      "id": "palette-accent",
+      "tier": "C",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "contact-sheet.png"
+      }
+    },
+    {
+      "id": "polish-sparkle",
+      "tier": "D",
+      "grade": "PASS"
+    },
+    {
+      "id": "A2",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A2"
+    },
+    {
+      "id": "A3",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A3"
+    },
+    {
+      "id": "A4",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A4"
+    },
+    {
+      "id": "A6",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A6"
+    },
+    {
+      "id": "B1",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B1"
+    },
+    {
+      "id": "B2",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B2"
+    },
+    {
+      "id": "B3",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B3"
+    },
+    {
+      "id": "B4",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B4"
+    },
+    {
+      "id": "B5",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B5"
+    },
+    {
+      "id": "B6",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B6"
+    },
+    {
+      "id": "B7",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B7"
+    },
+    {
+      "id": "B8",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B8"
+    },
+    {
+      "id": "B9",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B9"
+    },
+    {
+      "id": "B10",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B10"
+    },
+    {
+      "id": "B11",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B11"
+    },
+    {
+      "id": "B13",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B13"
+    },
+    {
+      "id": "A7",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A7"
+    },
+    {
+      "id": "A8",
+      "tier": "A",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist A8"
+    },
+    {
+      "id": "B15",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B15"
+    },
+    {
+      "id": "B16",
+      "tier": "B",
+      "grade": "PASS",
+      "evidence": {
+        "frame": "frame-00.50.png"
+      },
+      "note": "Synthetic capture/reference comparison for checklist B16"
+    }
+  ],
+  "stats_hash": "5209316b32db414bb385c8898e42502a1e2db1c5e7e4ed3ad51baba24a83897a"
+}

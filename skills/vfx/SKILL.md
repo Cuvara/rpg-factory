@@ -14,8 +14,8 @@ Task: $ARGUMENTS
 ## Applies when / Not when
 
 - **Applies:** the project's VFX style profile, effect direction, trigger and timing specifications, production
-  budgets, the production loop of one effect (textures, engine handoff, capture evidence, lint, human review) and the
-  delivered effect record.
+  budgets, the production loop of one effect (look target, engine handoff, capture evidence, independent critic, lint,
+  human review) and the delivered effect record.
 - **Not when:** writing runtime code, VFX Graph recipes or `.vfx` assets, or authoring engine-ready client paths; that
   is the Engineering leg (`unity-package` with `rpg-factory:vfx-graph`).
 
@@ -27,9 +27,9 @@ recipes, textures in the package and captures stay in paths owned by Engineering
 ## Workflow
 
 1. **Route.** `/rpg-factory:vfx-plan <request>` (or `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_plan.py`) prints
-   the state of the five production steps for one effect, what is missing and the lead of each step;
-   `factory-context.sh --domain vfx` (or `--kind vfx-spec`) routes and lists inputs, gates and tools. A NEEDS_CONTEXT
-   plan: ask for exactly the missing items. Use `/rpg-factory:workflow` when coordinating dependencies.
+   the state of the eight production steps for one effect (`style`, `look-target`, `compose`, `capture`, `critic`,
+   `lint`, `review`, `record`), what is missing and the lead of each step; `factory-context.sh --domain vfx` (or
+   `--kind vfx-spec`) routes. NEEDS_CONTEXT: ask for exactly the missing items. Dependencies: `/rpg-factory:workflow`.
 2. **Direction (`vfx-direction`):** cite design/art references by artifact ID and revision; set visual language,
    palette, and constraints. Keep unapproved values labelled proposals or explicitly unresolved. For each effect name
    its layers, output types and timing beats per phase from [references/techniques.md](references/techniques.md), and
@@ -40,34 +40,50 @@ recipes, textures in the package and captures stay in paths owned by Engineering
    revision in `upstream` or `sources` using `git hash-object <path>`. An unresolved placeholder in `triggers` fails
    quality checks; when no event source exists, report that blocker instead of writing an invalid placeholder. Define
    total duration and phases, normalized curves, emitters, materials, per-platform budgets and constraints, plus UI/audio
-   sync IDs, and name the profile in `spec.style`. Do not invent gameplay binding values; mark unresolved values or
-   labelled proposals until upstream approval.
-4. **Production loop** of one effect ([references/production-loop.md](references/production-loop.md)), each step
-   gated on the one before:
-   1. **Style profile.** Read the approved `vfx-style` profile (one live profile per project,
+   sync IDs, and name the profile in `spec.style`. Never invent gameplay binding values (Rules).
+4. **Production loop** of one effect ([references/production-loop.md](references/production-loop.md)), the eight
+   steps of `vfx_plan.py` (rules in `scripts/vfx/data/plan.json`), each gated on the one before. The owner touches an
+   effect twice: at `look-target` and at `review`; everything else runs without asking.
+   1. **`style`.** Read the approved `vfx-style` profile (one live profile per project,
       [references/style-profile.md](references/style-profile.md)); check it with
       `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/vfx/vfx_style.py show --style <profile>`. No approved profile: author it
       from `templates/vfx/vfx-style.md` and stop until a person approves it.
-   2. **Textures.** Generate effect textures through `rpg-factory:asset-gen` with a vfx purpose (`vfx-flipbook`,
-      `vfx-noise-tileable`, `vfx-trail`, `vfx-sprite`) and the profile's `assetgen_style`. **Stop at gate
-      `assetgen-approval`:** a person approves each gen-run; then cite each gen-run ID in the spec's `sources`
-      (handoff `assetgen-to-vfx`). Invoke `rpg-factory:comfyui` to inspect a run's template, params and returned size.
-   3. **Engine handoff.** Hand the approved spec, profile and gen-run IDs (output paths and SHA-256) through
-      `vfx-spec-to-impl` to the `unity-package` leg, which invokes `rpg-factory:vfx-graph` to write and build the
-      recipe, import the textures and capture the effect at the profile's camera, lighting and seed. Also hand over
-      the direction's reference frames: before reporting, the leg compares its capture with them, grades itself with
-      the `vfx-graph` skill's `critique.md` and reports the grades.
-   4. **Evidence, lint, human review.** Consume the leg's capture evidence (`stats.json`, `contact-sheet.png`, the
-      inspect result) and its graded critique (`critique.json` next to `stats.json`); run the lint
-      (`/rpg-factory:vfx-lint`, or `vfx_style.py lint` with the same arguments) and save its JSON as `vfx-lint.json`
-      next to `stats.json`. A FAIL row, or any A or B line of the critique that is FAIL, ungraded or graded without
-      the deciding frame, goes back to step 3: do not show the owner. **Stop at gate `vfx-visual-review`:** a person
-      judges the effect in Play mode, only after the critique has no such line. "Reads" alone is never a pass.
-   5. **Record.** Write the `vfx-asset` from `templates/vfx/vfx-asset.md` with its `capture`, `style`, `textures` and
-      `lint` evidence, the source spec ID and revision; the engine, project-relative asset path, content hash,
-      per-platform measured or declared stats and the checks performed.
+   2. **`look-target` (owner touchpoint 1).** Store the reference board (frames for anticipation, contact, spread and
+      decay in authoring `vfx/references/<ref-id>/`, status `draft` until approved) and resolve each texture row of the
+      spec through the ladder (loop reference, section "Texture sources"): procedural first (`texgen build <texspec>`
+      or `editor-procedural:<kind>`); `rpg-factory:asset-gen` with a vfx purpose and the profile's `assetgen_style`
+      only for organic or albedo kinds, or a shape kind with a recorded reason. Data maps (noise, masks, erosion,
+      gradients, distortion) never go through AI. Show the owner the board and the textures together: one approval.
+      **Stop at gates `assetgen-approval` (gen-runs only) and `vfx-reference-approval`.** After the owner's explicit yes the run lead records
+      both (Rules); then cite each gen-run ID in the spec's `sources` (`assetgen-to-vfx`). Invoke `rpg-factory:comfyui`
+      to inspect a run's template, params and returned size.
+   3. **`compose`.** Hand the approved spec, profile, references and gen-run IDs (output paths and SHA-256) through
+      `vfx-spec-to-impl` to the `unity-package` leg, which invokes `rpg-factory:vfx-graph`. The leg composes
+      `<Name>.vfxeffect.json` (`cuvara.vfx-effect/1`) from the UnityVFX module library with `vfxcli.py compose`
+      into `<Name>.vfxrecipe.json` and builds `<Name>.vfx`. Raw recipe ops are allowed only inside a new module that
+      has tests. A package defect goes through `rpg-factory:unity-package`.
+   4. **`capture`.** The leg captures the built effect at the profile's camera, lighting and seed, per quality tier,
+      and keeps `stats.json` and the frames (the `rpg-factory:vfx-graph` capture reference, `capture.md`). The capture is bound
+      to the current recipe SHA-256.
+   5. **`critic`.** A fresh session that never saw the recipe or the builder's report grades the capture with
+      `critique.md` from only the frames, the stored references, the golden anchors and the rubric (Rules). It writes
+      `critique.json` (`rpg-factory.vfx-critique/1`, next to `stats.json`, bound to the current `stats_hash`) with
+      `grader_session`, `builder_session`, `grader_model` and `independence`; `grader_session` equal to
+      `builder_session` is FAIL. A FAIL, ungraded or evidence-free A or B row goes back to `compose`.
+   6. **`lint`.** Run `/rpg-factory:vfx-lint` (or `vfx_style.py lint`) with `--recipe`, `--inspect`, `--stats` and
+      `--golden <anchor>`; save its JSON as `vfx-lint.json` next to `stats.json`. Resolve every FAIL and every missing
+      performance or golden row before the review. The rows (`scripts/vfx/vfx_lint_rules.py`, `RULES`) are listed in
+      the loop reference, section 6; a row whose input is absent is `NOT_AVAILABLE`, never PASS.
+   7. **`review` (owner touchpoint 2).** Show the owner the review kit (`vfxcli.py review <effect>`: Showcase
+      station, side-by-side sheet, critique, lint and perf per tier, replay). **Stop at gate `vfx-visual-review`:** a
+      person judges the effect in Play mode, only after the critic and the lint have no FAIL. "Reads" alone is never
+      a pass. The review binds the `vfx-asset` revision written before it (status `review` or `reviewed`,
+      `binding_values: true`); after the person's explicit yes for it, the run lead records it (Rules).
+   8. **`record`.** Write the `vfx-asset` from `templates/vfx/vfx-asset.md` with its `capture`, `style`, `textures`
+      (or procedural provenance), critique and `lint` evidence, the source spec ID and revision; the engine,
+      project-relative asset path, content hash, per-platform measured or declared stats and the checks performed.
 5. Use the matching skeleton under `templates/vfx/`, retain `schema_version`, `sources`, and `authors`, and author
-   valid draft JSON before advancing lifecycle state. Never create approval records.
+   valid draft JSON before advancing lifecycle state. Never write an approval record by hand (Rules).
 6. Run artifact schema/lifecycle/trace checks and `artifact-quality.py --domain vfx`; resolve every `FAIL` and rerun
    until none remain. A Shuriken prefab in an available Unity project: `scripts/adapters/vfx/unity.py <project-root>
    <prefab-path>`; a `.vfx` asset: `scripts/adapters/vfx/vfxgraph.py` (both read text only).
@@ -79,9 +95,8 @@ recipes, textures in the package and captures stay in paths owned by Engineering
 - Inputs: design gameplay events (`gameplay-event-to-vfx`), approved gen-runs (`assetgen-to-vfx`), 3D asset IDs
   (`art3d-asset-to-vfx`), and UI/audio cue IDs (`ui-vfx-sync`), each with artifact ID and revision; capture and inspect
   evidence from the `unity-package` leg.
-- Outputs: the style profile, direction and effect specification artifacts for design/UI/Engineering; delivery
-  records and the runtime integration handoff (`vfx-spec-to-impl`) for Engineering. No engine-ready paths are authored
-  by VFX.
+- Outputs: the style profile, reference board, direction and spec artifacts for design/UI/Engineering; delivery records
+  and the runtime integration handoff (`vfx-spec-to-impl`) for Engineering. VFX authors no engine-ready paths.
 
 ## Rules
 
@@ -89,7 +104,14 @@ recipes, textures in the package and captures stay in paths owned by Engineering
   turn illustrative values into binding gameplay facts.
 - Phase durations must sum to total duration within tolerance. Curve times are normalized, sorted, and numeric. Every
   target platform declares all four budget limits; a spec that names a profile stays inside its budget and timing bands.
-- Every game texture traces to an approved gen-run that recorded its output hash; never use an unapproved image.
+- Every texture has one source from the ladder (loop reference, section "Texture sources"): procedural provenance
+  (generator, parameters, output hash) or an approved gen-run that recorded its output hash. Never use an unapproved
+  image; a data map never comes from AI.
+- A record, an approval commit or a signature is never left to the owner to type: after the owner's explicit yes in
+  chat the run lead runs `approve-record` and the SSH-signed commit with the owner's key (per kind: loop reference,
+  "Approval after the owner's yes"). Without that yes nothing is approved, and no agent approves on its own.
+- The builder never grades its own effect: the critic is a fresh session that never saw the recipe or the builder's
+  report; Codex when available, else `SAME_MODEL` fresh context, recorded in the critique.
 - A lint result is bound to one recipe, one capture and one profile revision; any of them changes: lint again.
 - Unavailable tools or files report `NOT_AVAILABLE`; non-automatable visual/performance review reports
   `HUMAN_REQUIRED`. Never treat either as PASS.
@@ -98,28 +120,30 @@ recipes, textures in the package and captures stay in paths owned by Engineering
 ## Validation
 
 CORE validates the shared artifact envelope, schema, lifecycle, trace, approvals, and staleness. The VFX plugin checks
-event references, timing sums, curves, platform particle maxima, UI/audio dependencies, delivery stats and
-verification evidence, and for the production loop `vfx-style-profile`, `vfx-spec-style`, `vfx-asset-capture`,
-`vfx-asset-style-lint` and `vfx-asset-textures` (meanings in [references/production-loop.md](references/production-loop.md)).
-`FAIL` blocks progression; `NOT_AVAILABLE` means an input/tool is absent; `HUMAN_REQUIRED` needs a documented human
-result. Recover rejected work in a new draft revision; resolve blockers and stale upstream references before
-resubmission.
+event references, timing sums, curves, platform particle maxima, UI/audio dependencies, delivery stats, verification
+evidence and the loop checks `vfx-style-profile`, `vfx-spec-style`, `vfx-asset-capture`, `vfx-asset-style-lint` and
+`vfx-asset-textures` ([references/production-loop.md](references/production-loop.md)). `FAIL` blocks progression;
+`NOT_AVAILABLE` means an input/tool is absent; `HUMAN_REQUIRED` needs a documented human result. Recover rejected work
+in a new draft revision; resolve blockers and stale upstream references before resubmission.
 
 ## Human gates
 
-- `assetgen-approval`: a person approves each texture gen-run before the effect uses it (step 4.2).
-- `vfx-visual-review`: a person judges look, readability, overdraw and frame time in Play mode (step 4.4); these stay
-  `HUMAN_REQUIRED` in every check, and agents never record the review.
-- A person approves the style profile, the spec and the record; agents do not approve artifacts.
+- `assetgen-approval` with the reference board: the owner approves the board and the art gen-runs in one yes
+  (`look-target`, step 4.2).
+- `vfx-visual-review`: a person judges look, readability, overdraw and frame time in Play mode (`review`, step 4.7);
+  these stay `HUMAN_REQUIRED` in every check, and the agent never forms the judgment itself.
+- `vfx-artifact-approval`: the owner approves a style profile, a direction or a spec by a yes in chat; the run lead
+  records it with `approve-record --artifact` (Rules; the profile is step 4.1).
 
 ## Review checklist
 
 - [ ] The spec names the approved style profile; its budgets and phase shares sit inside the profile's bands.
 - [ ] Trigger IDs and source revisions resolve to approved upstream intent.
 - [ ] Timing, normalized curves, emitter limits, materials, and platform constraints match the gameplay purpose.
-- [ ] Every texture cites an approved gen-run; its transform and game texture hash are recorded.
-- [ ] Capture evidence, the lint result (no FAIL) and the profile revision agree with each other and with the record.
-- [ ] The leg's graded critique covers every line, each grade cites its deciding frame or number, no A or B line is FAIL, and the direction's reference frames were compared.
+- [ ] Every texture follows the ladder: an approved gen-run, or procedural provenance; its transform and game texture hash are recorded.
+- [ ] Capture evidence, the lint result (no FAIL, no missing performance or golden row) and the profile revision agree
+  with each other and with the record.
+- [ ] The independent critique (`grader_session` differs from `builder_session`, `grader_model` and `independence` recorded) covers every line, each grade cites its deciding frame or number, no A or B line is FAIL, and the stored references and golden anchors were compared.
 - [ ] UI/audio sync IDs are valid or explicitly unresolved; effect reads clearly at target scale.
 - [ ] Asset path/hash and measured stats are recorded and within every declared budget.
 - [ ] Both human gates and the Engineering handoff are recorded.
@@ -128,7 +152,7 @@ resubmission.
 
 Report artifact IDs/revisions, the style profile ID and blob revision, upstream IDs, gen-run IDs and approval states,
 the plan's step states, effect duration and platform budgets, capture stats hash and seed, lint status with FAIL/WARN
-rows, the critique grades (A, B, D) with their deciding frames, validation states, adapter availability, human gates, and Engineering handoff destinations.
+rows, the critique's three parts (Part 1 numbers, Part 2 fixed-time frames with A and B grades, Part 3 honesty) with their deciding frames or numbers, the critic's `grader_model` and `independence`, the owner's look-target and review approvals, validation states, adapter availability, human gates, and Engineering handoff destinations.
 
 ## Tools
 

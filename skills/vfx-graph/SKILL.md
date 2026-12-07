@@ -13,13 +13,15 @@ allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/factory-context.sh:*)
 > first - here `unity-package`, `vfx`. If you have not, stop and invoke it now: rules, gates, validation and the
 > report come only from it. This skill adds how the technology works; it decides nothing.
 
+> **Factory-core first, in every session:** every builder, critic, capture or review session invokes
+> `rpg-factory:factory-core` before it reads or changes anything, also when its brief did not say so.
+
 Task: $ARGUMENTS
 
 Paths are relative to the UnityVFX repository root unless they start with `vfx/` (the authoring repo). Documents are
-cited by section: `Documentation~/AUTHORING.md` (the built behaviour; it wins over `Documentation~/DESIGN.md`, and
-its section "Differences from DESIGN.md" lists every gap), `Documentation~/CAPTURE.md`, `Documentation~/SHOWCASE.md`
-and `Schemas~/`. Versions are registry facts: `unityvfx-editor-version`, `unityvfx-vfx-graph-version`,
-`unityvfx-sandbox-unity-mcp-version`.
+cited by section: `Documentation~/AUTHORING.md` (the built behaviour; it wins over `Documentation~/DESIGN.md`; its
+section "Differences from DESIGN.md" lists every gap), `Documentation~/CAPTURE.md`, `Documentation~/SHOWCASE.md`,
+`Schemas~/`. Versions are facts `unityvfx-editor-version`, `unityvfx-vfx-graph-version`, `unityvfx-sandbox-unity-mcp-version`.
 
 ## Applies when / Not when
 
@@ -39,11 +41,15 @@ Repos `unityvfx`, `authoring`. Owns no module, contract or check. Read-only on t
 - **One effect, one folder** (`Effects/README.md`): `<Name>.vfxrecipe.json` is the source of truth, `build` writes
   `<Name>.vfx` next to it, `<Name>.prefab` holds the `VisualEffect` a `VfxLibrary` entry points at, textures are
   `<Name>_<Purpose>.png`. Shared pieces (the `Library/Grid` stage materials, shared subgraphs) live in `Library/`.
+- **Compose before raw ops.** An effect is `<Name>.vfxeffect.json` (`cuvara.vfx-effect/1`): a composition of
+  modules from the UnityVFX module library (`Tools~/vfxcompose/modules`). `vfxcli.py compose <Name>.vfxeffect.json`
+  writes `<Name>.vfxrecipe.json` (`--check` reports drift without writing). Raw recipe ops are written only inside a
+  new module that has tests; an effect never gets a hand-written recipe next to a composition.
 - **Seven verbs behind one command** (`Documentation~/AUTHORING.md`, "Agent interface: `Tools~/vfxcli.py`"):
-  `catalog`, `describe`, `build`, `apply`, `import-texture`, `inspect`, `capture`. The C# entry is
-  `Cuvara.VFX.Editor.VfxCli.Run(verb, jsonArgs)` (`Editor/Cli/VfxCli.cs`); every result is
-  `{"ok", "verb", "errors", "warnings", ...payload}` on stdout as UTF-8 JSON, progress on stderr. Exit 0 ok,
-  1 `"ok": false` or the Unity call failed, 2 usage, 3 no editor available (the message names the fix).
+  `catalog`, `describe`, `build`, `apply`, `import-texture`, `inspect`, `capture`; `compose` runs locally in Python
+  before them. The C# entry is `Cuvara.VFX.Editor.VfxCli.Run(verb, jsonArgs)` (`Editor/Cli/VfxCli.cs`); every result
+  is `{"ok", "verb", "errors", "warnings", ...payload}` on stdout as UTF-8 JSON, progress on stderr. Exit 0 ok, 1
+  `"ok": false` or the Unity call failed, 2 usage, 3 no editor available (the message names the fix).
 - **Two run paths, same bytes:** editor (`--mode editor`, or `auto` when this clone's Sandbox editor runs) through
   `unity-mcp-cli run-tool script-execute <open path>` with arguments and result in files; batch (`--mode batch`, or
   `auto` with no editor) through a batch-mode editor with graphics, killed above the memory limit.
@@ -56,8 +62,6 @@ Repos `unityvfx`, `authoring`. Owns no module, contract or check. Read-only on t
 - **Capture** plays an effect in play mode in a code-built stage (grid ground and wall of `Library/Grid`, the
   Showcase's `VfxLightingRig` and `VfxCameraRig`) and writes `frame-<t>.png`, `contact-sheet.png` and `stats.json`
   (`cuvara.vfx-capture/1`). The Showcase (`Samples~/Showcase`) is the same look for a person's Play-mode review.
-- **Who reads the evidence:** the `vfx` lead's `/rpg-factory:vfx-lint` reads the recipe, an `inspect` result and
-  `stats.json` (`scripts/vfx/vfx_lint_rules.py` docstring) and the delivery record cites them.
 
 ## Idioms
 
@@ -76,23 +80,34 @@ The order of work (`Documentation~/AUTHORING.md`, introduction). Details: `refer
 3. **`describe` to learn:** `vfxcli.py describe --json '{"asset": "<.vfx>"}'` gives stable ids (`c0`, `c0.b1`,
    `o2`, `p0`, `s0`) and slot addresses (`c1.b0._Position`, `o0.#0`). Read `Tests/Fixtures/BurstQuads` first;
    Unity's VFX Graph samples only from a gitignored scratch copy (Unity Companion License: never copy them in).
-4. **Write the recipe, then `build`** (`vfxcli.py build --json '{"recipe": "Effects/<Name>/<Name>.vfxrecipe.json"}'`)
-   or `apply` ops to an existing graph by describe ids. The first failing op stops the build with `op_error` and the
-   valid names, nearest first: fix the name from the list, do not guess. Take the family's layers, output types and
-   timing from the `vfx` skill's `techniques.md`; a single-layer recipe is a placeholder, never the effect.
+4. **Compose, then `build`.** Write `Effects/<Name>/<Name>.vfxeffect.json` from the module library, run
+   `python Tools~/vfxcli.py compose Effects/<Name>/<Name>.vfxeffect.json`, then
+   `vfxcli.py build --json '{"recipe": "Effects/<Name>/<Name>.vfxrecipe.json"}'`; `apply` ops to an existing graph
+   by describe ids. A missing behaviour is a new module with tests, never an inline op (Architecture). The first
+   failing op stops the build with `op_error` and the valid names, nearest first: fix the name from the list, do not
+   guess. Layers, output types and timing come from the `vfx` skill's `techniques.md`; one layer is a placeholder.
 5. **Textures:** `vfxcli.py import-texture --args <file>.json` with `source` (the approved generated PNG), `target`
    `Effects/<Name>/<Name>_<Purpose>.png` and ordered `transform` steps; keep `source_sha256` and `output_sha256`
    for the delivery record.
 6. **`inspect`** the `.vfx` or prefab for the static facts a lint judges (systems, capacities, outputs, blend,
    shader, textures and bytes, exposed properties, HDR colours) and keep it with `--out` for `vfx-lint --inspect`.
-7. **`capture`** with a fixed seed (`vfxcli.py capture --json '{"effect": "...", "seed": 1234}'`), then **look at
-   the contact sheet yourself** and read `stats.json` (`references/capture.md`). **Before reporting, grade the effect
-   against its references:** compare the capture frames with the reference frames named in the effect's
-   `vfx-direction`; grade every line of `references/critique.md` PASS, WARN or FAIL with the frame or number that
-   decided it; write the grades to `critique.json` in the capture folder, next to `stats.json`, and report it.
-   Any FAIL in A (gameplay read) or B (craft) is "back to the recipe", never done. "Reads" alone is never a pass. A
-   direction with no reference frame is NEEDS_CONTEXT: stop and ask the `vfx` lead for one.
-8. **Close** with `python Tools~/setup-sandbox.py --close`; never `unity-mcp-cli close` or `EditorApplication.Exit`.
+7. **`capture`** with a fixed seed (`vfxcli.py capture --json '{"effect": "...", "seed": 1234}'`), once per quality
+   tier, then **look at the contact sheet yourself** and read `stats.json` (`references/capture.md`). The builder
+   reports the capture and its numbers; it does not grade the effect (next item).
+8. **Critic phase: an independent grade, never the builder's.** A fresh session that never saw the recipe or the
+   builder's report (Codex when available, else a `SAME_MODEL` fresh context) grades from only the capture frames,
+   the stored reference frames, the golden anchors and `references/critique.md`: Part 1 numbers, Part 2 fixed-time
+   frames, Part 3 honesty, every line PASS, WARN or FAIL with its deciding frame or number. It writes `critique.json`
+   next to `stats.json` (fields: the `vfx` skill's `production-loop.md`, section 5). Any FAIL in A (gameplay read) or
+   B (craft) goes back to the recipe; "Reads" alone is never a pass; `grader_session` equal to `builder_session` is
+   FAIL. A direction with no reference frame is NEEDS_CONTEXT: stop and ask the `vfx` lead for one.
+9. **Lint**, from the `vfx` lead (`/rpg-factory:vfx-lint` with `--stats` and `--golden <anchor>`; every row in
+   `scripts/vfx/vfx_lint_rules.py` `RULES`, the capture v2 rows in `references/capture.md`, "Capture v2"). Copy a
+   row's state into the critique row it feeds (`references/critique.md`, "Capture v2 lint rows"); never regrade it.
+    For the owner's Play-mode review, `vfxcli.py review <effect>` takes `--capture`, `--critique` and `--lint`
+    explicitly (no auto-discovery; `gpu_ms_p99` is always null, capture v2 writes p50 and p95): `references/capture.md`,
+    "Review kit".
+10. **Close** with `python Tools~/setup-sandbox.py --close`; never `unity-mcp-cli close` or `EditorApplication.Exit`.
 
 - Paths: through `vfxcli.py` a path relative to the shell's directory works (rewritten to
   `Packages/com.cuvara.vfx/...` or `Assets/...`, logged on stderr); through `VfxCli.Run` give a project path.
@@ -104,6 +119,7 @@ The order of work (`Documentation~/AUTHORING.md`, introduction). Details: `refer
 ## Pitfalls
 
 Each is a verified failure recorded in UnityVFX `Documentation~/AUTHORING.md`, section "Pitfalls" (sub-section named).
+The capture pitfalls (edit mode, alive counts, black screenshots) are in `references/capture.md`, "Capture pitfalls".
 
 - **Never open the project at `Sandbox~`:** with a hidden path component no package script maps to a class (0 of 1333). Use `setup-sandbox.py --open` and the open path (`Documentation~/AUTHORING.md`, "Package scripts have no class when the project path has a hidden component").
 - **Never make a link inside the repository to its root:** the editor's indexing walked the cycle and grew by gigabytes per second (`Documentation~/AUTHORING.md`, "A link cycle in the project made the editor grow by gigabytes per second").
@@ -115,17 +131,14 @@ Each is a verified failure recorded in UnityVFX `Documentation~/AUTHORING.md`, s
 - **The default `boundsMode` `Recorded` warns on every build:** set `Manual` with `bounds` (`center`, `size`) or `Automatic` (`Documentation~/AUTHORING.md`, "The default bounds mode warns on every build").
 - **Two builds of one recipe differ in bytes:** new sub-asset file ids each write; compare `describe_sha256` (`Documentation~/AUTHORING.md`, "Two builds of the same recipe give different `.vfx` bytes").
 - **A repository-relative path fails through `VfxCli.Run`:** the editor's directory is the project; use `vfxcli.py` or `Packages/com.cuvara.vfx/<path>` (`Documentation~/AUTHORING.md`, "A path relative to the repository is not found").
-- **Do not judge an effect from edit mode or an unfocused editor:** a script-made `VisualEffect` stays culled in edit mode, and play mode does not advance without `runInBackground`; use `capture` (`Documentation~/AUTHORING.md`, "A `VisualEffect` made by a script in edit mode does not simulate"; "Play mode in an unfocused Sandbox editor does not advance").
 - **`Random` `Uniform` on a vector attribute puts particles on a line:** use `PerComponent` for a spread in a box (`Documentation~/AUTHORING.md`, "`Random` `Uniform` on a vector attribute puts particles on a line").
 - **Inline `--input` JSON with a Windows path loses an escape level:** write the input file with a JSON library (`Documentation~/AUTHORING.md`, "Inline `--input` JSON with a Windows path").
 - **`rql-query console` keeps fixed compile errors:** ask `EditorUtility.scriptCompilationFailed`; count console errors only after a restart (`Documentation~/AUTHORING.md`, "The console still shows a compile error that is fixed").
-- **`aliveParticleCount` lags by up to 60 frames:** never read counts yourself; `capture` holds the effect for `settle_frames` (min 62) before each read (`Documentation~/AUTHORING.md`, "`aliveParticleCount` lags by up to 60 frames").
 - **Gradient keys are linear values stored as written:** do not convert from sRGB; a graph below the current resource version gets its keys converted at compile, so `build` fails on the upgrade warning and `apply` warns (`Documentation~/AUTHORING.md`, "Gradient colours of a built graph changed at the first compile").
 - **Material colour properties are sRGB** in the linear Sandbox (0.5 renders as 0.214 linear): read every material colour as sRGB (`Documentation~/AUTHORING.md`, "Material colour properties are sRGB values in the linear Sandbox").
 - **A `VfxPlayer` library set by script was lost on save:** set it through `SerializedObject.FindProperty("library")` and check the saved scene (`Documentation~/AUTHORING.md`, "A `VfxPlayer`'s library set by a script was missing in the saved scene").
 - **`tests-run` refuses a dirty scene** even with no byte changed: save it or open a new empty scene first (`Documentation~/AUTHORING.md`, "`tests-run` refused to start with an unsaved scene").
 - **`build` fails on any error logged during its compile**, also one from another source; a busy editor can fail a clean graph (`log:` prefix) (`Documentation~/AUTHORING.md`, "Other observations").
-- **`ScreenCapture.CaptureScreenshot` can write a black frame** (27,260 bytes): look at every screenshot and retake (`Documentation~/AUTHORING.md`, "Other observations").
 
 ## Testing
 
@@ -140,8 +153,7 @@ Each is a verified failure recorded in UnityVFX `Documentation~/AUTHORING.md`, s
 
 ## Tools
 
-- Unity-MCP CLI on PATH: the registry dev tool `unity-mcp-cli` of the `unity-package` leg. `setup-sandbox.py` and
-  `vfxcli.py` call it on the open path; without it the verbs exit 3 and the Sandbox steps stay `NOT_RUN` with the
-  command they would run.
+- Unity-MCP CLI on PATH (dev tool `unity-mcp-cli` of the unity-package leg): `setup-sandbox.py` and `vfxcli.py` call it
+  on the open path; without it the verbs exit 3 and the Sandbox steps stay `NOT_RUN` with the command they would run.
 - The Sandbox's Unity-MCP plugin (dev tool `unity-mcp`) is what `unity-mcp-cli` talks to; no other tool, and the `vfx`
   lead's scripts never launch Unity.
