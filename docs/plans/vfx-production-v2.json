@@ -1019,6 +1019,30 @@
         "a test in tests/pipeline.test.sh covers a two-domain repo (fake run-checks or fixture registry)"
       ],
       "objective": "Follow rpg-factory:factory-core and rpg-factory:delivery. The vfx-production-v2 gate reports `BLOCKER authoring: run-checks --status failed: --paths belong to more than one domain (assetgen, vfx)`: the gate (scripts/factory-pipeline.py, the fast-check call in the integrated-tree checks, `run-checks.py ... --status --json --paths *paths`) passes every task path of the repo in one call, and scripts/run-checks.py refuses paths of several domains (exit 2, its `usage_error` on an AMBIGUOUS routing). Make the gate split the paths per domain (ask run-checks or the routing which domain each path belongs to; reuse what run-checks or factory-context already offers, do not duplicate routing) and merge the rows. Keep run-checks.py unchanged. Test and a changelog fragment."
+    },
+    {
+      "id": "anchor-relint",
+      "repo": "authoring",
+      "kind": "design",
+      "implementer": "claude",
+      "reason": "lint evidence refresh in the authoring records",
+      "grade": "standard",
+      "grade_reason": "two record updates checked by the vfx checks",
+      "paths": [
+        "vfx/assets/"
+      ],
+      "exclusions": [],
+      "deps": [
+        "pilot-specs"
+      ],
+      "checks": [
+        "artifact-quality.py --domain vfx, artifact-lint and artifact-trace on the authoring repo with the integration plugin registry: 0 FAIL on VFX-asset-001 and VFX-asset-002"
+      ],
+      "acceptance": [
+        "VFX-asset-001 (ChainLightning) and VFX-asset-002 (GroundSlamImpact) carry a style lint run against the approved profile blob 4feb3126 (VFX-style-001 revision 3, approved) with its output recorded; vfx-asset-style-lint passes",
+        "if the record change makes an owner approval record stale, the task changes no approval and reports exactly which approval the owner must renew (the run lead asks the owner)"
+      ],
+      "objective": "Follow rpg-factory:vfx. Integration QA at 65b3df3 (report ${RPG_FACTORY_STATE_DIR}/pipeline/vfx-production-v2/integration-qa-65b3df3/qa-report.md) FAILed artifact-quality --domain vfx row vfx-asset-style-lint on VFX-asset-001 and VFX-asset-002: the owner's approval of the style profile (3e89c36, 4b29821) moved its blob from 6bf77307 to 4feb3126, and the two asset records still bind their lint to 6bf77307. Re-run vfx-lint on the committed approved captures of ChainLightning and GroundSlamImpact (UnityVFX feat/vfx/production-v2 Effects/*/, read-only; no Unity) against the approved profile and update the pins. Never write an approval record and never sign."
     }
   ]
 }
