@@ -13,6 +13,16 @@ None.
 
 ## Open
 
+### drift-followups-nits
+
+From plan drift-followups (`docs/plans/drift-followups/report.md`), review nits, none blocking:
+
+- `skills/unity-package/references/packages.md`: the "Verified 2026-09-30" header predates the refreshed Deps rows;
+  the UIToolkit Deps row omits its optional `com.unity.entities` 6.6.0 (`x-optionalDependencies`); the UIToolkit
+  section says "CI, 5 check runs" but `ci.yml` on main also has a "Figma connector tests" job.
+- `scripts/release-check.py` short body says "below GitHub's 125000-character limit" also for a section of exactly
+  125000 characters ("not over" would be exact).
+
 ### test-flakes-followups
 
 From plan test-flakes (`docs/plans/test-flakes/report.md`):
@@ -161,6 +171,9 @@ robustness and SHOWCASE.md (review-kit), the data-map texture rule (texgen, flow
 (flow), signed-commit review staleness and replacement-lead resume notes (pipeline-fixes).
 
 ## Covered
+
+- **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):
+  shipped in plan drift-followups (`changelog.d/release-notes-followups.md`).
 
 - **routing-chains** (owner request 2026-11-30: dev-flow step-chain routing with fallbacks, fix rounds, lead context
   handoff, prices and cost): shipped in plan routing-chains (`changelog.d/routing-chains-core.md`,

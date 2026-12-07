@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release gate for rpg-factory itself (read-only: never fetches, tags, writes or pushes).
+"""Release gate for rpg-factory itself (read-only: never fetches, tags, writes into the repo or pushes).
 
 Before tagging (default):
   - VERSION == .claude-plugin/plugin.json == marketplace.json plugin entry == README "Version X (see `VERSION`)"
@@ -14,9 +14,18 @@ After tagging (--verify-tag):
     the tag is X.Y.Z (plus the version consistency checks above, read at HEAD); with remote checks, a tag
     already on origin must be the same tag object (not pushed yet is only a note)
 
-Usage: release-check.py [--repo DIR] [--no-remote] [--notes] [--verify-tag]
+Usage: release-check.py [--repo DIR] [--no-remote] [--notes] [--notes-file PATH] [--verify-tag]
   --notes   print the CHANGELOG section of X.Y.Z (the release notes body) to stdout; check lines go to stderr
             e.g. release-check.py --notes > notes.md && gh release create vX.Y.Z --verify-tag -F notes.md
+            A section over NOTES_BUDGET characters (GitHub rejects a release body over 125000) prints a short
+            body instead: the section's summary paragraph and a pointer to the [X.Y.Z] section of CHANGELOG.md
+            at the tag and to the attached full-notes file (default name rpg-factory-X.Y.Z-notes.md). A stderr
+            line says which form was printed.
+  --notes-file PATH
+            also write the full section to PATH (UTF-8; the caller's path, outside the checkout); the short
+            body's pointer then names its basename. Long case (the asset keeps the file's basename):
+            release-check.py --verify-tag --notes --notes-file "$TMP/rpg-factory-X.Y.Z-notes.md" > notes.md &&
+              gh release create vX.Y.Z --verify-tag -F notes.md "$TMP/rpg-factory-X.Y.Z-notes.md"
 Exit: 0 every check passed, 1 otherwise.
 Order (see docs/releasing.md): merge the release PR -> check out the merge commit -> release-check ->
 run-all --release + dogfood --installed -> annotated tag -> release-check --verify-tag -> gh release create.
@@ -28,6 +37,8 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GITHUB_BODY_LIMIT = 125000  # GitHub rejects a longer release body (HTTP 422 "body is too long")
+NOTES_BUDGET = 120000       # safety margin below the limit
 
 
 def git(repo, *args, timeout=30):
@@ -55,6 +66,55 @@ def changelog_section(text, heading):
     rest = text[m.end():]
     n = re.search(r"^## ", rest, re.M)
     return (rest[:n.start()] if n else rest).strip("\n")
+
+
+def github_repo(url):
+    """(owner, repo) when url is a github.com remote (https, http, ssh or scp form), else None."""
+    url = (url or "").strip()
+    m = re.match(r"^(?:https?|ssh)://(?:[^@/]+@)?([^/:]+)(?::\d*)?/(.*)$", url, re.I)
+    if not m:
+        m = re.match(r"^(?:[^@/:]+@)?([^/:]+):(?!//)(.*)$", url)
+    if not m or m.group(1).lower() != "github.com":
+        return None
+    path = m.group(2).rstrip("/")
+    if path.endswith(".git"):
+        path = path[:-4].rstrip("/")
+    parts = path.split("/")
+    if len(parts) != 2 or not all(parts):
+        return None
+    return parts[0], parts[1]
+
+
+def notes_summary(section):
+    """The section text before its first `### ` heading, stripped (the whole section when it has none)."""
+    m = re.search(r"^### ", section, re.M)
+    return (section[:m.start()] if m else section).strip()
+
+
+def short_notes(section, ver, origin, name):
+    """Short release body for a section over NOTES_BUDGET: the summary paragraph, then a pointer line."""
+    gh = github_repo(origin)
+    if len(section) > GITHUB_BODY_LIMIT:
+        over = f"over GitHub's {GITHUB_BODY_LIMIT}-character release body limit"
+    else:  # over the budget only: GitHub would still accept it, so do not claim the limit
+        over = (f"over the {NOTES_BUDGET}-character release body budget, below GitHub's "
+                f"{GITHUB_BODY_LIMIT}-character limit")
+    tail = f" and the attached file `{name}` (the section has {len(section)} characters, {over})."
+    if gh:
+        pointer = (f"Full release notes: the [{ver}] section of [CHANGELOG.md at v{ver}]"
+                   f"(https://github.com/{gh[0]}/{gh[1]}/blob/v{ver}/CHANGELOG.md)" + tail)
+    else:
+        pointer = f"Full release notes: the `## [{ver}]` section of CHANGELOG.md at tag v{ver}" + tail
+    summary = notes_summary(section)
+    if not summary:
+        return pointer
+    body = f"{summary}\n\n{pointer}"
+    if len(body) > NOTES_BUDGET:  # no `### ` heading: the summary is the whole section, cut it to fit
+        room = NOTES_BUDGET - len(pointer) - len("\n\n") - len(" ...")
+        if room <= 0:
+            return pointer
+        body = f"{summary[:room].rstrip()} ...\n\n{pointer}"
+    return body
 
 
 def versions(repo):
@@ -93,7 +153,7 @@ def versions(repo):
 
 
 def main(argv):
-    repo, remote, notes, verify = ROOT, True, False, False
+    repo, remote, notes, verify, notes_file = ROOT, True, False, False, None
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -104,6 +164,9 @@ def main(argv):
             remote = False
         elif a == "--notes":
             notes = True
+        elif a == "--notes-file" and i + 1 < len(argv):
+            notes_file = argv[i + 1]
+            i += 1
         elif a == "--verify-tag":
             verify = True
         elif a in ("-h", "--help"):
@@ -177,10 +240,27 @@ def main(argv):
                     print(f"note  tag {tag} is not on origin yet: push it before gh release create --verify-tag", file=out)
                 else:
                     check(live == local_tag, f"origin has the same tag object for {tag}", f"origin {live[:12]} local {local_tag[:12]}")
+    full = section.strip("\n") if section else ""
+    written = False
+    if notes_file and section:  # the caller's path, never a file in the repo
+        try:
+            with open(notes_file, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(full + "\n")
+            written = True
+        except OSError as e:
+            check(False, f"notes file {notes_file} written", str(e))
     ok = all(results)
     print(f"release-check {tag}: {'PASS' if ok else 'FAIL'} ({sum(results)}/{len(results)} checks)", file=out)
     if notes and section:
-        print(section.strip("\n"))
+        if len(section) <= NOTES_BUDGET:
+            print(f"notes: full section ({len(section)} characters)", file=sys.stderr)
+            print(full)
+        else:
+            name = os.path.basename(notes_file) if notes_file else f"rpg-factory-{ver}-notes.md"
+            where = f"full notes written to {notes_file}" if written else f"attach the full notes as {name}"
+            print(f"notes: short body (section {len(section)} characters, limit {GITHUB_BODY_LIMIT}, "
+                  f"budget {NOTES_BUDGET}); {where}", file=sys.stderr)
+            print(short_notes(section, ver, origin, name))
     return 0 if ok else 1
 
 

@@ -7200,7 +7200,7 @@
   "facts": [
     {
       "id": "unity-editor-version",
-      "value": "6000.3.9f1",
+      "value": "6000.6.7f1",
       "repo": "client",
       "probe": "sed -n 's/^m_EditorVersion: //p' ProjectSettings/ProjectVersion.txt",
       "why": "Unity version CI and the Editor use"
@@ -7305,49 +7305,49 @@
     },
     {
       "id": "entities-version",
-      "value": "1.4.8",
+      "value": "6.6.0",
       "repo": "client",
       "probe": "jq -r '.dependencies[\"com.unity.entities\"]' Packages/manifest.json",
-      "why": "Entities API differs between 1.0, 1.2 and 1.4 (SystemAPI, IJobEntity, enableable components, Baker APIs); ECS advice must match the pinned version"
+      "why": "Entities is versioned with the Editor (6.x) and its API differs from the 1.x line (SystemAPI, IJobEntity, enableable components, Baker APIs); ECS advice must match the pinned version"
     },
     {
       "id": "burst-version",
-      "value": "1.8.30",
+      "value": "2.0.0",
       "repo": "client",
       "probe": "jq -r '.dependencies[\"com.unity.burst\"]' Packages/manifest.json",
       "why": "Burst feature set and compile-time restrictions follow this version"
     },
     {
       "id": "collections-version",
-      "value": "2.6.8",
+      "value": "6.6.0",
       "repo": "client",
       "probe": "jq -r '.dependencies[\"com.unity.collections\"]' Packages/manifest.json",
-      "why": "Collections 2.x merged com.unity.jobs; allocator API (WorldUpdateAllocator, AllocatorHandle) follows this version"
+      "why": "Collections is versioned with the Editor (6.x) and includes the former com.unity.jobs; allocator API (WorldUpdateAllocator, AllocatorHandle) follows this version"
     },
     {
       "id": "unity-physics-version",
-      "value": "1.4.7",
+      "value": "6.6.0",
       "repo": "client",
       "probe": "jq -r '.dependencies[\"com.unity.physics\"]' Packages/manifest.json",
       "why": "Runtime.Physics (CollisionWorld queries, events) compiles against this version"
     },
     {
       "id": "vcontainer-version",
-      "value": "1.16.9",
+      "value": "1.18.0",
       "repo": "client",
       "probe": "jq -r '.dependencies[\"jp.hadashikick.vcontainer\"]' Packages/manifest.json | sed 's/.*#//'",
       "why": "VContainer API (RegisterBuildCallback, entry points, IAsyncStartable return type) follows this tag"
     },
     {
       "id": "unitask-version",
-      "value": "2.5.10",
+      "value": "2.5.11",
       "repo": "client",
       "probe": "jq -r '.dependencies[\"com.cysharp.unitask\"]' Packages/manifest.json",
       "why": "UniTask API used by the client and packages"
     },
     {
       "id": "perf-testing-version",
-      "value": "3.2.0",
+      "value": "6.6.0",
       "repo": "client",
       "probe": "jq -r '.dependencies[\"com.unity.test-framework.performance\"].version' Packages/packages-lock.json",
       "why": "Unity Performance Testing is resolved transitively (lock depth 1), not a direct manifest dependency; a perf-test asmdef references Unity.PerformanceTesting"

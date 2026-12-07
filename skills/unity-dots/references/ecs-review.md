@@ -37,7 +37,7 @@ the file that shows the expected shape. A finding cites the diff line and the it
 
 ## Data
 - [ ] Singleton writes compare before writing (change filters fire on any write).
-- [ ] Components hold data only (no references to services); managed singletons only for managed bridges.
+- [ ] Components hold data only (no references to services); managed objects only behind an unmanaged singleton holding a `UnityObjectRef<ManagedReferenceHolder>` (never a class `IComponentData`).
 
 ## Tests and evidence
 - [ ] EditMode world test through the production bootstrap for a new system; behaviour asserted, not
