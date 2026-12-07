@@ -3608,6 +3608,64 @@ variant qp-qaspec-001; python3 -B -c 'import json, sys; p = sys.argv[1]; s = jso
 variant qp-qapurp-001; qaset qp-qapurp-001 'obj["purpose_sha256"] = "0" * 64'; AG manifest --run "$RUNS/qp-qapurp-001" >/dev/null
 variant qp-qasize-001; python3 -B -c 'import json, sys; p = sys.argv[1]; w = json.load(open(p)); [n["inputs"].__setitem__("size", "1024x1536") for n in w.values() if n.get("class_type") == "NineRouterImage"]; json.dump(w, open(p, "w"))' "$RUNS/qp-qasize-001/workflow.json"
 AG manifest --run "$RUNS/qp-qasize-001" >/dev/null
+# import crop (review/import-crop-box.json, import-crop.png, import-crop-qa.json): the generator answered a landscape image
+# for a square request, so the original qa.json fails only png-size; a recorded crop of the unchanged output, graded PASS
+# against the unchanged purpose and requested size, turns that one FAIL into a WARN. The crop QA is made by the real qa verb
+# in a scratch run (same spec.json and workflow.json), never hand-written; each invalid crop is a copy with one edit.
+cat > "$TMP/crop.py" <<'EOF'
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "assetgen"))
+import png
+src, dst = sys.argv[2], sys.argv[3]
+x, y, w, h = (int(v) for v in sys.argv[4:8])
+img = png.decode(src)
+rows = [img.rgba[(j * img.width + x) * 4:(j * img.width + x + w) * 4] for j in range(y, y + h)]
+open(dst, "wb").write(png.encode(w, h, b"".join(rows), True))
+EOF
+cropdir="$RUNS/qp-crop-001"; variant qp-crop-001; cp "$FX/svc-fit.png" "$cropdir/outputs/qp-icon.png"
+AG qa --run "$cropdir" >/dev/null
+bound "$cropdir" image PASS codex > "$cropdir/review-image.json"; bound "$cropdir" image PASS claude > "$cropdir/review-image-claude.json"
+AG manifest --run "$cropdir" >/dev/null
+crop_make() { # crop_make RUN X Y W H: review/import-crop.png and -box.json cut from the run's output, -qa.json from the qa verb
+  local d="$RUNS/$1" s="$TMP/cropqa/cropqa-$1-001"; rm -rf "$s"; mkdir -p "$d/review" "$s/outputs"
+  python3 -B "$TMP/crop.py" "$ROOT" "$d/outputs/qp-icon.png" "$d/review/import-crop.png" "$2" "$3" "$4" "$5" || return 1
+  cp "$d/spec.json" "$d/workflow.json" "$s/"; cp "$d/review/import-crop.png" "$s/outputs/qp-icon-import-crop.png"
+  AG qa --run "$s" >/dev/null; cp "$s/qa.json" "$d/review/import-crop-qa.json"
+  jq -n --arg src outputs/qp-icon.png --arg sh "$(sha256sum "$d/outputs/qp-icon.png" | cut -d' ' -f1)" \
+    --arg ch "$(sha256sum "$d/review/import-crop.png" | cut -d' ' -f1)" --argjson x "$2" --argjson y "$3" --argjson w "$4" --argjson h "$5" \
+    '{source: $src, source_size: "1536x1024", source_sha256: $sh, crop_box: {x: $x, y: $y, w: $w, h: $h}, resize: false,
+      cropped_png: "review/import-crop.png", cropped_sha256: $ch}' > "$d/review/import-crop-box.json"
+}
+cjson() { # cjson NAME FILE JQ-FILTER: edit review/FILE of a run in place
+  local f="$RUNS/$1/review/$2"; jq -c "$3" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+cvariant() { # cvariant NAME [bare]: a copy of the cropped run under its own id (bare: no purpose_sha256/requested_size in the crop QA)
+  local d="$RUNS/$1"; rm -rf "$d"; cp -R "$cropdir" "$d"; rm -f "$d/run.md"; AG manifest --run "$d" >/dev/null
+  [ "${2:-}" = bare ] && cjson "$1" import-crop-qa.json 'del(.purpose_sha256, .requested_size)'
+  return 0
+}
+crop_make qp-crop-001 256 0 1024 1024
+cvariant qp-cropbare-001 bare
+cvariant qp-cropnone-001; rm -rf "$RUNS/qp-cropnone-001/review"
+cvariant qp-cropnobox-001; rm -f "$RUNS/qp-cropnobox-001/review/import-crop-box.json"
+cvariant qp-cropnopng-001; rm -f "$RUNS/qp-cropnopng-001/review/import-crop.png"
+cvariant qp-cropnoqa-001; rm -f "$RUNS/qp-cropnoqa-001/review/import-crop-qa.json"
+cvariant qp-crophash-001; cjson qp-crophash-001 import-crop-qa.json '.outputs[0].sha256 = ("0" * 64)'
+cvariant qp-cropboxhash-001; cjson qp-cropboxhash-001 import-crop-box.json '.cropped_sha256 = ("0" * 64)'
+cvariant qp-cropsrchash-001; cjson qp-cropsrchash-001 import-crop-box.json '.source_sha256 = ("0" * 64)'
+cvariant qp-cropqafail-001; cjson qp-cropqafail-001 import-crop-qa.json '.state = "FAIL"'
+cvariant qp-cropqarow-001; cjson qp-cropqarow-001 import-crop-qa.json '(.results[] | select(.check == "png-alpha") | .state) = "FAIL"'
+cvariant qp-croprequired-001; cjson qp-croprequired-001 import-crop-qa.json '.results |= map(select(.check != "png-corners"))'
+cvariant qp-cropsize-001; cjson qp-cropsize-001 import-crop-qa.json '.requested_size = "1024x1536"'
+cvariant qp-croppurpose-001; cjson qp-croppurpose-001 import-crop-qa.json '.purpose_sha256 = ("0" * 64)'
+cvariant qp-cropoutside-001; cjson qp-cropoutside-001 import-crop-box.json '.crop_box.x = 600'
+cvariant qp-cropdims-001; cjson qp-cropdims-001 import-crop-box.json '.crop_box.w = 900'
+cvariant qp-cropland-001; crop_make qp-cropland-001 128 0 1280 1024    # landscape crop whose crop QA is edited to PASS
+cjson qp-cropland-001 import-crop-qa.json '.state = "PASS" | .results |= map(if .state == "FAIL" then .state = "PASS" else . end)'
+cvariant qp-cropextra-001; qaset qp-cropextra-001 '[r.__setitem__("state", "FAIL") for r in obj["results"] if r["check"] == "png-alpha"]'
+AG manifest --run "$RUNS/qp-cropextra-001" >/dev/null
+# a smaller crop, 896x896 (the sword pilot's size); the qa verb writes purpose_sha256 and requested_size into its crop QA
+cvariant qp-cropsword-001; crop_make qp-cropsword-001 320 64 896 896
 # style-* rows (style lock consistency signals): WARN and NOT_AVAILABLE neither grade nor contradict; a FAIL must agree
 [ "$(jq -r '[.results[] | select(.check | startswith("style-")) | .check + "=" + .state] | join(",")' "$good/qa.json")" \
   = "style-palette=NOT_AVAILABLE,style-tone=NOT_AVAILABLE,style-edges=NOT_AVAILABLE,style-canvas=NOT_AVAILABLE" ] \
@@ -3814,6 +3872,35 @@ case_ qp-qana-001 gen-run-qa FAIL 'NOT_AVAILABLE does not grade PASS' "NOT_AVAIL
 case_ qp-qaspec-001 gen-run-qa FAIL 'spec.json purpose is not the purpose the run recorded' "spec.json purpose edited after the run: FAIL"
 case_ qp-qapurp-001 gen-run-qa FAIL 'graded with another purpose qa block' "qa.json graded with an older purpose qa block: FAIL"
 case_ qp-qasize-001 gen-run-qa FAIL 'graded for requested size' "requested size changed after QA: FAIL"
+# import crop: a landscape original that fails only png-size grades WARN when the recorded crop holds, else FAIL as without it
+jq -e '.state == "FAIL" and ([.results[] | select(.state != "PASS" and (.check | startswith("style-") | not)) | .check + " " + .state] == ["png-size FAIL"])' \
+  "$RUNS/qp-crop-001/qa.json" >/dev/null && [ "$(jq -r '.outputs[0] | "\(.width)x\(.height)"' "$RUNS/qp-crop-001/qa.json")" = 1536x1024 ] \
+  && [ "$(jq -r .state "$RUNS/qp-crop-001/review/import-crop-qa.json")" = PASS ] \
+  && ok "import crop fixture: the original qa.json fails only png-size (1536x1024), the crop QA written by the qa verb is PASS" \
+  || no "import crop fixture" "$(jq -c '[.state, [.results[] | select(.state == "FAIL")]]' "$RUNS/qp-crop-001/qa.json" "$RUNS/qp-crop-001/review/import-crop-qa.json")"
+case_ qp-crop-001 gen-run-qa WARN 'waived by the recorded import crop: crop box x=256 y=0 w=1024 h=1024, crop 1024x1024 review/import-crop.png, review/import-crop-qa.json PASS' "original png-size FAIL (1536x1024) with a valid recorded crop, crop QA with purpose_sha256 and requested_size: WARN, not FAIL, not PASS"
+case_ qp-crop-001 gen-run-qa WARN 'png-size of the original output outputs/qp-icon.png (1536x1024) is FAIL' "the import crop WARN names the original size and the source output"
+! why AGEN-qp-crop-001 gen-run-qa | grep -q 'QA is FAIL\|QA of ' && ok "import crop: the png-size problem and the QA is FAIL todo are replaced by the WARN" || no "crop leftovers" "$(why AGEN-qp-crop-001 gen-run-qa)"
+case_ qp-cropbare-001 gen-run-qa WARN 'waived by the recorded import crop' "crop QA without purpose_sha256 and requested_size (as the first pilot run records it): the png-size FAIL grades WARN, the check re-grades the crop's png-size itself"
+case_ qp-cropsword-001 gen-run-qa WARN 'crop box x=320 y=64 w=896 h=896, crop 896x896' "a smaller square crop (896x896) of the landscape output: WARN naming the box and the crop size"
+case_ qp-cropnone-001 gen-run-qa FAIL 'QA is FAIL' "no crop recorded: the png-size FAIL stays FAIL"
+! why AGEN-qp-cropnone-001 gen-run-qa | grep -q 'import crop' && ok "no crop recorded: the message does not mention an import crop" || no "cropnone message" "$(why AGEN-qp-cropnone-001 gen-run-qa)"
+case_ qp-cropnobox-001 gen-run-qa FAIL 'review/import-crop-box.json is missing' "crop without import-crop-box.json: FAIL naming the missing file"
+case_ qp-cropnopng-001 gen-run-qa FAIL 'review/import-crop.png is missing' "crop without import-crop.png: FAIL naming the missing file"
+case_ qp-cropnoqa-001 gen-run-qa FAIL 'review/import-crop-qa.json is missing' "crop without import-crop-qa.json: FAIL naming the missing file"
+case_ qp-crophash-001 gen-run-qa FAIL 'must list exactly one output whose sha256 is the crop PNG' "crop QA output entry hashes other bytes than review/import-crop.png: FAIL"
+case_ qp-cropboxhash-001 gen-run-qa FAIL 'import-crop-box.json cropped_sha256' "crop box record names another crop hash than the file on disk: FAIL"
+case_ qp-cropsrchash-001 gen-run-qa FAIL 'source_sha256' "crop box record names another source hash than the recorded output: FAIL"
+case_ qp-cropqafail-001 gen-run-qa FAIL 'review/import-crop-qa.json state is FAIL, not PASS' "crop QA state FAIL: FAIL"
+case_ qp-cropqarow-001 gen-run-qa FAIL 'rows are not PASS: png-alpha FAIL' "crop QA PASS state with a failing row: FAIL"
+case_ qp-croprequired-001 gen-run-qa FAIL 'lacks a PASS row for the required check(s) png-corners' "crop QA without a purpose-required check: FAIL"
+case_ qp-cropsize-001 gen-run-qa FAIL "graded for requested size '1024x1536'" "crop QA graded for another requested size than the run's: FAIL"
+case_ qp-croppurpose-001 gen-run-qa FAIL 'graded with another purpose qa block' "crop QA graded with another purpose qa block: FAIL"
+case_ qp-cropoutside-001 gen-run-qa FAIL 'is not inside the 1536x1024 source' "crop box outside the source: FAIL"
+case_ qp-cropdims-001 gen-run-qa FAIL 'is 1024x1024, the crop box is 900x1024' "crop PNG of another size than the crop box: FAIL"
+case_ qp-cropland-001 gen-run-qa FAIL 'png-size of review/import-crop.png re-graded against the purpose and requested size 1024x1024 is FAIL' "landscape crop whose crop QA claims PASS: the check re-grades png-size on the crop itself: FAIL"
+case_ qp-cropextra-001 gen-run-qa FAIL 'png-alpha FAIL' "a valid crop does not waive another original FAIL row (png-alpha): FAIL"
+! why AGEN-qp-cropextra-001 gen-run-qa | grep -q 'waived' && ok "a valid crop with another original FAIL row: no png-size waiver in the result" || no "cropextra waiver" "$(why AGEN-qp-cropextra-001 gen-run-qa)"
 case_ qp-qastylewarn-001 gen-run-qa WARN 'style consistency outputs/qp-icon.png: style-palette WARN' "style-* WARN rows in a PASS qa.json stay WARN (soft signal), never FAIL"
 [ "$(st AGEN-qp-qastylewarn-001 gen-run-qa)" = WARN ] && ! why AGEN-qp-qastylewarn-001 gen-run-qa | grep -q contradicts && ok "style-* WARN rows do not contradict a PASS qa.json" \
   || no "style WARN rows: $(st AGEN-qp-qastylewarn-001 gen-run-qa)" "$(why AGEN-qp-qastylewarn-001 gen-run-qa)"
