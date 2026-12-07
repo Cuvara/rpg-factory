@@ -1037,6 +1037,7 @@
       "grade": "standard",
       "grade_reason": "two record updates checked by the vfx checks",
       "paths": [
+        "vfx/Captures/",
         "vfx/assets/"
       ],
       "exclusions": [],
