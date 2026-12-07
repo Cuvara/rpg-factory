@@ -21,7 +21,7 @@
 # case-map: dogfood scripts/factory-cmd.py tests/dogfood.sh tests/dogfood/* scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: recorded-implementer docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cleanup-merged scripts/factory-pipeline.py::cmd_cleanup scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::paths_by_domain scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: approval-commits tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan scripts/factory-pipeline.py::is_approval_commit scripts/factory-pipeline.py::approval_stray
 # case-map: model-routing docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::subplan_models scripts/factory-pipeline.py::subtask_failures scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::validate_subplan scripts/factory-pipeline.py::verdict_dir scripts/lib/pipeline_route.py::*
 # case-map: multiwave scripts/factory-pipeline.py::stale_review_details scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
@@ -7301,6 +7301,83 @@ gn_build gn-evil 1 evil
 expect "gate-merge: an edit inside a task branch's sync merge commit keeps the earlier review STALE" 1 "BLOCKER ta: review is STALE - owned paths changed after .*own/a.txt" gate "$GXP" --no-run-checks
 gn_build gn-topic 1 topic
 expect "gate-merge: a direct post-review topic edit keeps the earlier review STALE" 1 "BLOCKER ta: review is STALE - owned paths changed after .*own/a.txt" gate "$GXP" --no-run-checks
+
+# gate grades the fast checks of a repo whose tasks own paths of two domains: one run-checks call per domain (run-checks.py
+# refuses the paths of several domains), the rows merged; a single-domain repo keeps its one call
+cat > "$TMP/gate-domains.py" <<'GATE_DOMAINS'
+import importlib.util, json, os, pathlib, subprocess, sys
+root, tmp = sys.argv[1:]
+spec = importlib.util.spec_from_file_location('gd_pipeline', root + '/scripts/factory-pipeline.py')
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+reg = json.loads(pathlib.Path(root + '/registry.json').read_text())
+work = pathlib.Path(tmp) / 'gate-domains'; work.mkdir()
+repo = work / 'repo'; repo.mkdir()
+os.environ['RPG_FACTORY_STATE_DIR'] = str(work / 'state')
+def git(*args):
+    p = subprocess.run(['git', '-C', str(repo), '-c', 'user.name=test', '-c', 'user.email=t@t', *args], capture_output=True, text=True)
+    assert p.returncode == 0, (args, p.stderr)
+    return p.stdout.strip()
+git('init', '-q', '-b', 'main')
+(repo / 'README.md').write_text('base\n'); git('add', '.'); git('commit', '-qm', 'base')
+topic = 'feat/vfx/gd'
+git('switch', '-q', '--no-track', '-c', topic)
+def plan_of(*paths):
+    tasks = [{'id': 't%d' % i, 'repo': 'authoring', 'objective': 'o', 'paths': [p], 'acceptance': ['a']} for i, p in enumerate(paths)]
+    return {'schema': m.SCHEMA, 'id': 'gd', 'title': 'GD', 'topic': topic, 'repos': {'authoring': {'path': str(repo), 'base': 'main'}},
+            'tasks': tasks, '_path': str(work / 'plan.json')}
+real_run, calls = m.subprocess.run, []
+def domain_of(path):
+    return 'assetgen' if path.startswith('assetgen/') else 'vfx'
+def fake_run(argv, *a, **k):
+    if not any(str(x).endswith('run-checks.py') for x in argv):
+        return real_run(argv, *a, **k)
+    paths = argv[argv.index('--paths') + 1:]
+    calls.append(paths)
+    domains = sorted({domain_of(p) for p in paths})
+    if len(domains) > 1:  # what run-checks.py does on an AMBIGUOUS routing
+        return subprocess.CompletedProcess(argv, 2, '', 'usage: --paths belong to more than one domain (assetgen, vfx)')
+    if mode['bad'] == domains[0]:
+        return subprocess.CompletedProcess(argv, 0, 'not json', 'boom')
+    state = 'FAIL' if mode['fail'] == domains[0] else 'PASS'
+    rows = [{'check': domains[0] + '-lint', 'tier': 'fast', 'state': state}, {'check': 'shared-fast', 'tier': 'fast', 'state': 'PASS'},
+            {'check': domains[0] + '-review', 'tier': 'extended', 'state': 'HUMAN_REQUIRED'}]
+    return subprocess.CompletedProcess(argv, 0, json.dumps({'checks': rows}), '')
+m.subprocess.run = fake_run
+mode = {'bad': None, 'fail': None}
+def gate(*paths):
+    del calls[:]
+    return m.gate(plan_of(*paths), reg)
+two = ('vfx/specs/a.md', 'assetgen/runs/x.json', 'vfx/specs/b.md')
+g = gate(*two)
+assert not any('more than one domain' in b or 'run-checks --status failed' in b for b in g['blockers']), g
+assert sorted(sorted(c) for c in calls) == [['assetgen/runs/x.json'], ['vfx/specs/a.md', 'vfx/specs/b.md']], calls
+assert not any('fast checks not PASS' in b for b in g['blockers']), g
+assert any(n.endswith('open (report them): vfx-review HUMAN_REQUIRED, assetgen-review HUMAN_REQUIRED') for n in g['notes']), g
+assert not any('shared-fast' in n for n in g['notes']), g
+# one failing fast check of one domain blocks, naming only that check once
+mode['fail'] = 'assetgen'
+bad = [b for b in gate(*two)['blockers'] if 'fast checks not PASS' in b]
+assert len(bad) == 1 and bad[0].endswith('assetgen-lint FAIL') and 'vfx-lint' not in bad[0], bad
+# a group whose run-checks prints no JSON blocks, naming the group's domain
+mode.update(fail=None, bad='assetgen')
+bad = [b for b in gate(*two)['blockers'] if 'run-checks --status failed' in b]
+assert len(bad) == 1 and 'run-checks --status failed (assetgen): boom' in bad[0], bad
+# a single-domain repo keeps one call with every path, and the failure text without a domain label
+mode.update(bad='vfx')
+bad = [b for b in gate('vfx/specs/a.md', 'vfx/specs/b.md')['blockers'] if 'run-checks --status failed' in b]
+assert calls == [['vfx/specs/a.md', 'vfx/specs/b.md']] and len(bad) == 1 and 'run-checks --status failed: boom' in bad[0], (calls, bad)
+# the grouping itself: unrouted-lead paths join the first group, jq failure falls back to the single call
+assert m.paths_by_domain(reg, 'authoring', list(two)) == [('vfx', ['vfx/specs/a.md', 'vfx/specs/b.md']), ('assetgen', ['assetgen/runs/x.json'])]
+real_static = m.static_resolve
+m.static_resolve = lambda *a: (None, 'jq unavailable')
+assert m.paths_by_domain(reg, 'authoring', list(two)) == [('', list(two))]
+m.static_resolve = real_static
+print('gate-domains assertions passed')
+GATE_DOMAINS
+python3 -B "$TMP/gate-domains.py" "$ROOT" "$TMP" > "$TMP/gate-domains.out" 2>&1
+if [ $? -eq 0 ] && grep -q "gate-domains assertions passed" "$TMP/gate-domains.out"
+then pass=$((pass + 1)); echo "PASS  gate-merge: a repo whose tasks own paths of two domains is graded with one run-checks call per domain, rows merged; a single-domain repo keeps one call"
+else fail=$((fail + 1)); echo "FAIL  gate-merge: a two-domain repo gate must call run-checks once per domain"; cat "$TMP/gate-domains.out"; fi
 
 case_end gate-merge
 fi
