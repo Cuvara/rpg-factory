@@ -2,7 +2,7 @@
   "schema": "rpg-factory.pipeline-plan/1",
   "id": "vfx-production-v2",
   "title": "VFX production flow v2: module library, imported craft, independent critic, measured cost per tier and client-ready effects, proven by five pilots",
-  "goal": "Every future effect made through the plugin reaches owner-grade quality repeatably: composed from tested modules, coloured from the profile by construction, graded by an independent critic against stored references and golden anchors, measured per quality tier, and playable by the client from a gameplay event. Owner decisions 2026-11-30: targets Windows and Android Vulkan (WebGL a separate spike), reference frames stored in game-authoring for internal use, pilots fireball, heal aura, sword slash plus re-composing the two approved effects.",
+  "goal": "Every future effect made through the plugin reaches owner-grade quality repeatably: composed from tested modules, coloured from the profile by construction, graded by an independent critic against stored references and golden anchors, measured per quality tier, and playable by the client from a gameplay event. Owner decisions 2026-11-30: targets Windows and Android Vulkan (WebGL a separate spike), reference frames stored in game-authoring for internal use, pilots fireball, heal aura, sword slash plus re-composing the two approved effects. Owner review 2026-12-05/07: the three new pilots render but are not production-ready; this plan closes as toolchain only (pilots stay draft and unapproved, profile revision 4 stays draft) and polish moves to plan vfx-polish-v3.",
   "tier": "L",
   "topic": "feat/vfx/production-v2",
   "deliver": "pr",
@@ -706,34 +706,6 @@
         "the independent critic grades every A/B row PASS before the owner sees it",
         "the report gives wall time, iterations and critic grades",
         "every change is inside the owned paths; shared changes are listed as requests with patches"
-      ]
-    },
-    {
-      "id": "pilot-records",
-      "repo": "authoring",
-      "kind": "design",
-      "grade": "standard",
-      "grade_reason": "delivery records from recorded evidence",
-      "objective": "Follow rpg-factory:vfx step record. After the owner's Play-mode review of the three pilots, write one vfx-asset per pilot under vfx/assets/ with capture v2, critique, lint, texture (gen-run or procedural provenance) and style evidence, and add each approved pilot as a golden anchor under vfx/golden/. Drafts only; never an approval record. Report per pilot whether the owner accepted it on the first review. Fix the game-authoring vfx/style/realistic.md lines that send noise and erosion masks to AI (around :209, :304, :305) to the kind ladder; the owner re-signs the profile with the pilots. Profile revision 4 (task profile-budgets, branch feat/vfx/production-v2-profile-budgets) is merged into the authoring integration branch by the run lead right before this task. After the owner signs revision 4 with the pilot reviews, re-pin VFX-direction-001..005 and VFX-spec-001..005 to the revision 4 blob (the owner re-approves the re-pinned revisions in the same sitting) and re-lint VFX-asset-001/002, so artifact-trace and artifact-quality --domain vfx have no upstream-changed FAIL.",
-      "paths": [
-        "vfx/assets/",
-        "vfx/directions/",
-        "vfx/golden/",
-        "vfx/specs/",
-        "vfx/style/"
-      ],
-      "exclusions": [],
-      "deps": [
-        "pilot-integrate",
-        "profile-budgets"
-      ],
-      "checks": [
-        "run-checks.py --repo authoring --tier fast: 0 FAIL",
-        "artifact-quality.py --domain vfx with the UnityVFX repo: 0 FAIL"
-      ],
-      "acceptance": [
-        "three vfx-asset drafts bind their capture, critique and lint",
-        "vfx-asset-textures PASS for procedural textures"
       ]
     },
     {
