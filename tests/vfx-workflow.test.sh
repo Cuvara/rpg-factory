@@ -370,7 +370,9 @@ expect('critique fixtures valid against the schema',{p.name:bool(plugin._schema_
 expect('critique good',state(critiqued('good.critique.json'),'vfx-critique'),'PASS')
 checklist=plugin._schema_doc('vfx-critique.schema.json')['$defs']['required_rows']['const']
 documented=re.findall(r'^- \*\*([AB]\d+)\b',(root/'skills/vfx-graph/references/critique.md').read_text(encoding='utf-8'),re.M)
-expect('critique checklist matches the fixed A/B ids and tiers',checklist,{rid:rid[0] for rid in documented})
+advisory_only=['B17','B18','B19','B20']  # [pixelfx bar] rows: documented in critique.md, advisory for presence, outside the required checklist
+expect('critique.md documents exactly the advisory rows B17-B20 beyond the checklist',sorted(rid for rid in documented if rid not in checklist),advisory_only)
+expect('critique checklist matches the fixed A/B ids and tiers',checklist,{rid:rid[0] for rid in documented if rid not in advisory_only})
 expect('critique checklist contains eight A and sixteen B rows',len(checklist),24)
 expect('critique omitted row fixture',state(critiqued('omitted-row.critique.json'),'vfx-critique'),'FAIL')
 expect('critique tier demotion fixture',state(critiqued('tier-demotion.critique.json'),'vfx-critique'),'FAIL')
