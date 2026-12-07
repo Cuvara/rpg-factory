@@ -861,6 +861,44 @@ def static_resolve(reg, key, paths):
         return None, "routing engine printed no JSON"
 
 
+def lead_domains(reg, res):
+    """Sorted domains of the lead skills of a resolve.jq result, mapped as factory-context.sh does (the skill's registry
+    `domain`, engineering when it names none)."""
+    skills = reg.get("skills") or {}
+    return tuple(sorted({(skills.get(s.get("skill")) or {}).get("domain", "engineering")
+                         for s in res.get("suggested_skills") or [] if s.get("role") == "lead"}))
+
+
+def paths_by_domain(reg, key, paths):
+    """[(label, paths)]: the task paths of registry repo `key` grouped by the routing domain of their lead skills, in order
+    of first appearance. run-checks.py refuses the paths of several domains in one call (factory-context.sh exits 3,
+    AMBIGUOUS), so the gate calls it once per group. One group (label "") is the single call of every path: all paths
+    share one domain key, or routing is unavailable (jq missing), or the rest cannot be told apart. A path whose key is
+    empty (no lead) joins the first group. A path routing as several domains keeps its own group, which run-checks
+    then rejects by name."""
+    paths = list(paths)
+    whole = [("", paths)]
+    spelled = [registry_case(reg, key, route_path(p)) for p in paths]
+    res, _ = static_resolve(reg, key, spelled)
+    if res is None or len(lead_domains(reg, res)) <= 1:
+        return whole  # the paths together are not ambiguous: no behaviour change
+    groups, loose = {}, []
+    for p, q in zip(paths, spelled):
+        one, _ = static_resolve(reg, key, [q])
+        if one is None:
+            return whole
+        d = lead_domains(reg, one)
+        if d:
+            groups.setdefault(d, []).append(p)
+        else:
+            loose.append(p)
+    if len(groups) <= 1:
+        return whole
+    first = next(iter(groups))
+    groups[first] = [p for p in paths if p in groups[first] or p in loose]
+    return [("/".join(d), ps) for d, ps in groups.items()]
+
+
 def fold(p):
     return p.lower() if ICASE else p
 
@@ -4610,20 +4648,26 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                 unverified.append(key)
             if run_checks and info["registry"]:
                 paths = [p for t in plan["tasks"] if t["repo"] == key for p in t["paths"]]
-                r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "run-checks.py"), "--repo", info["registry"],
-                                    "--repo-path", home, "--status", "--json", "--paths", *paths],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
-                try:
-                    rows = json.loads(r.stdout).get("checks", [])
-                except ValueError:
-                    rows = None
-                if rows is None:
-                    blockers.append(f"{key}: run-checks --status failed: {(r.stderr or r.stdout).strip()[:200]}")
-                else:
-                    bad = [f"{x['check']} {x['state']}" for x in rows if x["tier"] == "fast" and x["state"] != "PASS"]
+                rows = []  # one run-checks call per routing domain: it refuses the paths of several domains
+                for label, group in paths_by_domain(reg, info["registry"], paths):
+                    r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "run-checks.py"), "--repo", info["registry"],
+                                        "--repo-path", home, "--status", "--json", "--paths", *group],
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    try:
+                        rows += json.loads(r.stdout).get("checks", [])
+                    except ValueError:
+                        blockers.append(f"{key}: run-checks --status failed" + (f" ({label})" if label else "")
+                                        + f": {(r.stderr or r.stdout).strip()[:200]}")
+                        rows = None
+                        break
+                if rows is not None:
+                    # one list entry per check and state: a check both domains reach is reported once
+                    bad = list(dict.fromkeys(f"{x['check']} {x['state']}" for x in rows
+                                             if x["tier"] == "fast" and x["state"] != "PASS"))
                     if bad:
                         blockers.append(f"{key}: fast checks not PASS on the integrated tree: {', '.join(bad)}")
-                    open_ = [f"{x['check']} {x['state']}" for x in rows if x["tier"] != "fast" and x["state"] != "PASS"]
+                    open_ = list(dict.fromkeys(f"{x['check']} {x['state']}" for x in rows
+                                               if x["tier"] != "fast" and x["state"] != "PASS"))
                     if open_:
                         notes.append(f"{key}: open (report them): {', '.join(open_)}")
         base = info["base_sha"] or info["base"]
