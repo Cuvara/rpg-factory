@@ -87,7 +87,11 @@ def errors(obj, schema_path):
     schema = json.load(open(schema_path, encoding="utf-8"))
     errs = al.schema_errors(obj, schema, schema)
     if jsonschema is not None:
-        errs += ["jsonschema: " + e.message for e in jsonschema.Draft202012Validator(schema).iter_errors(obj)]
+        # The schemas carry a non-URL "$id" (for example "rpg-factory.vfx-critique/1"): the old RefResolver API
+        # (Ubuntu system jsonschema) joins it into the base URI and fails on "#/$defs/..." refs. Validate a shallow
+        # copy without "$id"; al.schema_errors above keeps the original.
+        plain = {k: v for k, v in schema.items() if k != "$id"}
+        errs += ["jsonschema: " + e.message for e in jsonschema.Draft202012Validator(plain).iter_errors(obj)]
     return errs
 style = root + "/docs/schemas/kinds/vfx-style.schema.json"
 capture = root + "/docs/schemas/vfx-capture.schema.json"

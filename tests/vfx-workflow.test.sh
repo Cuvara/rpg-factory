@@ -312,7 +312,11 @@ expect('generator editor-procedural:sixway for a sixway entry',state(procedural(
 editor_kind=procedural(variant(generator='editor-procedural:sixway'))
 expect('generator editor-procedural:sixway for a noise entry (editor-kind-mismatch)',state(editor_kind,'vfx-asset-textures'),'FAIL')
 assert any('editor-procedural:sixway does not match the entry' in x and 'kind noise' in x for x in reasons(editor_kind,'vfx-asset-textures')),reasons(editor_kind,'vfx-asset-textures')
-expect('generator editor-procedural:noise for a noise entry',state(procedural(variant(generator='editor-procedural:noise')),'vfx-asset-textures'),'PASS')
+expect('generator editor-procedural:distortion for a distortion entry',state(procedural(variant(generator='editor-procedural:distortion'),kind='distortion'),'vfx-asset-textures'),'PASS')
+# noise has no editor_verb_kind in texture-sources.json (commit 973e1892): the procedural verb has no generator for it.
+no_verb=procedural(variant(generator='editor-procedural:noise'))
+expect('generator editor-procedural:noise for a noise entry (the verb has no noise kind)',state(no_verb,'vfx-asset-textures'),'FAIL')
+assert any('the procedural verb has no generator for kind noise' in x for x in reasons(no_verb,'vfx-asset-textures')),reasons(no_verb,'vfx-asset-textures')
 legacy_editor=procedural(variant(generator='editor-procedural:sixway')); del legacy_editor['spec']['textures'][0]['kind']
 expect('generator editor-procedural:sixway for an entry without kind',state(legacy_editor,'vfx-asset-textures'),'WARN')
 expect('generator editor-procedural:bogus',state(procedural(variant(generator='editor-procedural:bogus')),'vfx-asset-textures'),'FAIL')
