@@ -1,0 +1,3 @@
+### Changed
+
+- **Asset-gen import crop.** `skills/asset-gen/SKILL.md` documents the import crop: allowed only when the original output fails QA only on `png-size` and a crop without resize, recolour or regeneration meets the request. The run records `review/import-crop-box.json`, `review/import-crop.png`, `review/import-crop-qa.json` (PASS, output hash equal to the crop hash) and a "Crop at import" section in `run.md`; the original output, `qa.json`, reviews and approvals are never rewritten. `assetgen-quality` `gen-run-qa` grades the `png-size` FAIL as WARN naming the original size and the crop QA; any other failure, a non-PASS crop QA, a hash mismatch or a missing crop file stays FAIL. An import crop never approves a run.
