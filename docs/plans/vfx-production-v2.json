@@ -31,6 +31,14 @@
     {
       "check": "registry facts re-probed in the repos",
       "reason": "Fact migrator-tests-count says 15, the server repo has 12; not changed by this plan."
+    },
+    {
+      "check": "registry facts re-probed in the repos: eight client facts (unity-editor-version, entities-version, burst-version, collections-version, unity-physics-version, vcontainer-version, unitask-version, perf-testing-version)",
+      "reason": "Main 1f6ac83 (release 1.10.1, drift-followups) refreshed them to client develop while the workspace client checkout's committed HEAD is older; tests/facts.test.sh on main: 40 run, 31 passed, 9 failed (2026-12-07). Not changed by this plan."
+    },
+    {
+      "check": "skill line citations point at their symbols: seven UnityDots citations in skills/unity-dots/SKILL.md",
+      "reason": "Main 1f6ac83 cites newer UnityDots code than unitydots@origin/main; skill-citations.py on main: 467 checked, 23 problems, 13 moved (2026-12-07). Not changed by this plan."
     }
   ],
   "tasks": [
