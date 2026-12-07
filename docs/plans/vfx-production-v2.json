@@ -992,6 +992,33 @@
         "the frozen default threshold for Codex workers is 10 minutes (documented)"
       ],
       "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md rules. Owner request 2026-12-03: Codex ran out of quota and a Codex implement worker of task pilot-fireball showed 'Working (28m 38s • esc to interrupt)' with no output for 28 minutes; nothing flagged it and the owner noticed. Cause: scripts/orca-wait.sh hashes the raw terminal tail (worker poll, ~line 259) and the elapsed-time counter changes every second, so the frozen check never fires; run leads also often start the waiter with --stall-poll-ms 0. Fix: (1) normalise elapsed-time counters (h/m/s forms used by Codex and Claude status lines, spinner glyphs) before hashing the tail; (2) recognise Codex quota/usage-limit wording (look at the current codex CLI messages; keep the existing gateway_detail/stall_reason logic in scripts/lib/pipeline_route.py unchanged unless a test needs it, it is not an owned path: ask the run lead if it must change); (3) default frozen threshold 10 minutes for the worker poll (or a separate Codex threshold), documented in the header; (4) policy: skills/delivery/references/delivery.md 'Codex, else Claude' and factory-core parallel-work.md: a Codex worker with a quota, usage-limit, 401 or 429 line, or frozen for 10 minutes, is down at once: worker-release it, factory-pipeline agents --down codex, redispatch the same step on Claude and record the fallback as SAME_MODEL; the task lead keeps the waiter's worker poll on (never --stall-poll-ms 0) while Codex workers run. Tests in tests/orca-wait.test.sh (fake worker tails: timer-only changes become frozen; real output resets; quota line reported) and tests/parallel-policy.test.sh for the policy text. Changelog fragment. Codex is down: reviews are SAME_MODEL."
+    },
+    {
+      "id": "gate-domain-split",
+      "repo": "plugin",
+      "kind": "code",
+      "reason": "one gate fix with a test",
+      "grade": "standard",
+      "grade_reason": "a small change in the gate's fast-check call, with a pipeline test",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "tests/pipeline.test.sh",
+        "changelog.d/gate-domain-split.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "pipeline-fixes",
+        "codex-stall-fallback",
+        "docs-followups"
+      ],
+      "checks": [
+        "tests/pipeline.test.sh"
+      ],
+      "acceptance": [
+        "gate and status grade the fast checks of a repo whose tasks own paths of more than one domain (for example authoring vfx/ and assetgen/runs/) by calling run-checks once per domain with only that domain's paths, instead of reporting `run-checks --status failed: --paths belong to more than one domain`",
+        "a test in tests/pipeline.test.sh covers a two-domain repo (fake run-checks or fixture registry)"
+      ],
+      "objective": "Follow rpg-factory:factory-core and rpg-factory:delivery. The vfx-production-v2 gate reports `BLOCKER authoring: run-checks --status failed: --paths belong to more than one domain (assetgen, vfx)`: the gate (scripts/factory-pipeline.py, the fast-check call in the integrated-tree checks, `run-checks.py ... --status --json --paths *paths`) passes every task path of the repo in one call, and scripts/run-checks.py refuses paths of several domains (exit 2, its `usage_error` on an AMBIGUOUS routing). Make the gate split the paths per domain (ask run-checks or the routing which domain each path belongs to; reuse what run-checks or factory-context already offers, do not duplicate routing) and merge the rows. Keep run-checks.py unchanged. Test and a changelog fragment."
     }
   ]
 }
