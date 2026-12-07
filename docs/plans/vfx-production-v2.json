@@ -1082,6 +1082,39 @@
         "authoring runs AGEN-fireball-explosion-head-001 and AGEN-sword-slash-spark-001 (game-authoring feat/vfx/production-v2 53025b9) grade WARN, not FAIL, with this check"
       ],
       "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md. Integration QA of authoring at 53025b9 (report: pipeline state vfx-production-v2/integration-qa-53025b9-claude/qa-report.md) FAILs gen-run-qa on two pilot runs: the original output is landscape (1536x1024, 1672x941) for a square request, the run.md records a crop at import (review/import-crop*.{png,json}) whose QA passes, and the owner approved both runs. The check does not know the import crop. Teach it, without rewriting any recorded run."
+    },
+    {
+      "id": "ci-fixes",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "two test-suite fixes that CI found on Linux; no product behaviour change",
+      "paths": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh",
+        "changelog.d/vfx-v2-ci-fixes.md"
+      ],
+      "checks": [
+        "tests/vfx-production.test.sh",
+        "tests/vfx-workflow.test.sh"
+      ],
+      "exclusions": [],
+      "deps": [
+        "approval-order",
+        "capture-mirror",
+        "docs-followups",
+        "flow",
+        "gates",
+        "loop-lint",
+        "texture-routing",
+        "vfx-followups"
+      ],
+      "acceptance": [
+        "tests/vfx-production.test.sh schema checks run on the CI Python (Ubuntu 24.04 system jsonschema with RefResolver): validating docs/schemas/vfx-critique.schema.json (\"$id\": \"rpg-factory.vfx-critique/1\") no longer raises RefResolutionError 'unknown url type: rpg-factory.vfx-critique/rpg-factory.vfx-critique/1'; the fix works with both old (RefResolver) and new (referencing) jsonschema and keeps every schema assertion",
+        "tests/vfx-workflow.test.sh editor-procedural:noise case matches the check: since 973e1892 editor-procedural:<kind> is limited to kinds with editor_verb_kind in scripts/vfx/data/texture-sources.json and noise has none, so the PASS case uses a kind with an editor verb (for example distortion) and noise becomes a FAIL case asserting the reason (the same fix as vfx-polish-v3 commit 11724d6e, test part only)",
+        "both suites pass locally and on the PR's CI (ci-ok green)"
+      ],
+      "objective": "Follow rpg-factory:factory-core and the plugin's .claude/CLAUDE.md. CI of PR #170 (run 47905161680) fails suites tests/vfx-production.test.sh (jsonschema RefResolutionError on the vfx-critique $id) and tests/vfx-workflow.test.sh (stale editor-procedural:noise case). Fix the tests, not the checks."
     }
   ]
 }
