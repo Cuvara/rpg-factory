@@ -4,7 +4,7 @@ PASS: PR and CI pending (filled after CI settles)
 
 Candidate SHA: 5101d710e9ee14ecda03fe69862fa5c65467ef65   (`git rev-parse HEAD` in the QA tree: 5101d710e9ee14ecda03fe69862fa5c65467ef65 - equal)
 QA agent: claude   Implementers: see docs/plans/lead-load.json
-Tree: C:/Workspaces/UnityIndie/rpg-factory-lead-load (integration checkout, branch feat/core/lead-load)
+Tree: integration checkout `rpg-factory-lead-load` (branch feat/core/lead-load)
 
 ## Acceptance criteria
 | Task | Criterion | State | Evidence |
