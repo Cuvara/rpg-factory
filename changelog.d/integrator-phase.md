@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- **Pipeline.** Integrator dispatch avoids a shared implementer family and records reports with an absolute path for child placement; plan validation reserves task IDs that would collide with run-lead or integration reports, including repos without tasks.
 - **Pipeline.** `integrate` prints `integrate: merge failed: <git error> (<topic> unchanged)` and exits 5 when a merge fails without a conflict (for example a rejecting hook), instead of an empty CONFLICT with exit 3.
 - **Pipeline.** An error while removing the integrate lock directory is now a warning and no longer turns a successful merge into exit 1.
 - **Pipeline.** The integrate lock is keyed by the resolved integration checkout path, so two repo keys that alias one checkout share one lock.

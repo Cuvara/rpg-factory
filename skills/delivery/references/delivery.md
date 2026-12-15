@@ -345,7 +345,7 @@ Once status shows every task integrated, the run lead dispatches ONE fresh integ
 
 6. **QA.** Once per repo on the integration HEAD, with the tier command of "QA tiers" below (a no-worktree repo also
    per task). The integrator fills `${CLAUDE_PLUGIN_ROOT}/templates/pipeline/qa-report.md` and records the verdict
-   (`dispatch ... --task integration:<repo> --phase qa --sha <head>` prints the form).
+   (`dispatch ... --task integration:<repo> --phase integrate --sha <head>` prints the form).
 7. **READY_FOR_PR.** The integrator runs `gate plan.json`, a read-only report (`docs/pipeline-cli.md`, "gate"). A
    person's signed approval commit (shape: factory-core parallel-work.md) is the gate's own step:
    no task review goes STALE, its files are not stray; integration QA reruns. It then commits the run report

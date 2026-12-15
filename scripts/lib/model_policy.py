@@ -42,8 +42,8 @@ import fstate
 GRADES = ("light", "standard", "heavy")
 ROLES = ("planner", "lead", "review", "qa") + GRADES  # legacy roles of resolve()
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
-STEPS = ("lead", "planner", "explore", "mechanical", "impl", "impl-risk", "ui-draft", "qa", "qa-risk",
-         "fix-1", "fix-1-risk", "fix-2", "fix-2-risk", "review", "ui-review", "integrate")
+STEPS = ("lead", "integrate", "planner", "explore", "mechanical", "impl", "impl-risk", "ui-draft", "qa", "qa-risk",
+         "fix-1", "fix-1-risk", "fix-2", "fix-2-risk", "review", "ui-review")
 RUNNERS = ("orca", "agent")
 BACKENDS = {"orca": "orca", "cli": "agent"}
 TOKEN_KINDS = ("in", "cached", "write", "out")

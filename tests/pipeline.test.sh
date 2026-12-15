@@ -3384,6 +3384,12 @@ X=$(plan badtid "{$HEAD,\"tasks\":[{\"id\":\"a/b\",\"repo\":\"server\",\"objecti
 expect "plan validate: a task id with / is an error (same rule)" 1 'ERROR task id "a/b" is not an id' validate "$X"
 X=$(plan intclash "{$HEAD,\"tasks\":[{\"id\":\"integration_server\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
 expect "plan validate: task integration_<repo> would share the integration QA's verdict file" 1 "ERROR task id .integration_server. is reserved: the integration QA of repo server" validate "$X"
+X=$(plan leadreportclash "{$HEAD,\"tasks\":[{\"id\":\"run-lead\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
+expect "plan validate: task run-lead would share the run lead's report file" 1 "ERROR task id .run-lead. is reserved: the run lead keeps its reports under that name" validate "$X"
+X=$(plan intreportclash "{$HEAD,\"repos\":{\"unused/repo\":{\"path\":\"$S\"}},\"tasks\":[{\"id\":\"integration_unused_repo\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
+expect "plan validate: an unused repo's sanitized integration target reserves its report name" 1 "ERROR task id .integration_unused_repo. is reserved: the integration QA of repo unused/repo keeps its verdicts and reports under that name" validate "$X"
+X=$(plan intreportfree "{$HEAD,\"tasks\":[{\"id\":\"integration_helper\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
+expect "plan validate: an integration_ prefix without a report-name collision is allowed" 0 "^OK$" validate "$X"
 # a no-worktree repo runs its subtasks one after another: the registry flag and the Unity marker
 X=$(subplan par gw '[{"id":"s1","objective":"o","paths":["backend/gateway/a/"],"implementer":"claude"},{"id":"s2","objective":"o","paths":["backend/gateway/b/"],"implementer":"codex"}]')
 expect "disjoint subtasks of a worktree repo share a wave" 0 "^Wave 1: s1, s2$" subplan validate "$X"
@@ -7917,7 +7923,7 @@ expect "integrate: the refusal counts the tasks that are missing" 2 "dispatch --
 refute "integrate: the refusal does not name an integrated task" "integrate phase: t1 is" dispatch "$IPL" --phase integrate --runner print
 refute "integrate: status does not offer the integrator while a task is not integrated" "--phase integrate" status "$IPL"
 expect "integrate: then the dependent task integrates" 0 "^integrated t2 @${IS2:0:10} into feat/ig-dep as " integrate "$IPL" --task t2
-expect "integrate: dispatch --phase integrate is allowed once every task is integrated, on the step integrate" 0 "^model: integration:srv integrate -> claude claude-opus-5-5 medium \(step integrate: first entry\)$" dispatch "$IPL" --phase integrate --runner print
+expect "integrate: dispatch --phase integrate is allowed once every task is integrated, on the step integrate" 0 "^model: integration:srv integrate -> codex gpt-6.1-sol high \(step integrate: claude claude-opus-5-5 medium: avoided \(implementer family\)\)$" dispatch "$IPL" --phase integrate --runner print
 expect "integrate: status names --phase integrate as the next step once every task is integrated" 0 "^ +next: .*--task integration:srv --phase integrate --runner orca$" status "$IPL"
 refute "integrate: status offers no integration QA dispatch instead" "^ +next: .*--task integration:srv --phase qa" status "$IPL"
 ichk "integrate: both merges are on the topic (t2 is the newest, t1 is below it)" \
@@ -8149,18 +8155,23 @@ ichk_json "status --json: the integrated task's next is the integrator phase" '.
 
 # the integrator session: one fresh session in the integration checkout on the step integrate
 IHEAD=$(git -C "$IR" rev-parse "$ITOPIC")
-expect "integrator: the route is the step integrate" 0 "^model: integration:srv integrate -> claude claude-opus-5-5 medium \(step integrate: first entry\)$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
-expect "integrator: the session starts in the existing integration checkout" 0 "^# agent: claude +model: claude-opus-5-5 +effort: medium +worktree: path:[^ ]*ig-ip +\(the integration checkout\)$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the step integrate avoids the shared claude implementer family" 0 "^model: integration:srv integrate -> codex gpt-6.1-sol high \(step integrate: claude claude-opus-5-5 medium: avoided \(implementer family\)\)$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+RPG_FACTORY_AGENTS=claude expect "integrator: only the implementer family available is a SAME_MODEL fallback" 0 "^model: integration:srv integrate -> claude claude-opus-5-5 medium \(step integrate: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$IPL" --phase integrate --runner print
+IPCODE=$(plan ig-ip-code "$(jq -c '.id = "ig-ip-code" | .tasks[0].kind = "code"' "$IPL")")
+python3 -B "$P" verdict "$IPCODE" --task t1 --phase verify --sha "$ISHA" --by claude --state PASS >/dev/null
+expect "integrator: code implemented by codex uses claude on the integrate route" 0 "^model: integration:srv integrate -> claude claude-opus-5-5 medium \(step integrate: first entry\)$" dispatch "$IPCODE" --phase integrate --runner print
+RPG_FACTORY_AGENTS=codex expect "integrator: only the codex implementer family available is a SAME_MODEL fallback" 0 "^model: integration:srv integrate -> codex gpt-6.1-sol high \(step integrate: SAME_MODEL \(fallback: claude unavailable\); claude claude-opus-5-5 medium: claude unavailable\)$" dispatch "$IPCODE" --phase integrate --runner print
+expect "integrator: the session starts in the existing integration checkout" 0 "^# agent: codex +model: gpt-6.1-sol +effort: high +worktree: path:[^ ]*ig-ip +\(the integration checkout\)$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the spec title names plan, title, repo and topic" 0 "^Integrator for plan ig-ip \(Integrate\), repo srv, branch feat/ig-ip$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
-expect "integrator: step 1 runs the integration QA and records the QA verdict at the topic HEAD" 0 " verdict .*ig-ip\.json.? --task integration:srv --phase qa --sha $IHEAD --by claude --state <PASS\|FAIL\|NOT_RUN\|BLOCKED> --report <qa-report-file>.\. Only PASS continues\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 1 runs the integration QA and records the QA verdict at the topic HEAD" 0 " verdict .*ig-ip\.json.? --task integration:srv --phase qa --sha $IHEAD --by codex --state <PASS\|FAIL\|NOT_RUN\|BLOCKED> --report <qa-report-file>.\. Only PASS continues\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: step 2 runs the gate and needs READY" 0 "^2\. In .*ig-ip, run .*gate .*ig-ip\.json.*\. READY \(Gate: READY_FOR_PR, exit 0\) is required to continue\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: step 3 drafts the report from the integrator template" 0 "^3\. Draft docs/plans/ig-ip/report\.md from templates/pipeline/integrator-report\.md " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the report is staged under the integrate lock (--lock-only)" 0 "^.?.*factory-pipeline\.py.? integrate .*ig-ip\.json.* --lock-only --repo srv --holder integrator -- git add -- docs/plans/ig-ip/report\.md.?$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the report is committed under the integrate lock (--lock-only)" 0 "^.?.*factory-pipeline\.py.? integrate .*ig-ip\.json.* --lock-only --repo srv --holder integrator -- git commit -m .docs\(plans\): add run report for ig-ip. -- docs/plans/ig-ip/report\.md.?$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: deliver pr pushes the topic" 0 "^4\. deliver: pr authorizes pushing the topic: .git push -u origin feat/ig-ip.\. " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: deliver pr opens the PR with the gate's commands and watches CI" 0 "gh pr create \.\.\. --body-file docs/plans/ig-ip/report\.md.*gh pr checks <pr> --watch" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
-expect "integrator: step 5 records PASS and sends the report of the integration repo" 0 "^5\. Record and send .*factory-pipeline\.py.? report .*ig-ip\.json.* --task integration:srv --sha <HEAD> --body-file docs/plans/ig-ip/report\.md --state PASS --send. using the current integration HEAD.*final PASS outcome" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
-expect "integrator: step 6 stops on any FAIL and sends BLOCKED naming the failing suite or blocker" 0 "^6\. On any FAIL \(QA, gate NOT READY, CI red, push/PR error\), stop immediately; .*--task integration:srv --sha <HEAD> --body-file docs/plans/ig-ip/report\.md --state BLOCKED --send.?, naming the failing suite or blocker" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 5 records PASS and sends the report of the integration repo" 0 "^5\. Record and send .*factory-pipeline\.py.? report .*ig-ip\.json.* --task integration:srv --sha <HEAD> --body-file '?[^ ]*ig-ip/docs/plans/ig-ip/report\.md'? --state PASS --send. using the current integration HEAD.*final PASS outcome" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 6 stops on any FAIL and sends BLOCKED naming the failing suite or blocker" 0 "^6\. On any FAIL \(QA, gate NOT READY, CI red, push/PR error\), stop immediately; .*--task integration:srv --sha <HEAD> --body-file '?[^ ]*ig-ip/docs/plans/ig-ip/report\.md'? --state BLOCKED --send.?, naming the failing suite or blocker" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the spec requires an outcome line before a BLOCKED report is sent" 0 "Fill the report's first line with BLOCKED and the failing suite or blocker before sending" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: never merge the PR, tag, force-push or remove a worktree" 0 "^Never merge the PR, tag, force-push or remove a worktree\. Write everything in English\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the spec carries the language line" 0 "^Language: write everything in English " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
@@ -8175,6 +8186,12 @@ expect "integrator: the integration QA tier command is the workspace tier agains
 expect "integrator: without deliver pr the push, PR and CI watch are skipped and the report says so" 0 "^4\. deliver is not pr: skip push, PR creation and CI watch and say so in the report\.$" dispatch "$IPN" --phase integrate --runner print
 refute "integrator: without deliver pr no push or PR command is printed" "git push|gh pr " dispatch "$IPN" --phase integrate --runner print
 expect "integrator: --placement child is an Orca child of the integration checkout at its HEAD" 0 "worktree: new-child +base: $IHEAD +\(Orca child of .*ig-ip\)$" dispatch "$IPL" --phase integrate --placement child --runner print
+IREPORT=$(python3 -c 'import os,shlex,sys; print(shlex.quote(os.path.join(os.path.abspath(sys.argv[1]), "docs/plans/ig-ip/report.md").replace("\\", "/")))' "$IR" | tr -d '\r')
+IPROMPT=$(python3 -B "$P" dispatch "$IPL" --phase integrate --placement child --runner print 2>/dev/null)
+ichk "integrator: child PASS report reads the absolute path in the integration checkout" \
+  grep -F -- "--body-file $IREPORT --state PASS --send" <<<"$IPROMPT"
+ichk "integrator: child BLOCKED report reads the absolute path in the integration checkout" \
+  grep -F -- "--body-file $IREPORT --state BLOCKED --send" <<<"$IPROMPT"
 expect "integrator: the run lead removes an integrator child after the report" 0 "The run lead removes the integrator's child worktree after the report \(status lists it\); the integrator never removes it" dispatch "$IPL" --phase integrate --placement child --runner print
 ichk "integrator: dispatch (shared and child, print) creates no worktree" [ "$(git -C "$IR" worktree list --porcelain | grep '^worktree ')" = "$IWT" ]
 gi "$IR" checkout -q main

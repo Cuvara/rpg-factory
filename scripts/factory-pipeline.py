@@ -1535,14 +1535,18 @@ def validate(plan, reg):
         errors.append(f"duplicate task id {dup}")
     if "integration" in ids or any(str(i).startswith("integration:") for i in ids):
         errors.append("task id `integration` is reserved for QA on the integration branch")
+    if "run-lead" in ids:
+        errors.append("task id `run-lead` is reserved: the run lead keeps its reports under that name")
     for i in ids:
         if i and not str(i).startswith("integration:") and not id_ok(i):
             errors.append(f"task id {json.dumps(i)} is not an id ({ID_RULE})")
-    # integration:<repo> verdicts are stored as integration_<repo>: a task with that name would share their file
-    clash = sorted({i for i in ids if isinstance(i, str)} & {safe_name(f"integration:{t.get('repo')}") for t in tasks})
+    # Integration verdicts and reports share safe_name; reports also accept plan repos with no task.
+    integration_names = {safe_name(f"integration:{key}"): key
+                         for key in set(plan.get("repos") or {}) | {t.get("repo") for t in tasks}}
+    clash = sorted({i for i in ids if isinstance(i, str)} & integration_names.keys())
     for i in clash:
-        errors.append(f"task id `{i}` is reserved: the integration QA of repo {i[len('integration_'):]} keeps its "
-                      "verdicts under that name")
+        errors.append(f"task id `{i}` is reserved: the integration QA of repo {integration_names[i]} keeps its "
+                      "verdicts and reports under that name")
     agents = pipe["agents"]
     for t in tasks:
         tid = t.get("id", "?")
@@ -3218,7 +3222,9 @@ def dispatch_integrator(a, reg, plan, pipe):
                     and qa_covers_head(plan, repo_info(plan, reg, alias), iq.get("sha"), sha)):
                 die(f"{key} takes one task at a time: integration QA of {alias} runs first in this checkout; "
                     "wait for its verdict")
-    r = dispatch_route(a, pipe, plan, "integrate", a.task, "integrate")
+    impls = {implementer_of(pipe, plan, t)[0] for t in tasks}
+    r = dispatch_route(a, pipe, plan, "integrate", a.task, "integrate",
+                       avoid=next(iter(impls)) if len(impls) == 1 else None)
     if a.placement == "child":
         place = orca_cmd.child_placement(child_branch(plan["topic"], None, "integrate", sha), sha, home)
         at_head = child_at_head(sha, home)
@@ -3231,7 +3237,8 @@ def dispatch_integrator(a, reg, plan, pipe):
     lock = f"{me} integrate {pf} --lock-only --repo {key} --holder integrator -- "
     add = lock + orca_cmd.quote(["git", "add", "--", report])
     commit = lock + orca_cmd.quote(["git", "commit", "-m", f"docs(plans): add run report for {plan['id']}", "--", report])
-    record = f"{me} report {pf} --task {a.task} --sha <HEAD> --body-file {shlex.quote(report)}"
+    report_path = os.path.join(home, report).replace("\\", "/")
+    record = f"{me} report {pf} --task {a.task} --sha <HEAD> --body-file {shlex.quote(report_path)}"
     qa = qa_body(sha, tasks, at_head, integration=True, runall=runall_suites(home), tiers=pipe.get("qa_tiers"),
                  subagents=subagent_rule(a, reg, "qa", r["agent"]), plan_base=info["base_sha"] or info["base"])
     prompt = (f"Integrator for plan {plan['id']} ({plan['title']}), repo {key}, branch {plan['topic']}\n"
