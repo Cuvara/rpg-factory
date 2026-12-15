@@ -30,7 +30,9 @@
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: integrate scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_integrate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::sync_dependents scripts/lib/pipeline_integrate.py::lock_dir_for scripts/lib/pipeline_integrate.py::run scripts/lib/pipeline_integrate.py::integration_lock scripts/lib/pipeline_integrate.py::LockBusy scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::small_task
 # case-map: status scripts/factory-pipeline.py::resume_lead_block scripts/factory-pipeline.py::subtask_report_file
+# case-map: board scripts/factory-pipeline.py::cmd_board scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_board.py::board scripts/lib/pipeline_board.py::dispatch_run_lead scripts/lib/pipeline_board.py::next_action scripts/lib/pipeline_board.py::print_board scripts/lib/pipeline_board.py::record_owner_run scripts/lib/pipeline_board.py::record_plan_path scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
 # function selects only the groups that name it or a symbol that reaches it (a group names the `cmd_*` verb functions its
@@ -48,7 +50,7 @@
 # plan_paths.py: measured with sys.monitoring and an audit hook over a full run; fstate.py in 17 of 20), so they have no
 # map: ALL is the safe fallback for them (and for any file not listed).
 set -uo pipefail
-CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate board cli-selftest'
 usage() {
   printf '%s\n' 'Usage: pipeline.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.' \
@@ -125,7 +127,7 @@ P="$ROOT/scripts/factory-pipeline.py"
 # Units: groups of cases that need no state of any other unit. With more than one unit selected the suite re-runs
 # itself once per unit (up to PIPELINE_TEST_UNITS at once, default 4), then prints the outputs in this order and
 # adds the counts; a child (PIPELINE_TEST_UNIT set) runs its own cases inline. The chain is the longest unit, first.
-UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate board cli-selftest'
 unit_cases() {
   case "$1" in
     chain) echo 'validate subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings' ;;
@@ -3382,6 +3384,12 @@ X=$(plan badtid "{$HEAD,\"tasks\":[{\"id\":\"a/b\",\"repo\":\"server\",\"objecti
 expect "plan validate: a task id with / is an error (same rule)" 1 'ERROR task id "a/b" is not an id' validate "$X"
 X=$(plan intclash "{$HEAD,\"tasks\":[{\"id\":\"integration_server\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
 expect "plan validate: task integration_<repo> would share the integration QA's verdict file" 1 "ERROR task id .integration_server. is reserved: the integration QA of repo server" validate "$X"
+X=$(plan leadreportclash "{$HEAD,\"tasks\":[{\"id\":\"run-lead\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
+expect "plan validate: task run-lead would share the run lead's report file" 1 "ERROR task id .run-lead. is reserved: the run lead keeps its reports under that name" validate "$X"
+X=$(plan intreportclash "{$HEAD,\"repos\":{\"unused/repo\":{\"path\":\"$S\"}},\"tasks\":[{\"id\":\"integration_unused_repo\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
+expect "plan validate: an unused repo's sanitized integration target reserves its report name" 1 "ERROR task id .integration_unused_repo. is reserved: the integration QA of repo unused/repo keeps its verdicts and reports under that name" validate "$X"
+X=$(plan intreportfree "{$HEAD,\"tasks\":[{\"id\":\"integration_helper\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"x/\"],\"acceptance\":[\"a\"]}]}")
+expect "plan validate: an integration_ prefix without a report-name collision is allowed" 0 "^OK$" validate "$X"
 # a no-worktree repo runs its subtasks one after another: the registry flag and the Unity marker
 X=$(subplan par gw '[{"id":"s1","objective":"o","paths":["backend/gateway/a/"],"implementer":"claude"},{"id":"s2","objective":"o","paths":["backend/gateway/b/"],"implementer":"codex"}]')
 expect "disjoint subtasks of a worktree repo share a wave" 0 "^Wave 1: s1, s2$" subplan validate "$X"
@@ -3444,11 +3452,15 @@ python3 -c 'import json,sys; r=json.load(open(sys.argv[1],encoding="utf-8")); r[
 expect "registry without pipeline.lead_agent: the task lead defaults to claude" 0 "^orca agent launch --agent claude " --registry "$TMP/reg-nolead.json" dispatch "$OK" --task c2 --phase lead --runner orca
 expect "task lead creates its own Orca Run" 0 "create your OWN Run \(.orca orchestration run-create" dispatch "$OK" --task gw --phase lead
 expect "task lead runs tier S and docs-only QA after review" 0 "For tier S and docs-only tasks, the lead runs the tier command after the review and records QA" dispatch "$OK" --task gw --phase lead
-expect "task lead reports to the run lead's Orca run" 0 "orca orchestration send --to run:R42 --type status --subject .task done: gw" dispatch "$OK" --task gw --phase lead --report-to R42
-expect_spec "task lead records its durable report with the report verb before the message" "<pipeline> report <plan> --task gw --sha <HEAD> --body-file <file>.* then report to the run lead \(.orca orchestration send" dispatch "$OK" --task gw --phase lead --report-to R42 --runner orca
-expect "--report-to accepts Orca's run:<id> form" 0 "orca orchestration send --to run:R42 --type status" dispatch "$OK" --task gw --phase lead --report-to run:R42
+expect "task lead records its report and sends the one-line status with report --send" 0 "<pipeline> report <plan> --task gw --sha <HEAD> --body-file <file> --send. .* sends the one-line status to the run lead at run:R42" dispatch "$OK" --task gw --phase lead --report-to R42
+expect_spec "task lead (orca handoff spec): the report is recorded and sent by report --send" "<pipeline> report <plan> --task gw --sha <HEAD> --body-file <file> --send. .* at run:R42" dispatch "$OK" --task gw --phase lead --report-to R42 --runner orca
+refute "task lead spec: no raw orca send of the report, no --body <report> instruction" "--body <report>|--subject .?.?task done" dispatch "$OK" --task gw --phase lead --report-to R42
+expect "task lead runs integrate after its verify PASS and report" 0 "After verify PASS and the report, run .<pipeline> integrate <plan> --task gw.\. Exit 3 \(conflict\): merge the topic into the task branch \(never rebase\)" dispatch "$OK" --task gw --phase lead
+expect "task lead reports INTEGRATED with report --send" 0 "report <plan> --task gw --sha <HEAD> --body-file <file> --state INTEGRATED --send" dispatch "$OK" --task gw --phase lead
+expect "task lead spec: the decision boundary" 0 "^Decide everything inside the owned paths yourself \(technical and artistic\)\. Ask the run lead \(.orca orchestration send --type question.\) only for a scope or owned-path change or a plan edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL\.$" dispatch "$OK" --task gw --phase lead
+expect "--report-to accepts Orca's run:<id> form" 0 "sends the one-line status to the run lead at run:R42\)" dispatch "$OK" --task gw --phase lead --report-to run:R42
 refute "--report-to run:<id> never doubles the prefix" "run:run:" dispatch "$OK" --task gw --phase lead --report-to run:R42
-expect "--report-to goes only with the lead" 2 "--report-to .* goes with --phase lead" dispatch "$OK" --task gw --phase implement --report-to R42
+expect "--report-to goes only with the lead" 2 "--report-to goes with --phase lead, integrate or run-lead" dispatch "$OK" --task gw --phase implement --report-to R42
 for pat in '"owned_paths": \[' '"backend/gateway/"' '"branch": "feat/core/demo-gw"' '"acceptance": \[' "subplan validate <subplan.json>" \
   "ONE fresh session in this task worktree" "--phase implement --subplan <subplan.json> --subtask <id>" "does NOT commit \(one shared index\)" \
   "you commit it with explicit paths" "one verify session .<dispatch> --phase verify" "\(codex for claude" \
@@ -3456,7 +3468,7 @@ for pat in '"owned_paths": \[' '"backend/gateway/"' '"branch": "feat/core/demo-g
   "<dispatch> = .<pipeline> dispatch <plan> --task gw." "placement child .*merge that branch into feat/core/demo-gw and remove the child at once" \
   "never create or remove a child worktree while a full tests/run-all.sh runs" \
   "branch feat/core/demo-gw, HEAD SHA, your Orca Run id" "the moment it reports, its candidate is superseded or it stops - not at task end" "status <plan> --orca-run <your run id>" \
-  "Never push, tag, merge into the integration branch or remove the task worktree"; do
+  "Never push, tag, merge anywhere except through .integrate., or remove the task worktree; the run lead cleans up"; do
   expect "task-lead spec: $pat" 0 "$pat" dispatch "$OK" --task gw --phase lead
 done
 expect "Unity task lead: an agent launched in the main checkout" 0 "^orca agent launch --agent claude --worktree '?path:[^' ]*IndieRPGMMOAdventure'?" dispatch "$OK" --task c1 --phase lead --runner orca
@@ -3467,10 +3479,10 @@ refute "Unity review never creates a worktree" "new-top-level|--base-branch|work
 refute "Unity per-task qa never creates a worktree" "new-top-level|--base-branch|worktree create" dispatch "$OK" --task c1 --phase qa --sha abc1234 --runner orca
 expect "Unity task lead works on the integration branch in the main checkout" 0 "No worktree: .*on branch feat/core/demo;" dispatch "$OK" --task c1 --phase lead
 refute "Unity task lead rules 7 and 8 never mention removing a worktree" "^[78]\..*remove(s)? the (task )?worktree" dispatch "$OK" --task c1 --phase lead
-expect "Unity task lead rule 8: the main checkout is never removed" 0 "^8\. Never push, merge or tag: .*the main checkout is never removed" dispatch "$OK" --task c1 --phase lead
+expect "Unity task lead rule 8: the main checkout is never removed" 0 "^8\. Never push, merge anywhere except through .integrate., or tag; the main checkout is never removed" dispatch "$OK" --task c1 --phase lead
 # the subagent rule of each session prompt comes from registry pipeline.subagents (scripts/lib/subagent_policy.py rule)
 expect "task lead: rule 7 is the lead's subagent rule" 0 "^7\. Subagents: read-only scouts only, at most 2 in parallel, only when the task needs a broad search across the worktree.*use Agent subagent_type rpg-factory:factory-explorer with model sonnet \(claude-sonnet-5-5\)\.$" dispatch "$OK" --task gw --phase lead
-expect "task lead: the push rule is now rule 8, after the subagent rule" 0 "^8\. Never push, tag, merge into the integration branch" dispatch "$OK" --task gw --phase lead
+expect "task lead: the push rule is now rule 8, after the subagent rule" 0 "^8\. Never push, tag, merge anywhere except through .integrate." dispatch "$OK" --task gw --phase lead
 expect_spec "task lead (orca handoff spec): rule 7 is the subagent rule" "^7\. Subagents: read-only scouts only, at most 2 in parallel" dispatch "$OK" --task gw --phase lead --runner orca
 expect_spec "task lead retains delivery reference" "Task lead for task .*references/delivery\.md" dispatch "$OK" --task gw --phase lead --runner orca
 expect_spec "task lead runs context at each boundary and hands off on HANDOFF" "At each boundary \(after each subtask commit and each verdict\) run .<pipeline> context.; once it prints HANDOFF, write the handoff state .* ask the run lead for a fresh lead session instead of continuing" dispatch "$OK" --task gw --phase lead --runner orca
@@ -5586,23 +5598,29 @@ assert "--task b --phase lead" in r["b"]["next"] and "integration:" not in json.
 then pass=$((pass + 1)); echo "PASS  status: after the first alias task's QA only the next task lead is offered (no integration QA)"
 else fail=$((fail + 1)); echo "FAIL  status alias integration QA beside a task lead"; python3 -B "$P" status "$X" 2>&1 | head -20; fi
 expect "dispatch warns an alias's integration QA while a task of the checkout has no QA PASS" 0 "u1 takes one task at a time: task b has no QA PASS yet" dispatch "$X" --task integration:u1 --phase qa --sha "$UA" --runner print
+expect "integrator: an alias waits for every task of its checkout to pass QA" 2 "u1 takes one task at a time: task b has no QA PASS yet; start the integrator after it" dispatch "$X" --task integration:u1 --phase integrate --runner print
+refute "integrator: an alias waiting for a task prints no session spec" "^Integrator for plan" dispatch "$X" --task integration:u1 --phase integrate --runner print
 echo b > "$C/Assets/B/al.cs"; gi "$C" add Assets/B; gi "$C" commit -qm "feat: alias b"; UB=$(git -C "$C" rev-parse HEAD)
 python3 -B "$P" verdict "$X" --task b --phase review --sha "$UB" --by codex --state PASS >/dev/null
 python3 -B "$P" verdict "$X" --task b --phase qa --sha "$UB" --by codex --state PASS >/dev/null
+expect "integrator: current QA for every alias task allows the first alias" 0 "^Integrator for plan alias3 .*repo u1," dispatch "$X" --task integration:u1 --phase integrate --runner print
+expect "integrator: the second alias waits for the first alias's integration QA" 2 "u2 takes one task at a time: integration QA of u1 runs first in this checkout; wait for its verdict" dispatch "$X" --task integration:u2 --phase integrate --runner print
 # dispatch reads the per-task QA like status: a PASS recorded for an older version of task a is STALE, not PASS
 python3 -c 'import json,sys; p=json.load(open(sys.argv[1],encoding="utf-8")); p["tasks"][0]["objective"]="changed"; json.dump(p,open(sys.argv[2],"w",encoding="utf-8"))' "$X" "$TMP/alias3-stale.json"
 expect "dispatch: a STALE per-task QA PASS leaves the alias's integration QA open" 0 "u1 takes one task at a time: task a has no QA PASS yet" dispatch "$TMP/alias3-stale.json" --task integration:u1 --phase qa --sha "$UB" --runner print
+expect "integrator: a STALE per-task QA PASS blocks the alias's integrator" 2 "^integrate phase: a is candidate, not integrated" dispatch "$TMP/alias3-stale.json" --task integration:u1 --phase integrate --runner print
 expect "dispatch: a STALE QA PASS of the serial predecessor still warns the next task lead" 0 "takes one task at a time: task a has no QA PASS yet" dispatch "$TMP/alias3-stale.json" --task b --phase lead --runner print
 refute "dispatch: a current QA PASS of every alias task: no warning" "takes one task at a time" dispatch "$X" --task integration:u1 --phase qa --sha "$UB" --runner print
 if python3 -B "$P" status --json "$X" 2>/dev/null | python3 -c 'import json,sys; o=json.load(sys.stdin); r={t["id"]:t for t in o["tasks"]}
-assert "--task integration:u1 --phase qa" in r["a"]["next"], r["a"]
+assert "--task integration:u1 --phase integrate" in r["a"]["next"], r["a"]
 assert r["b"]["next"] is None and any("integration QA of u1 runs first" in n for n in r["b"]["notes"]), r["b"]'
 then pass=$((pass + 1)); echo "PASS  status: integration QAs of two aliases of one Unity checkout run one at a time"
 else fail=$((fail + 1)); echo "FAIL  status alias integration QA order"; python3 -B "$P" status "$X" 2>&1 | head -20; fi
 python3 -B "$P" verdict "$X" --task integration:u1 --phase qa --sha "$UB" --by codex --state PASS >/dev/null
+expect "integrator: the second alias follows the first alias's integration QA PASS" 0 "^Integrator for plan alias3 .*repo u2," dispatch "$X" --task integration:u2 --phase integrate --runner print
 if python3 -B "$P" status --json "$X" 2>/dev/null | python3 -c 'import json,sys; o=json.load(sys.stdin); r={t["id"]:t for t in o["tasks"]}
 assert r["a"]["phase"]=="qa" and r["a"]["next"] is None, r["a"]
-assert "--task integration:u2 --phase qa" in r["b"]["next"], r["b"]'
+assert "--task integration:u2 --phase integrate" in r["b"]["next"], r["b"]'
 then pass=$((pass + 1)); echo "PASS  status: the second alias's integration QA follows the first one's PASS"
 else fail=$((fail + 1)); echo "FAIL  status alias second integration QA"; python3 -B "$P" status "$X" 2>&1 | head -20; fi
 python3 -B "$P" verdict "$X" --task integration:u2 --phase qa --sha "$UB" --by codex --state PASS >/dev/null
@@ -6278,7 +6296,7 @@ expect "report: an unknown task is a usage error" 2 "unknown task zz" report "$S
 expect "report: a body is required" 2 "one of the arguments --body --body-file is required" report "$ST" --task a --sha "$SA"
 expect "report: an empty body is refused" 2 "report body is empty" report "$ST" --task a --sha "$SA" --body "  "
 expect "report: a SHA that is no commit of the repo is refused" 2 "is not a commit of repo srv" report "$ST" --task a --sha 1234567abcdef --body x
-expect "report: an integration task is refused" 2 "report is per plan task" report "$ST" --task integration:srv --sha "$SA" --body x
+expect "report: an integration target of a repo the plan does not have is refused" 2 "no repo nope in the plan" report "$ST" --task integration:nope --sha "$SA" --body x
 SD=$(git -C "$S" rev-parse develop)
 { printf 'First line of the lead report %0190d\n' 0; echo 'second line stays in the body'; } > "$TMP/lead-report.txt"
 expect "report --body-file records the report at its SHA" 0 "^recorded lead report for a at ${SD:0:10}: " report "$ST" --task a --sha "$SD" --body-file "$TMP/lead-report.txt"
@@ -6396,7 +6414,7 @@ gi "$TMP/st-int" merge -q --no-ff feat/core/st-b -m "merge b"; SI=$(git -C "$S" 
 review_diff_lists "wave-2 re-review after the merge: the printed diff still lists only b's files (its fork point)" sb/b.go
 refute_spec "wave-2 re-review after the merge never diffs against the integration branch (empty)" "git diff feat/core/st\.\.\." dispatch "$ST" --task b --phase review --sha "$SB" --runner orca
 refute_spec "wave-2 re-review after the merge needs no fallback note" "without a merge commit" dispatch "$ST" --task b --phase review --sha "$SB" --runner orca
-st_phase "every task of the repo integrated: next is the integration QA at its HEAD" a integrated "--task integration:srv --phase qa --sha $SI"
+st_phase "every task of the repo integrated: next is the integrator phase" a integrated "--task integration:srv --phase integrate --runner orca$"
 sv --task integration:srv --phase qa --sha "$SI" --by codex --state PASS
 st_phase "QA PASS on a commit containing the review: qa" a qa
 st_phase "and for the second task" b qa
@@ -6546,13 +6564,13 @@ agree() {
 assert said == (sys.argv[2] == "0"), (o["next"], sys.argv[2])' "$out" "$rc"; then pass=$((pass + 1)); echo "PASS  $1"
   else fail=$((fail + 1)); echo "FAIL  $1 (gate rc=$rc)"; head -c 800 <<<"$out"; echo; sed 's/^/      /' <<<"$g" | head -10; fi
 }
-st_phase "per-task QA of every Unity task: integration QA at the HEAD is still due" c2 integrated "--task integration:cli --phase qa --sha $SD"
+st_phase "per-task QA of every Unity task: the integrator phase is next (integration QA at the HEAD is still due)" c2 integrated "--task integration:cli --phase integrate --runner orca$"
 expect "and the missing integration QA is named" 0 "no integration QA for cli: the gate needs it" status "$ST"
 refute "no gate command before the Unity integration QA" "^Next: .* gate " status "$ST"
 expect "the gate agrees: integration QA missing" 1 "BLOCKER integration:cli: no qa verdict" gate "$ST"
 agree "status and gate agree before the Unity integration QA"
 sv --task integration:cli --phase qa --sha "$SC" --by codex --state PASS
-st_phase "an integration QA on an older HEAD is STALE" c1 integrated "--task integration:cli --phase qa --sha $SD"
+st_phase "an integration QA on an older HEAD is STALE: the integrator phase is next" c1 integrated "--task integration:cli --phase integrate --runner orca$"
 agree "status and gate agree on a stale integration QA"
 sv --task integration:cli --phase qa --sha "$SD" --by codex --state PASS
 expect "every task has QA: the plan-level next is the gate" 0 "^Next: .* gate .*st.json" status "$ST"
@@ -7111,7 +7129,7 @@ echo update >> "$GM/docs/plans/gm/report.md"; gi "$GM" commit -qam "docs: update
 expect "gate-merge: report-only commit keeps QA current" 0 "^Gate: READY_FOR_PR" gate "$GP" --no-run-checks
 expect "gate-merge: gate notes the QA exemption" 0 "NOTE +r: QA at .* covers HEAD .*only run lead files changed since" gate "$GP" --no-run-checks
 refute "gate-merge: status does not mark report-only QA stale" "integration QA.*STALE" status "$GP"
-refute "gate-merge: status does not request QA after report-only commit" "--task integration:r --phase qa" status "$GP"
+refute "gate-merge: status does not request QA or the integrator after report-only commit" "--task integration:r --phase (qa|integrate)" status "$GP"
 gmqa
 gi "$GM" commit --allow-empty -qm "chore: empty commit"
 expect "gate-merge: empty commit keeps QA current" 0 "^Gate: READY_FOR_PR" gate "$GP" --no-run-checks
@@ -7119,7 +7137,7 @@ expect "gate-merge: empty commit notes QA covers HEAD" 0 "NOTE +r: QA at .* cove
 echo code >> "$GM/own/t.txt"; gi "$GM" commit -qam "fix: later code"
 expect "gate-merge: code after QA is stale" 1 "BLOCKER r: QA is STALE" gate "$GP" --no-run-checks
 gmv --task t --phase review --sha "$(git -C "$GM" rev-parse HEAD)" --by codex --state PASS
-expect "gate-merge: status asks for integration QA after a code commit" 0 "--task integration:r --phase qa --sha $(git -C "$GM" rev-parse HEAD)" status "$GP"
+expect "gate-merge: status asks for the integrator (integration QA) after a code commit" 0 "--task integration:r --phase integrate --runner orca" status "$GP"
 refute "gate-merge: code commit is not covered by QA" "covers HEAD" gate "$GP" --no-run-checks
 gmqa
 echo unrelated > "$TMP/gm-main/unrelated.txt"; gi "$TMP/gm-main" add unrelated.txt; gi "$TMP/gm-main" commit -qm "unrelated commit"
@@ -7811,6 +7829,787 @@ CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home" expect
   "^cost: no transcripts for the plan's checkouts$" cost "$CCP"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home"
 case_end context-cost
+fi
+
+if has_case integrate; then
+case_start
+echo "-- integrate: merge a verified task branch into the topic under the integration lock"
+# Every scenario has its own repo ($TMP/ig-<id>, the integration checkout on feat/ig-<id>), its own plan (ig-<id>) and so
+# its own lock directory: <state dir>/pipeline/ig-<id>/integrate-<16 hex of the checkout path>.lock. The task t1 lives in the worktree
+# $TMP/ig-<id>-t1 on feat/ig-<id>-t1 and owns own/.
+IGSTATE="$RPG_FACTORY_STATE_DIR/pipeline"
+ichk() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); echo "PASS  $n"; else fail=$((fail + 1)); echo "FAIL  $n"; fi; }
+# int_fix <id>: the repo, the topic checkout, the task worktree with one commit (sets IR IT ITOPIC IPL ISHA)
+int_fix() {
+  IR="$TMP/ig-$1"; IT="$TMP/ig-$1-t1"; ITOPIC="feat/ig-$1"; IPL="$TMP/ig-$1.json"
+  git init -q -b main "$IR"; echo base > "$IR/README.md"; gi "$IR" add -A; gi "$IR" commit -qm base
+  gi "$IR" checkout -qb "$ITOPIC"
+  git -C "$IR" worktree add -q -b "$ITOPIC-t1" "$IT" "$ITOPIC"
+  mkdir -p "$IT/own"; echo t1 > "$IT/own/t1.txt"; gi "$IT" add -A; gi "$IT" commit -qm "feat: t1"
+  ISHA=$(git -C "$IT" rev-parse HEAD)
+}
+# int_plan <id> [topic] [extra task json]: the plan file of the scenario (sets IPL)
+int_plan() {
+  IPL="$TMP/ig-$1.json"
+  printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-$1\",\"title\":\"Integrate\",\"topic\":\"${2:-feat/ig-$1}\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-$1\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}${3:+,$3}]}" > "$IPL"
+}
+# int_ok <task> <sha>: the verify verdict (review PASS and QA PASS) and the lead report, all at <sha>
+int_ok() {
+  python3 -B "$P" verdict "$IPL" --task "$1" --phase review --sha "$2" --by codex --state PASS >/dev/null || echo "verdict failed: $1 review"
+  python3 -B "$P" verdict "$IPL" --task "$1" --phase qa --sha "$2" --by codex --state PASS >/dev/null || echo "verdict failed: $1 qa"
+  python3 -B "$P" report "$IPL" --task "$1" --sha "$2" --body "$1 done" >/dev/null || echo "report failed: $1"
+}
+int_topic() { git -C "$IR" rev-parse "$ITOPIC"; }
+# int_lock <id>: the lock directory, keyed by the integration checkout path (sha1 of the normalised real path, '/' separators)
+int_lock() {
+  python3 -c 'import hashlib, os, sys
+p = os.path.normcase(os.path.realpath(sys.argv[1])).replace("\\", "/")
+print(os.path.join(sys.argv[2], "integrate-" + hashlib.sha1(p.encode("utf-8")).hexdigest()[:16] + ".lock"))' "$TMP/ig-$1" "$IGSTATE/ig-$1" | tr -d '\r'
+}
+int_quiet() { [ -z "$(git -C "$IR" status --porcelain)" ] && ! git -C "$IR" rev-parse -q --verify MERGE_HEAD >/dev/null; }
+int_unchanged() { [ "$(int_topic)" = "$IBEFORE" ] && int_quiet; }
+
+# happy path
+int_fix ok; int_plan ok; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+expect "integrate: a verified task is merged into the topic" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-ok as [0-9a-f]{10}$" integrate "$IPL" --task t1
+IMERGE=$(int_topic)
+ichk "integrate: the topic moved to a merge commit with the old topic and the task HEAD as parents" \
+  [ "$(git -C "$IR" rev-list --parents -n 1 "$ITOPIC")" = "$IMERGE $IBEFORE $ISHA" ]
+ichk "integrate: the merge subject is 'Merge task t1 into <topic>'" [ "$(git -C "$IR" log -1 --format=%s "$ITOPIC")" = "Merge task t1 into feat/ig-ok" ]
+ichk "integrate: the task's file is in the topic checkout" [ -f "$IR/own/t1.txt" ]
+ichk "integrate: the integration checkout is clean and not mid-merge" int_quiet
+ichk "integrate: <task>__integrated.json records task_sha, merge_sha, topic and branch" \
+  jq -e --arg t "$ISHA" --arg m "$IMERGE" '.task == "t1" and .plan == "ig-ok" and .repo == "srv" and .task_sha == $t and .merge_sha == $m and .topic == "feat/ig-ok" and .branch == "feat/ig-ok-t1" and (.at | length > 0)' "$IGSTATE/ig-ok/t1__integrated.json"
+ichk "integrate: <task>__integrated.json merge_sha equals the topic HEAD after the merge" \
+  [ "$(jq -r .merge_sha "$IGSTATE/ig-ok/t1__integrated.json")" = "$(git -C "$IR" rev-parse "$ITOPIC")" ]
+ichk "integrate: the lock directory is gone" [ ! -e "$(int_lock ok)" ]
+expect "integrate: a second run finds the task already in the topic" 0 "^integrate: t1 @${ISHA:0:10} is already in feat/ig-ok$" integrate "$IPL" --task t1
+ichk "integrate: the second run merged nothing" [ "$(int_topic)" = "$IMERGE" ]
+
+# no verify PASS, then a verify that is not at the task HEAD
+int_fix nov; int_plan nov; IBEFORE=$(int_topic)
+expect "integrate: no review verdict is a blocker" 1 "^BLOCKER no review verdict: run verify first$" integrate "$IPL" --task t1
+expect "integrate: no QA verdict is a blocker" 1 "^BLOCKER no QA verdict: run verify first$" integrate "$IPL" --task t1
+expect "integrate: no lead report is a blocker" 1 "^BLOCKER no lead report: run report first$" integrate "$IPL" --task t1
+expect "integrate: the blockers are counted and nothing is merged" 1 "^integrate: t1 NOT integrated \([0-9]+ blocker\(s\)\)$" integrate "$IPL" --task t1
+ichk "integrate: a blocked run leaves the topic unchanged and takes no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$(int_lock nov)" ]
+python3 -B "$P" verdict "$IPL" --task t1 --phase review --sha "$ISHA" --by codex --state FAIL >/dev/null
+python3 -B "$P" verdict "$IPL" --task t1 --phase qa --sha "$ISHA" --by codex --state PASS >/dev/null
+python3 -B "$P" report "$IPL" --task t1 --sha "$ISHA" --body "t1 done" >/dev/null
+expect "integrate: a review FAIL is a blocker" 1 "^BLOCKER review FAIL at ${ISHA:0:10}$" integrate "$IPL" --task t1
+int_ok t1 "$ISHA"
+echo more >> "$IT/own/t1.txt"; gi "$IT" commit -qam "fix: t1 again"; ISHA2=$(git -C "$IT" rev-parse HEAD)
+expect "integrate: a review at an older SHA than the task HEAD is a blocker" 1 "^BLOCKER review is at ${ISHA:0:10}, task HEAD is ${ISHA2:0:10}$" integrate "$IPL" --task t1
+expect "integrate: a QA at an older SHA than the task HEAD is a blocker" 1 "^BLOCKER QA is at ${ISHA:0:10}, task HEAD is ${ISHA2:0:10}$" integrate "$IPL" --task t1
+expect "integrate: a lead report for an older SHA is a blocker" 1 "^BLOCKER lead report is for ${ISHA:0:10}, task HEAD is ${ISHA2:0:10}$" integrate "$IPL" --task t1
+ichk "integrate: the stale verify left the topic unchanged" [ "$(int_topic)" = "$IBEFORE" ]
+int_ok t1 "$ISHA2"
+expect "integrate: a fresh verify at the new HEAD integrates" 0 "^integrated t1 @${ISHA2:0:10} into feat/ig-nov as [0-9a-f]{10}$" integrate "$IPL" --task t1
+
+# a dependency that is not integrated, then integrated in order
+int_fix dep
+git -C "$IR" worktree add -q -b "$ITOPIC-t2" "$TMP/ig-dep-t2" "$ITOPIC"
+mkdir -p "$TMP/ig-dep-t2/own2"; echo t2 > "$TMP/ig-dep-t2/own2/t2.txt"; gi "$TMP/ig-dep-t2" add -A; gi "$TMP/ig-dep-t2" commit -qm "feat: t2"
+IS2=$(git -C "$TMP/ig-dep-t2" rev-parse HEAD)
+int_plan dep "" '{"id":"t2","repo":"srv","objective":"o","paths":["own2/"],"acceptance":["a"],"deps":["t1"]}'
+int_ok t2 "$IS2"; IBEFORE=$(int_topic)
+expect "integrate: a dependency that is not integrated blocks and names the remedy" 1 "^BLOCKER dependency t1 is not integrated into feat/ig-dep \(phase [a-z]+\): integrate t1 first$" integrate "$IPL" --task t2
+ichk "integrate: the dependency blocker left the topic unchanged" [ "$(int_topic)" = "$IBEFORE" ]
+int_ok t1 "$ISHA"
+expect "integrate: the dependency integrates first" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-dep as " integrate "$IPL" --task t1
+# the integrator phase waits for t2: dispatch refuses (exit 2) and names the task that is missing, status does not offer it
+expect "integrate: dispatch --phase integrate is refused while a task is not integrated, and names it" 2 "^integrate phase: t2 is [a-z]+, not integrated \(run integrate --task t2\)$" dispatch "$IPL" --phase integrate --runner print
+expect "integrate: the refusal counts the tasks that are missing" 2 "dispatch --phase integrate refused: 1 task\(s\) of srv not integrated$" dispatch "$IPL" --phase integrate --runner print
+refute "integrate: the refusal does not name an integrated task" "integrate phase: t1 is" dispatch "$IPL" --phase integrate --runner print
+refute "integrate: status does not offer the integrator while a task is not integrated" "--phase integrate" status "$IPL"
+expect "integrate: then the dependent task integrates" 0 "^integrated t2 @${IS2:0:10} into feat/ig-dep as " integrate "$IPL" --task t2
+expect "integrate: dispatch --phase integrate is allowed once every task is integrated, on the step integrate" 0 "^model: integration:srv integrate -> codex gpt-6.1-sol high \(step integrate: claude claude-opus-5-5 medium: avoided \(implementer family\)\)$" dispatch "$IPL" --phase integrate --runner print
+expect "integrate: status names --phase integrate as the next step once every task is integrated" 0 "^ +next: .*--task integration:srv --phase integrate --runner orca$" status "$IPL"
+refute "integrate: status offers no integration QA dispatch instead" "^ +next: .*--task integration:srv --phase qa" status "$IPL"
+ichk "integrate: both merges are on the topic (t2 is the newest, t1 is below it)" \
+  [ "$(git -C "$IR" log --merges --format=%s "$ITOPIC" | tr '\n' '|')" = "Merge task t2 into feat/ig-dep|Merge task t1 into feat/ig-dep|" ]
+
+# a dirty task worktree, a dirty integration checkout, a topic that is checked out nowhere
+int_fix dirty; int_plan dirty; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+echo wip > "$IT/wip.txt"
+expect "integrate: a dirty task worktree blocks" 1 "^BLOCKER task worktree .*ig-dirty-t1 has uncommitted changes$" integrate "$IPL" --task t1
+rm "$IT/wip.txt"; echo stray > "$IR/stray.txt"
+expect "integrate: a dirty integration checkout blocks" 1 "^BLOCKER integration checkout .*ig-dirty has uncommitted changes$" integrate "$IPL" --task t1
+ichk "integrate: a dirty checkout leaves the topic unchanged and takes no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$(int_lock dirty)" ]
+rm "$IR/stray.txt"; gi "$IR" checkout -q main
+expect "integrate: a topic that is checked out nowhere blocks" 1 "^BLOCKER feat/ig-dirty is not checked out in any worktree of " integrate "$IPL" --task t1
+gi "$IR" checkout -q "$ITOPIC"
+
+# a conflict: the merge is aborted, the topic is unchanged, nothing is left mid-merge
+int_fix cf
+mkdir -p "$IR/own"; echo topic > "$IR/own/shared.txt"; gi "$IR" add -A; gi "$IR" commit -qm "feat: topic shared"
+echo task > "$IT/own/shared.txt"; gi "$IT" add -A; gi "$IT" commit -qm "feat: task shared"; ISHA=$(git -C "$IT" rev-parse HEAD)
+int_plan cf; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+expect "integrate: a conflict exits 3 and says the merge was aborted" 3 "^integrate: CONFLICT merging feat/ig-cf-t1 into feat/ig-cf: merge aborted, feat/ig-cf unchanged$" integrate "$IPL" --task t1
+expect "integrate: a conflict lists the conflicting file" 3 "^  conflict: own/shared.txt$" integrate "$IPL" --task t1
+expect "integrate: a conflict names the remedy (merge the topic into the task branch, never rebase)" 3 "^remedy: merge feat/ig-cf into feat/ig-cf-t1 in the task worktree \(never rebase\), resolve inside the owned paths, run a delta verify, then integrate again$" integrate "$IPL" --task t1
+ichk "integrate: after a conflict the topic is unchanged, clean and not mid-merge" int_unchanged
+ichk "integrate: after a conflict the lock is released and no record is written" [ ! -e "$(int_lock cf)" -a ! -e "$IGSTATE/ig-cf/t1__integrated.json" ]
+
+# a merge that fails without a conflict (the task branch has no common history with the topic: git refuses before it
+# writes MERGE_HEAD) is "merge failed" with exit 5, never CONFLICT; the topic is unchanged and the lock is released
+IR="$TMP/ig-mf"; IT="$TMP/ig-mf-t1"; ITOPIC="feat/ig-mf"
+git init -q -b main "$IR"; echo base > "$IR/README.md"; gi "$IR" add -A; gi "$IR" commit -qm base; gi "$IR" checkout -qb "$ITOPIC"
+IROOT=$(gi "$IR" commit-tree -m unrelated "$(git -C "$IR" mktree </dev/null)")
+git -C "$IR" worktree add -q -b "$ITOPIC-t1" "$IT" "$IROOT"
+mkdir -p "$IT/own"; echo t1 > "$IT/own/t1.txt"; gi "$IT" add -A; gi "$IT" commit -qm "feat: t1"; ISHA=$(git -C "$IT" rev-parse HEAD)
+int_plan mf; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+expect "integrate: a merge that fails without a conflict exits 5 and says 'merge failed' with git's last error line" 5 "^integrate: merge failed: .+ \(feat/ig-mf unchanged\)$" integrate "$IPL" --task t1
+refute "integrate: a merge failure without a conflict is not reported as CONFLICT, and gives no conflict remedy" "CONFLICT|^remedy:|^  conflict:" integrate "$IPL" --task t1
+ichk "integrate: after a merge failure the topic is unchanged and clean" int_unchanged
+ichk "integrate: after a merge failure the lock is released and no record is written" [ ! -e "$(int_lock mf)" -a ! -e "$IGSTATE/ig-mf/t1__integrated.json" ]
+
+# a pre-merge-commit hook that rejects the merge: git stops with MERGE_HEAD set and no conflict files; integrate aborts the
+# merge and reports "merge failed" (exit 5), never CONFLICT; no MERGE_HEAD is left, the topic is unchanged, the lock is gone
+int_fix hk; int_plan hk; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+printf '#!/bin/sh\necho "hook says no" >&2\nexit 1\n' > "$IR/.git/hooks/pre-merge-commit"; chmod +x "$IR/.git/hooks/pre-merge-commit"
+expect "integrate: a pre-merge-commit hook rejection exits 5 and says 'merge failed'" 5 "^integrate: merge failed: .+ \(feat/ig-hk unchanged\)$" integrate "$IPL" --task t1
+refute "integrate: a hook rejection is not reported as CONFLICT, and gives no conflict remedy" "CONFLICT|^remedy:|^  conflict:" integrate "$IPL" --task t1
+ichk "integrate: after a hook rejection no MERGE_HEAD is left" [ -z "$(git -C "$IR" rev-parse -q --verify MERGE_HEAD)" ]
+ichk "integrate: after a hook rejection the topic is unchanged and clean" int_unchanged
+ichk "integrate: after a hook rejection the lock is released and no record is written" [ ! -e "$(int_lock hk)" -a ! -e "$IGSTATE/ig-hk/t1__integrated.json" ]
+rm -f "$IR/.git/hooks/pre-merge-commit"
+expect "integrate: without the hook the same task integrates" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-hk as [0-9a-f]{10}$" integrate "$IPL" --task t1
+
+# Merge subprocess errors must not escape with a traceback or leave an unfinished merge or held lock.
+# For timeout and SubprocessError, a real --no-commit merge leaves MERGE_HEAD before the injected error.
+for IMERR in launch subprocess timeout; do
+  int_fix "err-$IMERR"; int_plan "err-$IMERR"; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+  IGOUT=$(python3 -B -c 'import runpy, subprocess, sys
+kind, script = sys.argv[1:3]
+real_run = subprocess.run
+def fail_merge(argv, *args, **kwargs):
+    if "merge" in argv and "--no-ff" in argv:
+        assert kwargs.get("timeout") == 1800, kwargs
+        if kind == "launch":
+            raise OSError(2, "launch denied by the test")
+        pending = real_run([*argv[:-1], "--no-commit", argv[-1]], *args, **kwargs)
+        assert pending.returncode == 0, pending.stderr
+        if kind == "timeout":
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        raise subprocess.SubprocessError("merge interrupted by the test")
+    return real_run(argv, *args, **kwargs)
+subprocess.run = fail_merge
+sys.argv = sys.argv[2:]
+runpy.run_path(script, run_name="__main__")' "$IMERR" "$P" integrate "$IPL" --task t1 2>&1); IGRC=$?
+  ichk "integrate: a merge $IMERR error exits 5" [ "$IGRC" = 5 ]
+  ichk "integrate: a merge $IMERR error reports the cause and unchanged topic" has_ere "$IGOUT" "^integrate: merge failed: .+ \(feat/ig-err-$IMERR unchanged\)$"
+  ichk "integrate: a merge $IMERR error leaves the topic unchanged, clean and not mid-merge" int_unchanged
+  ichk "integrate: a merge $IMERR error releases the lock and writes no integration record" [ ! -e "$(int_lock "err-$IMERR")" -a ! -e "$IGSTATE/ig-err-$IMERR/t1__integrated.json" ]
+done
+
+# an error while the lock directory is removed after a successful merge is a warning: the merge result (exit 0) stays.
+# The lock cleanup of this one run is made to fail from outside (shutil.rmtree of an integrate lock raises PermissionError).
+int_fix rm; int_plan rm; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+IGOUT=$(python3 -c 'import runpy, shutil, sys
+real = shutil.rmtree
+def deny(path, *args, **kwargs):
+    if "integrate-" in str(path) and str(path).endswith(".lock"):
+        raise PermissionError(13, "denied by the test")
+    return real(path, *args, **kwargs)
+shutil.rmtree = deny
+script = sys.argv[1]
+sys.argv = sys.argv[1:]
+runpy.run_path(script, run_name="__main__")' "$P" integrate "$IPL" --task t1 2>&1); IGRC=$?
+ichk "integrate: a lock cleanup error after a successful merge keeps exit 0" [ "$IGRC" = 0 ]
+ichk "integrate: a lock cleanup error prints a warning naming the lock and the error" has_ere "$IGOUT" "^integrate: warning: cannot remove lock .*integrate-[0-9a-f]{16}\.lock: .*denied by the test"
+ichk "integrate: a lock cleanup error still prints the merge result" has_ere "$IGOUT" "^integrated t1 @${ISHA:0:10} into feat/ig-rm as [0-9a-f]{10}$"
+ichk "integrate: a lock cleanup error leaves the merge and its record in place" [ "$(int_topic)" != "$IBEFORE" -a -f "$IGSTATE/ig-rm/t1__integrated.json" ]
+rm -rf "$(int_lock rm)"
+
+# a busy lock held by a live process
+int_fix busy; int_plan busy; int_ok t1 "$ISHA"; IBEFORE=$(int_topic); IL=$(int_lock busy)
+python3 -c 'import os,time; print(os.getpid(), flush=True); time.sleep(120)' > "$TMP/ig-sleeper.pid" &
+ISLP=$!
+for _ in $(seq 1 100); do [ -s "$TMP/ig-sleeper.pid" ] && break; sleep 0.1; done
+IBPID=$(tr -d '\r\n' < "$TMP/ig-sleeper.pid")
+mkdir -p "$IL"; printf 'task=other\npid=%s\nstart=2026-01-01T00:00:00+00:00\n' "$IBPID" > "$IL/holder.txt"
+expect "integrate: a busy lock with --no-wait exits 4 and names the holder" 4 "^integrate: lock busy: held by other pid $IBPID since 2026-01-01T00:00:00\+00:00 \(.*integrate-[0-9a-f]{16}\.lock\)$" integrate "$IPL" --task t1 --no-wait
+expect "integrate: a dry run on a busy lock exits 4 too" 4 "^integrate: lock busy: held by other pid $IBPID " integrate "$IPL" --task t1 --dry-run
+expect "integrate: --timeout expiry exits 4 after waiting" 4 "^integrate: lock held by other pid $IBPID: waiting up to 1s$" integrate "$IPL" --task t1 --timeout 1
+expect "integrate: --timeout expiry ends with the busy line" 4 "^integrate: lock busy: held by other pid $IBPID " integrate "$IPL" --task t1 --timeout 1
+expect "integrate: --lock-only on a busy lock exits 4" 4 "^integrate: lock busy: held by other pid $IBPID " integrate "$IPL" --lock-only --repo srv --no-wait -- git rev-parse HEAD
+# the lock is keyed by the integration checkout, not by the plan's repo key: a second key for the same checkout shares it
+printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-busy\",\"title\":\"Integrate\",\"topic\":\"feat/ig-busy\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-busy\",\"base\":\"main\"},\"alias\":{\"path\":\"$TMP/ig-busy\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}]}" > "$TMP/ig-busy-alias.json"
+expect "integrate: another repo key of the same checkout finds the same lock busy (--lock-only)" 4 "^integrate: lock busy: held by other pid $IBPID since 2026-01-01T00:00:00\+00:00 \(.*integrate-[0-9a-f]{16}\.lock\)$" integrate "$TMP/ig-busy-alias.json" --lock-only --repo alias --no-wait -- git rev-parse HEAD
+refute "integrate: the lock directory is not named after the repo key" "integrate-(srv|alias)\.lock" integrate "$TMP/ig-busy-alias.json" --lock-only --repo alias --no-wait -- git rev-parse HEAD
+ichk "integrate: both repo keys use the one lock directory of the checkout" [ "$(ls "$IGSTATE/ig-busy" | grep -c '^integrate-.*\.lock$')" = 1 ]
+ichk "integrate: a busy lock leaves the topic unchanged and the holder's lock in place" [ "$(int_topic)" = "$IBEFORE" -a -f "$IL/holder.txt" ]
+if command -v taskkill >/dev/null 2>&1; then taskkill //PID "$IBPID" //F >/dev/null 2>&1; else kill "$IBPID" 2>/dev/null; fi
+kill "$ISLP" 2>/dev/null; wait "$ISLP" 2>/dev/null
+# the holder is gone now: its lock is stale and taken over
+expect "integrate: the lock of a process that died is taken over, then the merge succeeds" 0 "^integrate: stale lock .*integrate-[0-9a-f]{16}\.lock \(holder other pid $IBPID is gone\): taking it over$" integrate "$IPL" --task t1
+ichk "integrate: the taken-over lock is released after the merge" [ ! -e "$IL" -a "$(int_topic)" != "$IBEFORE" ]
+
+# a stale lock of a process that already exited
+int_fix stale; int_plan stale; int_ok t1 "$ISHA"; IL=$(int_lock stale)
+IDEAD=$(python3 -c 'import os; print(os.getpid())' | tr -d '\r\n')
+mkdir -p "$IL"; printf 'task=crashed\npid=%s\nstart=2026-01-01T00:00:00+00:00\n' "$IDEAD" > "$IL/holder.txt"
+expect "integrate: a dry run says it would take a stale lock over" 0 "^integrate: stale lock .*integrate-[0-9a-f]{16}\.lock \(holder crashed pid $IDEAD is gone\): would take it over$" integrate "$IPL" --task t1 --dry-run
+ichk "integrate: the dry run left the stale lock alone" [ -f "$IL/holder.txt" ]
+expect "integrate: a stale lock (dead PID) is taken over and the merge succeeds" 0 "^integrate: stale lock .*\(holder crashed pid $IDEAD is gone\): taking it over$" integrate "$IPL" --task t1 --no-wait
+ichk "integrate: the stale lock is gone and the task is merged" [ ! -e "$IL" -a -f "$IR/own/t1.txt" ]
+
+# a protected topic is refused, before everything else
+for prot in develop main staging release-1.0; do
+  key="p-${prot//./-}"
+  int_fix "$key"; int_plan "$key" "$prot"
+  expect "integrate: topic $prot is refused with exit 2" 2 "^integrate: refused: topic $prot is a protected branch \(develop, main, master, staging, release-\*\)$" integrate "$IPL" --task t1
+  ichk "integrate: the refusal for $prot took no lock and wrote no record" [ ! -e "$(int_lock "$key")" -a ! -e "$IGSTATE/ig-$key/t1__integrated.json" ]
+done
+
+# tier XS and a repo without task worktrees: the commits are on the topic already
+int_fix xs
+printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-xs\",\"title\":\"Integrate\",\"topic\":\"feat/ig-xs\",\"tier\":\"XS\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-xs\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"docs/note.md\"],\"acceptance\":[\"a\"]}]}" > "$IPL"
+IBEFORE=$(int_topic)
+expect "integrate: a tier XS task is a no-op with exit 0" 0 "^integrate: t1 is tier XS: its commits are already on feat/ig-xs, nothing to merge$" integrate "$IPL" --task t1
+ichk "integrate: the XS no-op merged nothing and took no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$(int_lock xs)" ]
+INW=$(plan ig-nw "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-nw\",\"title\":\"Integrate\",\"topic\":\"feat/core/ig-nw\",\"repos\":{\"cli\":{\"path\":\"ws/IndieRPGMMOAdventure\",\"base\":\"develop\"}},\"tasks\":[{\"id\":\"c1\",\"repo\":\"cli\",\"objective\":\"o\",\"paths\":[\"Assets/C/\"],\"acceptance\":[\"a\"]}]}")
+expect "integrate: a repo without task worktrees is a no-op with exit 0" 0 "^integrate: repo cli has no task worktrees: c1 commits on feat/core/ig-nw directly, nothing to merge$" integrate "$INW" --task c1
+
+# --dry-run checks and merges nothing; --lock-only runs a command under the lock
+int_fix dry; int_plan dry; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+expect "integrate: --dry-run says the task can be merged" 0 "^integrate: dry run: t1 @${ISHA:0:10} can be merged into feat/ig-dry \(no merge made\)$" integrate "$IPL" --task t1 --dry-run
+ichk "integrate: --dry-run merged nothing, wrote no record and left no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$IGSTATE/ig-dry/t1__integrated.json" -a ! -e "$(int_lock dry)" ]
+IL=$(int_lock dry)
+expect "integrate: --lock-only runs the command in the integration checkout under the lock" 0 "^task=tester$" integrate "$IPL" --lock-only --repo srv --holder tester -- bash -c 'cat "$1/holder.txt"' _ "$IL"
+expect "integrate: the lock's holder.txt records the integration checkout it is keyed by" 0 "^checkout=.*ig-dry$" integrate "$IPL" --lock-only --repo srv --holder tester -- bash -c 'cat "$1/holder.txt"' _ "$IL"
+expect "integrate: --lock-only runs in the integration checkout (cwd is the topic checkout)" 0 "ig-dry$" integrate "$IPL" --lock-only --repo srv -- git rev-parse --show-toplevel
+expect "integrate: --lock-only exits with the command's exit code" 7 - integrate "$IPL" --lock-only --repo srv -- bash -c 'exit 7'
+ichk "integrate: --lock-only releases the lock afterwards" [ ! -e "$IL" ]
+expect "integrate: --lock-only needs a command after --" 2 "needs a command after --" integrate "$IPL" --lock-only --repo srv
+expect "integrate: --task and --lock-only are mutually exclusive" 2 - integrate "$IPL" --task t1 --lock-only --repo srv -- true
+expect "integrate: an unknown task is a usage error" 2 "unknown task zz" integrate "$IPL" --task zz
+
+# ---- the integrator phase: dispatch --phase integrate, report targets and report --send, the lead spec ----------------
+# One plan (ig-ip, deliver pr) in a repo with a tests/run-all.sh (so the integration QA has a tier command): the task t1
+# is verified, integrated, then the integrator is dispatched and the reports are recorded and sent through a fake orca.
+# ichk_json <name> <jq filter> [jq args]: the filter holds (jq -e) on `status --json` of $IPL
+ichk_json() {
+  local n="$1" f="$2"; shift 2
+  if python3 -B "$P" status --json "$IPL" 2>/dev/null | jq -e "$@" "$f" >/dev/null 2>&1; then pass=$((pass + 1)); echo "PASS  $n"
+  else fail=$((fail + 1)); echo "FAIL  $n"; fi
+}
+# the fake orca: logs its argv as one JSON line in $IG_ORCA_LOG and answers {"ok": true}; IG_ORCA_FAIL=1 makes it fail
+IGFB="$TMP/ig-fakebin"; mkdir -p "$IGFB"
+cat > "$IGFB/fake_orca.py" <<'PY'
+import json, os, sys
+with open(os.environ["IG_ORCA_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(sys.argv[1:]) + "\n")
+if os.environ.get("IG_ORCA_FAIL"):
+    print("error: run not found", file=sys.stderr); sys.exit(1)
+print(json.dumps({"ok": True, "result": {}}))
+PY
+IGPY=$(python3 -c 'import sys; print(sys.executable)')
+if [ -n "$RPGF_WINDOWS" ]; then printf '@"%s" "%%~dp0fake_orca.py" %%*\r\n' "$IGPY" > "$IGFB/orca.cmd"
+else printf '#!/bin/sh\nexec "%s" "$(dirname "$0")/fake_orca.py" "$@"\n' "$IGPY" > "$IGFB/orca"; chmod +x "$IGFB/orca"; fi
+export IG_ORCA_LOG="$TMP/ig-orca.log"
+IGWITH="$(path_entry "$IGFB")"   # PATH entry of the fake orca
+IGNOORCA=$(IFS=:; for d in $PATH; do [ -e "$d/orca" ] || [ -e "$d/orca.cmd" ] || [ -e "$d/orca.exe" ] || printf '%s:' "$d"; done); IGNOORCA="${IGNOORCA%:}"
+ig_sends() { if [ -s "$IG_ORCA_LOG" ]; then grep -c . "$IG_ORCA_LOG"; else echo 0; fi; }
+# ig_sent <name> <to> <subject> <body>: the fake orca got exactly this one argv (the call of `orca orchestration send`)
+ig_sent() {
+  ichk "$1" jq -e --arg to "$2" --arg subj "$3" --arg body "$4" \
+    '. == ["orchestration","send","--to",$to,"--type","status","--subject",$subj,"--body",$body,"--json"]' "$IG_ORCA_LOG"
+}
+
+int_fix ip
+mkdir -p "$IR/tests"; echo 'exit 0' > "$IR/tests/run-all.sh"; gi "$IR" add -A; gi "$IR" commit -qm "test: run-all"
+printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-ip\",\"title\":\"Integrate\",\"topic\":\"feat/ig-ip\",\"deliver\":\"pr\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-ip\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}]}" > "$IPL"
+IPN="$TMP/ig-ip-nopr.json"; sed 's/,"deliver":"pr"//' "$IPL" > "$IPN"
+IWT=$(git -C "$IR" worktree list --porcelain | grep '^worktree ')
+
+# refused before the task is integrated (exit 2, one line per missing task), and the usage errors
+expect "integrator: --phase integrate before the task is integrated is refused and names the task" 2 "^integrate phase: t1 is candidate, not integrated \(run integrate --task t1\)$" dispatch "$IPL" --phase integrate --runner print
+expect "integrator: the refusal ends with the count of missing tasks" 2 "dispatch --phase integrate refused: 1 task\(s\) of srv not integrated$" dispatch "$IPL" --phase integrate --runner print
+expect "integrator: a plain task id is a usage error" 2 "--phase integrate needs --task integration:<repo>, not a plan task id" dispatch "$IPL" --task t1 --phase integrate --runner print
+expect "integrator: a repo without tasks is a usage error" 2 "no task of the plan is in repo zz" dispatch "$IPL" --task integration:zz --phase integrate --runner print
+git init -q -b main "$TMP/ig-ip-lib"; echo l > "$TMP/ig-ip-lib/README.md"; gi "$TMP/ig-ip-lib" add -A; gi "$TMP/ig-ip-lib" commit -qm base
+printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-ip2\",\"title\":\"Integrate\",\"topic\":\"feat/ig-ip\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-ip\",\"base\":\"main\"},\"lib\":{\"path\":\"$TMP/ig-ip-lib\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]},{\"id\":\"t2\",\"repo\":\"lib\",\"objective\":\"o\",\"paths\":[\"lib/\"],\"acceptance\":[\"a\"]}]}" > "$TMP/ig-ip2.json"
+expect "integrator: without --task and with two repos it is a usage error naming the repo keys" 2 "--phase integrate needs --task integration:<repo>; repo keys: lib, srv" dispatch "$TMP/ig-ip2.json" --phase integrate --runner print
+ichk "integrator: a refusal creates no worktree" [ "$(git -C "$IR" worktree list --porcelain | grep '^worktree ')" = "$IWT" ]
+ichk_json "status --json: no integration report and no run lead report yet" '.integration_reports == {} and .run_lead_report == null'
+
+# the task lead spec: report --send, integrate after the verify PASS, the decision boundary, no raw orca send of the report
+expect "lead spec: the report is recorded and sent with report --send" 0 "<pipeline> report <plan> --task t1 --sha <HEAD> --body-file <file> --send" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
+expect "lead spec: --report-to names the run the one-line status goes to" 0 "sends the one-line status to the run lead at run:R3\)" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
+expect "lead spec: the task lead integrates and the run lead owns the integrator phase and cleanup" 0 "you integrate it with .integrate.; the run lead owns the plan, the integrator phase and cleanup" dispatch "$IPL" --task t1 --phase lead --runner print
+expect "lead spec: integrate runs after the verify PASS and the report, with the conflict remedy" 0 "After verify PASS and the report, run .<pipeline> integrate <plan> --task t1.\. Exit 3 \(conflict\): merge the topic into the task branch \(never rebase\)" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
+expect "lead spec: INTEGRATED is reported with report --send" 0 "report <plan> --task t1 --sha <HEAD> --body-file <file> --state INTEGRATED --send" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
+expect "lead spec: the decision boundary" 0 "^Decide everything inside the owned paths yourself \(technical and artistic\)\. Ask the run lead \(.orca orchestration send --type question.\) only for a scope or owned-path change or a plan edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL\.$" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
+refute "lead spec: no raw orca send of the report and no --body <report> instruction" "--body <report>|--subject .?.?task done" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
+ichk "lead dispatch: --report-to stores the task and run_lead addresses in report-to.json (owner stays null)" \
+  jq -e '.tasks.t1 == "R3" and .run_lead == "R3" and .owner == null' "$IGSTATE/ig-ip/report-to.json"
+
+# verify, report and integrate the task; status then names the integrator phase
+int_ok t1 "$ISHA"
+expect "integrator: the task integrates" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-ip as [0-9a-f]{10}$" integrate "$IPL" --task t1
+expect "integrator: status names --phase integrate as the next step" 0 "^ +next: .*dispatch .*ig-ip\.json.* --task integration:srv --phase integrate --runner orca$" status "$IPL"
+refute "integrator: status no longer names the integration QA dispatch" "^ +next: .*--task integration:srv --phase qa" status "$IPL"
+ichk_json "status --json: the integrated task's next is the integrator phase" '.tasks[0].next | test("--task integration:srv --phase integrate --runner orca$")'
+
+# the integrator session: one fresh session in the integration checkout on the step integrate
+IHEAD=$(git -C "$IR" rev-parse "$ITOPIC")
+expect "integrator: the step integrate avoids the shared claude implementer family" 0 "^model: integration:srv integrate -> codex gpt-6.1-sol high \(step integrate: claude claude-opus-5-5 medium: avoided \(implementer family\)\)$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+RPG_FACTORY_AGENTS=claude expect "integrator: only the implementer family available is a SAME_MODEL fallback" 0 "^model: integration:srv integrate -> claude claude-opus-5-5 medium \(step integrate: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$IPL" --phase integrate --runner print
+IPCODE=$(plan ig-ip-code "$(jq -c '.id = "ig-ip-code" | .tasks[0].kind = "code"' "$IPL")")
+python3 -B "$P" verdict "$IPCODE" --task t1 --phase verify --sha "$ISHA" --by claude --state PASS >/dev/null
+expect "integrator: code implemented by codex uses claude on the integrate route" 0 "^model: integration:srv integrate -> claude claude-opus-5-5 medium \(step integrate: first entry\)$" dispatch "$IPCODE" --phase integrate --runner print
+RPG_FACTORY_AGENTS=codex expect "integrator: only the codex implementer family available is a SAME_MODEL fallback" 0 "^model: integration:srv integrate -> codex gpt-6.1-sol high \(step integrate: SAME_MODEL \(fallback: claude unavailable\); claude claude-opus-5-5 medium: claude unavailable\)$" dispatch "$IPCODE" --phase integrate --runner print
+expect "integrator: the session starts in the existing integration checkout" 0 "^# agent: codex +model: gpt-6.1-sol +effort: high +worktree: path:[^ ]*ig-ip +\(the integration checkout\)$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the spec title names plan, title, repo and topic" 0 "^Integrator for plan ig-ip \(Integrate\), repo srv, branch feat/ig-ip$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 1 runs the integration QA and records the QA verdict at the topic HEAD" 0 " verdict .*ig-ip\.json.? --task integration:srv --phase qa --sha $IHEAD --by codex --state <PASS\|FAIL\|NOT_RUN\|BLOCKED> --report <qa-report-file>.\. Only PASS continues\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 2 runs the gate and needs READY" 0 "^2\. In .*ig-ip, run .*gate .*ig-ip\.json.*\. READY \(Gate: READY_FOR_PR, exit 0\) is required to continue\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 3 drafts the report from the integrator template" 0 "^3\. Draft docs/plans/ig-ip/report\.md from templates/pipeline/integrator-report\.md " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the report is staged under the integrate lock (--lock-only)" 0 "^.?.*factory-pipeline\.py.? integrate .*ig-ip\.json.* --lock-only --repo srv --holder integrator -- git add -- docs/plans/ig-ip/report\.md.?$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the report is committed under the integrate lock (--lock-only)" 0 "^.?.*factory-pipeline\.py.? integrate .*ig-ip\.json.* --lock-only --repo srv --holder integrator -- git commit -m .docs\(plans\): add run report for ig-ip. -- docs/plans/ig-ip/report\.md.?$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: deliver pr pushes the topic" 0 "^4\. deliver: pr authorizes pushing the topic: .git push -u origin feat/ig-ip.\. " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: deliver pr opens the PR with the gate's commands and watches CI" 0 "gh pr create \.\.\. --body-file docs/plans/ig-ip/report\.md.*gh pr checks <pr> --watch" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 5 records PASS and sends the report of the integration repo" 0 "^5\. Record and send .*factory-pipeline\.py.? report .*ig-ip\.json.* --task integration:srv --sha <HEAD> --body-file '?[^ ]*ig-ip/docs/plans/ig-ip/report\.md'? --state PASS --send. using the current integration HEAD.*final PASS outcome" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 6 stops on any FAIL and sends BLOCKED naming the failing suite or blocker" 0 "^6\. On any FAIL \(QA, gate NOT READY, CI red, push/PR error\), stop immediately; .*--task integration:srv --sha <HEAD> --body-file '?[^ ]*ig-ip/docs/plans/ig-ip/report\.md'? --state BLOCKED --send.?, naming the failing suite or blocker" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the spec requires an outcome line before a BLOCKED report is sent" 0 "Fill the report's first line with BLOCKED and the failing suite or blocker before sending" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: never merge the PR, tag, force-push or remove a worktree" 0 "^Never merge the PR, tag, force-push or remove a worktree\. Write everything in English\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the spec carries the language line" 0 "^Language: write everything in English " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the spec carries the test environment line" 0 "^Test environment: set RPG_FACTORY_WORKSPACE=" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the QA subagent rule applies to the session" 0 "^Subagents: none in this session \(never: QA runs the checks itself and grades the evidence\)\.$" dispatch "$IPL" --phase integrate --runner print
+ichk "integrator: --report-to run:R7 sets run_lead and keeps the task's address" \
+  jq -e '.run_lead == "R7" and .tasks.t1 == "R3" and .owner == null' "$IGSTATE/ig-ip/report-to.json"
+IQ1=$(python3 -B "$P" dispatch "$IPL" --phase integrate --runner print 2>&1 | tr -d '\r' | grep -E '^tests/run-all\.sh --workspace-only')
+IQ2=$(python3 -B "$P" dispatch "$IPL" --task integration:srv --phase qa --sha "$IHEAD" --runner print 2>&1 | tr -d '\r' | grep -E '^tests/run-all\.sh --workspace-only')
+ichk "integrator: step 1 prints the integration QA tier command that the integration QA dispatch prints" [ -n "$IQ1" -a "$IQ1" = "$IQ2" ]
+expect "integrator: the integration QA tier command is the workspace tier against the plan base" 0 "^tests/run-all\.sh --workspace-only --base main$" dispatch "$IPL" --phase integrate --runner print
+expect "integrator: without deliver pr the push, PR and CI watch are skipped and the report says so" 0 "^4\. deliver is not pr: skip push, PR creation and CI watch and say so in the report\.$" dispatch "$IPN" --phase integrate --runner print
+refute "integrator: without deliver pr no push or PR command is printed" "git push|gh pr " dispatch "$IPN" --phase integrate --runner print
+expect "integrator: --placement child is an Orca child of the integration checkout at its HEAD" 0 "worktree: new-child +base: $IHEAD +\(Orca child of .*ig-ip\)$" dispatch "$IPL" --phase integrate --placement child --runner print
+IREPORT=$(python3 -c 'import os,shlex,sys; print(shlex.quote(os.path.join(os.path.abspath(sys.argv[1]), "docs/plans/ig-ip/report.md").replace("\\", "/")))' "$IR" | tr -d '\r')
+IPROMPT=$(python3 -B "$P" dispatch "$IPL" --phase integrate --placement child --runner print 2>/dev/null)
+ichk "integrator: child PASS report reads the absolute path in the integration checkout" \
+  grep -F -- "--body-file $IREPORT --state PASS --send" <<<"$IPROMPT"
+ichk "integrator: child BLOCKED report reads the absolute path in the integration checkout" \
+  grep -F -- "--body-file $IREPORT --state BLOCKED --send" <<<"$IPROMPT"
+expect "integrator: the run lead removes an integrator child after the report" 0 "The run lead removes the integrator's child worktree after the report \(status lists it\); the integrator never removes it" dispatch "$IPL" --phase integrate --placement child --runner print
+ichk "integrator: dispatch (shared and child, print) creates no worktree" [ "$(git -C "$IR" worktree list --porcelain | grep '^worktree ')" = "$IWT" ]
+gi "$IR" checkout -q main
+expect "integrator: the topic checked out nowhere is exit 1 and creates nothing" 1 "integrate phase: no worktree of .* has the integration branch feat/ig-ip checked out" dispatch "$IPL" --phase integrate --runner print
+gi "$IR" checkout -q "$ITOPIC"
+ichk "integrator: that refusal created no worktree either" [ "$(git -C "$IR" worktree list --porcelain | grep '^worktree ')" = "$IWT" ]
+
+# report --send: record first, then send one line of at most 200 characters (contract section 4)
+H10="${ISHA:0:10}"; IBASE=$(git -C "$IR" rev-parse main)
+: > "$IG_ORCA_LOG"
+PATH="$IGNOORCA" expect "report --send without orca: the record is written, the command is printed, exit 0" 0 "^report: not sent \(orca is not on PATH\): orca orchestration send --to run:R3 --type status --subject 'ig-ip/t1 PASS' --body 'ig-ip/t1 PASS @$H10: t1 done \(details: status\)' --json$" report "$IPL" --task t1 --sha "$ISHA" --body "t1 done" --send
+ichk "report --send without orca: the lead report is on disk" jq -e --arg s "$ISHA" '.task == "t1" and .sha == $s and .body == "t1 done" and .summary == "t1 done"' "$IGSTATE/ig-ip/t1__lead-report.json"
+ichk "report --send without orca: nothing is sent" [ "$(ig_sends)" = 0 ]
+PATH="$IGWITH:$PATH" expect "report --send: the one line is sent to the task's run and printed" 0 "^sent: ig-ip/t1 PASS @$H10: t1 done \(details: status\)$" report "$IPL" --task t1 --sha "$ISHA" --body "t1 done" --send
+ichk "report --send: exactly one orca call" [ "$(ig_sends)" = 1 ]
+ig_sent "report --send: orca orchestration send --to run:R3 --type status, subject <plan>/<task> <STATE>, body the one line" run:R3 "ig-ip/t1 PASS" "ig-ip/t1 PASS @$H10: t1 done (details: status)"
+: > "$IG_ORCA_LOG"
+IG_ORCA_FAIL=1 PATH="$IGWITH:$PATH" expect "report --send: a failed send exits 1" 1 "^report: send failed: exit 1: error: run not found$" report "$IPL" --task t1 --sha "$ISHA" --body "t1 retry" --send
+ichk "report --send: a failed send leaves the record written first" jq -e '.body == "t1 retry"' "$IGSTATE/ig-ip/t1__lead-report.json"
+ichk "report --send: the failed send was tried once" [ "$(ig_sends)" = 1 ]
+: > "$IG_ORCA_LOG"
+PATH="$IGWITH:$PATH" expect "report --state INTEGRATED --send: STATE is the given state" 0 "^sent: ig-ip/t1 INTEGRATED @$H10: t1 integrated \(details: status\)$" report "$IPL" --task t1 --sha "$ISHA" --body "t1 integrated" --state INTEGRATED --send
+ig_sent "report --state INTEGRATED --send: the subject carries the state" run:R3 "ig-ip/t1 INTEGRATED" "ig-ip/t1 INTEGRATED @$H10: t1 integrated (details: status)"
+ichk "report --state INTEGRATED: the record keeps the state" jq -e '.state == "INTEGRATED"' "$IGSTATE/ig-ip/t1__lead-report.json"
+: > "$IG_ORCA_LOG"
+PATH="$IGWITH:$PATH" expect "report --send at a SHA without a verify verdict: NOT_RUN" 0 "^sent: ig-ip/t1 NOT_RUN @${IBASE:0:10}: at base \(details: status\)$" report "$IPL" --task t1 --sha "$IBASE" --body "at base" --send
+: > "$IG_ORCA_LOG"
+PATH="$IGWITH:$PATH" expect "report --send --to: the address is the given run (the run: prefix is accepted)" 0 "^sent: ig-ip/t1 PASS @$H10: to another run \(details: status\)$" report "$IPL" --task t1 --sha "$ISHA" --body "to another run" --send --to run:R5
+ig_sent "report --send --to: orca send goes to run:R5" run:R5 "ig-ip/t1 PASS" "ig-ip/t1 PASS @$H10: to another run (details: status)"
+expect "report --to without --send is a usage error" 2 "--to goes with --send" report "$IPL" --task t1 --sha "$ISHA" --body x --to R5
+LONG=$(printf 'x%.0s' $(seq 1 400))
+: > "$IG_ORCA_LOG"
+PATH="$IGWITH:$PATH" pp report "$IPL" --task t1 --sha "$ISHA" --body $'\n\n  first line '"$LONG"$'\nsecond line' --send
+IGLINE=$(grep '^sent: ' <<<"$OUT" | tr -d '\r'); IGLINE="${IGLINE#sent: }"
+ichk "report --send: the line is at most 200 characters" [ "$RC" = 0 -a "${#IGLINE}" -le 200 -a "${#IGLINE}" -ge 190 ]
+ichk "report --send: the long summary is cut, the ' (details: status)' suffix stays" has_ere "$IGLINE" "^ig-ip/t1 PASS @$H10: first line x+\.\.\. \(details: status\)$"
+ichk "report --send: the argv body is the same line, at most 200 characters" jq -e --arg line "$IGLINE" '.[9] == $line and (.[9] | length) <= 200' "$IG_ORCA_LOG"
+
+# the integration and run-lead targets
+: > "$IG_ORCA_LOG"
+for IRESULT in PASS BLOCKED; do
+  if [ "$IRESULT" = PASS ]; then IOUTCOME="PASS: https://github.com/example/project/pull/1, CI green"
+  else IOUTCOME="BLOCKED: CI red: ci-ok | tests/pipeline.test.sh failed"; fi
+  printf '%s\n\n# Run report - ig-ip / srv (integration)\n\nDetails follow.\n' "$IOUTCOME" > "$TMP/ig-outcome-report.md"
+  : > "$IG_ORCA_LOG"
+  PATH="$IGWITH:$PATH" pp report "$IPL" --task integration:srv --sha "$ISHA" --body-file "$TMP/ig-outcome-report.md" --state "$IRESULT" --send
+  ichk "report --send: an integration outcome file ($IRESULT) is recorded and sent" [ "$RC" = 0 ]
+  ig_sent "report --send: the integration summary carries the $IRESULT outcome, PR/CI state or failing check" run:R7 "ig-ip/integration:srv $IRESULT" "ig-ip/integration:srv $IRESULT @$H10: $IOUTCOME (details: status)"
+  ichk "report --send: the integration record holds the $IRESULT outcome as its summary" jq -e --arg outcome "$IOUTCOME" --arg state "$IRESULT" '.state == $state and .summary == $outcome' "$IGSTATE/ig-ip/integration_srv__lead-report.json"
+done
+: > "$IG_ORCA_LOG"
+expect "report: --task integration:srv is recorded as a report of the repo" 0 "^recorded lead report for integration:srv at $H10: .*integration_srv__lead-report\.json$" report "$IPL" --task integration:srv --sha "$ISHA" --body "integration QA PASS, gate READY" --state BLOCKED
+ichk "report: the integration report holds plan, task, sha, summary, body and state" \
+  jq -e --arg s "$ISHA" '.plan == "ig-ip" and .task == "integration:srv" and .sha == $s and .summary == "integration QA PASS, gate READY" and .body == "integration QA PASS, gate READY" and .state == "BLOCKED" and (.at | length > 0)' "$IGSTATE/ig-ip/integration_srv__lead-report.json"
+expect "report: an integration target of a repo the plan does not have is a usage error" 2 "no repo zz in the plan" report "$IPL" --task integration:zz --sha "$ISHA" --body x
+expect "report: --subtask goes only with a plan task" 2 "--subtask goes only with a plan task" report "$IPL" --task integration:srv --subtask s1 --sha "$ISHA" --body x
+PATH="$IGWITH:$PATH" expect "report --send of the integration report goes to the run lead's run, state from --state" 0 "^sent: ig-ip/integration:srv BLOCKED @$H10: integration QA PASS, gate READY \(details: status\)$" report "$IPL" --task integration:srv --sha "$ISHA" --body "integration QA PASS, gate READY" --state BLOCKED --send
+ig_sent "report --send of the integration report: orca send --to run:R7 (run_lead, not the task's run)" run:R7 "ig-ip/integration:srv BLOCKED" "ig-ip/integration:srv BLOCKED @$H10: integration QA PASS, gate READY (details: status)"
+: > "$IG_ORCA_LOG"
+PATH="$IGWITH:$PATH" expect "report --send of the integration report without --state: NOT_RUN" 0 "^sent: ig-ip/integration:srv NOT_RUN @$H10: no state \(details: status\)$" report "$IPL" --task integration:srv --sha "$ISHA" --body "no state" --send
+expect "report: --task run-lead is recorded" 0 "^recorded lead report for run-lead at $H10: .*run-lead__lead-report\.json$" report "$IPL" --task run-lead --sha "$ISHA" --body "run lead note"
+ichk "report: the run lead report holds task run-lead, the sha and the summary" jq -e --arg s "$ISHA" '.task == "run-lead" and .sha == $s and .summary == "run lead note"' "$IGSTATE/ig-ip/run-lead__lead-report.json"
+: > "$IG_ORCA_LOG"
+PATH="$IGWITH:$PATH" expect "report --send of the run lead report without an owner address: not sent, exit 0" 0 "^report: not sent \(no Orca run address\): orca orchestration send --to 'run:<run id>' --type status --subject 'ig-ip/run-lead NOT_RUN' --body 'ig-ip/run-lead NOT_RUN @$H10: run lead note \(details: status\)' --json$" report "$IPL" --task run-lead --sha "$ISHA" --body "run lead note" --send
+ichk "report --send without an address: nothing is sent" [ "$(ig_sends)" = 0 ]
+jq '.owner = "OWN1"' "$IGSTATE/ig-ip/report-to.json" > "$TMP/ig-report-to.json" && cp "$TMP/ig-report-to.json" "$IGSTATE/ig-ip/report-to.json"
+PATH="$IGWITH:$PATH" expect "report --send of the run lead report goes to the owner's run" 0 "^sent: ig-ip/run-lead NOT_RUN @$H10: run lead note \(details: status\)$" report "$IPL" --task run-lead --sha "$ISHA" --body "run lead note" --send
+ig_sent "report --send of the run lead report: orca send --to run:OWN1" run:OWN1 "ig-ip/run-lead NOT_RUN" "ig-ip/run-lead NOT_RUN @$H10: run lead note (details: status)"
+
+# status shows both reports
+expect "status: the integration report is a note on the repo's task row" 0 "^ +note: integration report: [0-9TZ:-]+ @$H10 NOT_RUN no state$" status "$IPL"
+expect "status: the run lead report is a Run lead line" 0 "^Run lead: [0-9TZ:-]+ @$H10 run lead note$" status "$IPL"
+ichk_json "status --json: integration_reports.srv has at, sha, state and summary" '.integration_reports.srv | (.sha == $s and .state == "NOT_RUN" and .summary == "no state" and (.at | length > 0))' --arg s "$ISHA"
+ichk_json "status --json: run_lead_report has at, sha and summary" '.run_lead_report | (.sha == $s and .summary == "run lead note" and (.at | length > 0))' --arg s "$ISHA"
+
+# a FAIL verdict at the SHA: the line carries FAIL
+python3 -B "$P" verdict "$IPL" --task t1 --phase review --sha "$ISHA" --by codex --state FAIL >/dev/null
+: > "$IG_ORCA_LOG"
+PATH="$IGWITH:$PATH" expect "report --send with a FAIL verify verdict at that SHA: FAIL" 0 "^sent: ig-ip/t1 FAIL @$H10: t1 after fail \(details: status\)$" report "$IPL" --task t1 --sha "$ISHA" --body "t1 after fail" --send
+
+case_end integrate
+fi
+
+if has_case board; then
+case_start
+echo "-- board: plan-path record, board, status --brief, dispatch --phase run-lead"
+# A private state dir: the board lists every recorded plan of the state dir, so no plan of another case may show up.
+BD_OLD_STATE="$RPG_FACTORY_STATE_DIR"; export RPG_FACTORY_STATE_DIR="$TMP/bd-state"
+BDP="$RPG_FACTORY_STATE_DIR/pipeline"
+bchk() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); echo "PASS  $n"; else fail=$((fail + 1)); echo "FAIL  $n"; fi; }
+# bd_run <args...>: BDRC, BDOUT (stdout only) and BDERR (stderr only) of `factory-pipeline.py <args>`
+bd_run() { python3 -B "$P" "$@" >"$TMP/bd.out" 2>"$TMP/bd.err"; BDRC=$?; BDOUT=$(<"$TMP/bd.out"); BDERR=$(<"$TMP/bd.err"); }
+# bd_out <name> <rc> <ere> <args...>: exit code, and an ERE that one stdout line matches ('-' = no pattern)
+bd_out() {
+  local n="$1" want="$2" pat="$3"; shift 3; bd_run "$@"
+  if [ "$BDRC" = "$want" ] && { [ "$pat" = - ] || has_ere "$BDOUT" "$pat"; }; then pass=$((pass + 1)); echo "PASS  $n"
+  else fail=$((fail + 1)); echo "FAIL  $n (rc=$BDRC, want $want, pattern '$pat')"; sed 's/^/      /' <<<"$BDOUT" | head -20; sed 's/^/      err: /' <<<"$BDERR" | head -10; fi
+}
+# bd_err <name> <rc> <ere> <args...>: exit code, and an ERE that one stderr line matches; stdout must stay empty
+bd_err() {
+  local n="$1" want="$2" pat="$3"; shift 3; bd_run "$@"
+  if [ "$BDRC" = "$want" ] && [ -z "$BDOUT" ] && has_ere "$BDERR" "$pat"; then pass=$((pass + 1)); echo "PASS  $n"
+  else fail=$((fail + 1)); echo "FAIL  $n (rc=$BDRC, want $want, pattern '$pat', stdout '${BDOUT:0:80}')"; sed 's/^/      err: /' <<<"$BDERR" | head -10; fi
+}
+# bd_no <name> <ere>: the last bd_run's stdout has no line matching the ERE
+bd_no() { if has_ere "$BDOUT" "$2"; then fail=$((fail + 1)); echo "FAIL  $1 (found '$2')"; sed 's/^/      /' <<<"$BDOUT" | head -20; else pass=$((pass + 1)); echo "PASS  $1"; fi; }
+# bd_json <name> <jq filter> [jq args]: the filter holds (jq -e) on the stdout of the last bd_run
+bd_json() {
+  local n="$1" f="$2"; shift 2
+  if jq -e "$@" "$f" "$TMP/bd.out" >/dev/null 2>&1; then pass=$((pass + 1)); echo "PASS  $n"
+  else fail=$((fail + 1)); echo "FAIL  $n"; head -c 600 "$TMP/bd.out" | sed 's/^/      /'; fi
+}
+# bd_repo <name> [topic]: a repo on main with one commit; with a topic, the topic is checked out in it
+bd_repo() {
+  git init -q -b main "$TMP/$1"; echo base > "$TMP/$1/README.md"; gi "$TMP/$1" add -A; gi "$TMP/$1" commit -qm base
+  [ -z "${2:-}" ] || gi "$TMP/$1" checkout -qb "$2"
+}
+# bd_plan <id> <repo name> [extra task json]: the plan file $TMP/<id>.json, topic feat/<id>, task t1 (owns own/)
+bd_plan() {
+  printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"$1\",\"title\":\"Board\",\"topic\":\"feat/$1\",\"repos\":{\"srv\":{\"path\":\"$TMP/$2\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}${3:+,$3}]}" > "$TMP/$1.json"
+}
+# bd_files: every file of the state dir with size and mtime (a board run must leave it unchanged)
+bd_files() { find "$RPG_FACTORY_STATE_DIR" -type f -printf '%p %s %T@\n' 2>/dev/null | sort; }
+
+# the plans: bd-done (its topic is merged into main and deleted: nothing left), bd-live (two tasks, topic checked out),
+# bd-nock (never started: no topic or task branch or report), bd-nock2 (topic exists but is checked out nowhere), bd-gone and bd-bad
+bd_repo bd-done feat/bd-done; echo x > "$TMP/bd-done/x"; gi "$TMP/bd-done" add -A; gi "$TMP/bd-done" commit -qm x
+gi "$TMP/bd-done" checkout -q main; gi "$TMP/bd-done" merge -q --ff-only feat/bd-done; gi "$TMP/bd-done" branch -q -d feat/bd-done
+bd_repo bd-live feat/bd-live; bd_repo bd-nock; bd_repo bd-nock2; git -C "$TMP/bd-nock2" branch feat/bd-nock2
+bd_plan bd-done bd-done
+bd_plan bd-live bd-live '{"id":"t2","repo":"srv","objective":"o","paths":["own2/"],"acceptance":["a"],"deps":["t1"]}'
+bd_plan bd-nock bd-nock; bd_plan bd-nock2 bd-nock2; bd_plan bd-gone bd-nock; bd_plan bd-bad bd-nock
+
+# nothing is recorded yet: the board is empty, and neither board nor status records a plan path
+bd_out "board: no recorded plan is an empty board" 0 '^Board: 0 plan\(s\)$' board
+bd_run board --json
+bd_json "board --json: no plan is {schema, plans [], hidden 0, skipped_paths 0}" '.schema == "rpg-factory.pipeline-board/1" and .plans == [] and .hidden == 0 and .skipped_paths == 0'
+bd_run status "$TMP/bd-live.json"
+bchk "status records no plan path" [ ! -e "$BDP/bd-live/plan-path" ]
+
+# status --brief: one line per task, then the Context line, nothing else
+bd_run status "$TMP/bd-live.json" --brief; BDBRIEF="$BDOUT"
+bchk "status --brief: exit 0" [ "$BDRC" = 0 ]
+bchk "status --brief: a startable task is '<id> <phase> <next owner> <next action>'" has_ere "$BDBRIEF" '^t1 pending run lead dispatch --task t1 --phase lead$'
+bchk "status --brief: a waiting task with no next keeps its task lead owner" has_ere "$BDBRIEF" '^t2 pending task lead wait$'
+bchk "status --brief: the Context line closes the output" has_ere "$(tail -n 1 <<<"$BDBRIEF")" '^Context: '
+bchk "status --brief: two tasks and the Context line are exactly three lines" [ "$(wc -l <<<"$BDBRIEF" | tr -d ' ')" = 3 ]
+bd_no "status --brief: no model, note, next or plan header line" '^(model:|Pipeline |  |Next:|Ready wave:|Workers:)'
+bd_err "status --brief with --json is a usage error" 2 'mutually exclusive' status "$TMP/bd-live.json" --brief --json
+bd_run status "$TMP/bd-live.json" --json
+bd_json "status --json is unchanged by --brief: the same plan and tasks, no brief line" '.plan == "bd-live" and (.tasks | length) == 2 and .tasks[0].id == "t1"'
+jq '.schema = "invalid"' "$TMP/bd-live.json" > "$TMP/bd-invalid.json"
+bd_out "status --brief: INVALID includes its first error" 1 '^INVALID .+' status "$TMP/bd-invalid.json" --brief
+bchk "status --brief: INVALID is followed only by Context" bash -c '[ "$(wc -l < "$1")" -eq 2 ] && tail -n 1 "$1" | grep -q "^Context: "' _ "$TMP/bd.out"
+
+# Direct cases cover every owner, including chained XS QA and commands with misleading path/argument words.
+cat > "$TMP/bd-helpers.py" <<'PY'
+import json, os, sys
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.join(sys.argv[1], 'scripts', 'lib'))
+import pipeline_board as b
+
+prefix = 'python3 -B "some path/factory-pipeline.py" --registry none '
+cases = [
+    (prefix + 'verdict p --task t1 --phase qa --note "tier XS: lead ran task suites"', 'run lead', 'verdict --task t1 --phase qa'),
+    ('cd "a path" && tests/run-all.sh --affected && ' + prefix + 'verdict p --task t1 --phase qa --note "tier XS: lead ran task suites"', 'run lead', 'verdict --task t1 --phase qa'),
+    (prefix + 'validate p && ' + prefix + 'cleanup p', 'run lead', 'cleanup'),
+    ('git -C "merge path" branch feat/topic main', 'run lead', 'branch'),
+    ('git -C repo merge --no-ff feat/task', 'run lead', 'merge feat/task'),
+    ('git -C repo merge feat/dep', 'task lead', 'merge feat/dep'),
+    (prefix + 'verdict p --task t1 --phase review', 'task lead', 'verdict --task t1 --phase review'),
+    (prefix + 'verdict p --task integration:srv --phase qa', 'integrator', 'verdict --task integration:srv --phase qa'),
+    (prefix + 'report p --task run-lead', 'run lead', 'report --task run-lead'),
+    (prefix + 'report p --task integration:srv', 'integrator', 'report --task integration:srv'),
+    (prefix + 'report p --task t1', 'task lead', 'report --task t1'),
+    (prefix + 'sync p --task t1', 'task lead', 'sync --task t1'),
+    (prefix + 'cleanup p', 'run lead', 'cleanup'),
+    (prefix + 'validate p', 'run lead', 'validate'),
+    (prefix + 'gate p', 'integrator', 'gate'),
+    (prefix + 'dispatch p --task t1 --phase verify', 'task lead', 'dispatch --task t1 --phase verify'),
+    (prefix + 'dispatch p --task t1 --phase lead', 'run lead', 'dispatch --task t1 --phase lead'),
+    (prefix + 'recover "integrate" --task t1', 'run lead', 'recover --task t1'),
+    ('helper recover --task t1', 'run lead', 'recover --task t1'),
+    ('orca orchestration worker-release --dispatch ctx1', 'run lead', 'worker-release'),
+]
+for command, owner, action in cases:
+    actual = b.next_action({'phase': 'pending', 'next': command})
+    assert actual == (owner, action), (command, actual, (owner, action))
+actual = b.next_action({'phase': 'candidate', 'next': prefix + 'dispatch p --task t1 --phase review'})
+assert actual == ('run lead', 'dispatch --task t1 --phase review'), actual
+assert b.next_action({'notes': ['waits for t1']}) == ('task lead', 'wait')
+assert b.next_action({'notes': ['BLOCKED: needs owner action']}) == ('owner', 'wait')
+
+# A spec/output failure must preserve the owner; the emitters themselves still see the old owner on success.
+folder = os.path.join(sys.argv[2], 'bd-helper-state')
+os.makedirs(folder)
+address_path = os.path.join(folder, 'report-to.json')
+initial = {'owner': 'OLD', 'run_lead': 'RL', 'tasks': {'t1': 'RL'}}
+with open(address_path, 'w', encoding='utf-8') as f:
+    json.dump(initial, f)
+plan = {'id': 'helper/plan', 'topic': 'feat/helper', '_path': os.path.join(sys.argv[2], 'bd-live.json'),
+        'tasks': [{'repo': 'srv'}]}
+h = SimpleNamespace(
+    verdict_dir=lambda p: folder,
+    repo_info=lambda *args: {'path': sys.argv[2], 'worktrees': False},
+    dispatch_route=lambda *args, **kw: {'agent': 'claude'},
+    session_model=lambda *args: None,
+    pipeline_argv=lambda *args: ['python3', '-B', 'factory-pipeline.py'],
+    with_session_lines=lambda a, prompt, reg: prompt,
+)
+def old_owner():
+    with open(address_path, encoding='utf-8') as f:
+        assert json.load(f) == initial
+def fail(*args):
+    old_owner()
+    raise OSError('injected handoff failure')
+def emitted(*args):
+    old_owner()
+def args(runner):
+    return SimpleNamespace(task=None, subplan=None, subtask=None, sha=None, paths=None, placement=None,
+                           report_to='run:NEW', resume=False, runner=runner)
+for stage in ('spec', 'orca-output', 'print-output'):
+    h.orca_prompt = fail if stage == 'spec' else lambda a, prompt, plan: prompt
+    h.emit_lead_handoff = fail if stage == 'orca-output' else emitted
+    h.emit = fail if stage == 'print-output' else emitted
+    try:
+        b.dispatch_run_lead(args('print' if stage == 'print-output' else 'orca'), {}, plan, {}, h)
+    except OSError:
+        old_owner()
+    else:
+        raise AssertionError('injected failure did not propagate: ' + stage)
+h.emit_lead_handoff = emitted
+b.dispatch_run_lead(args('orca'), {}, plan, {}, h)
+with open(address_path, encoding='utf-8') as f:
+    assert json.load(f) == dict(initial, owner='NEW')
+b.record_plan_path(plan, h)
+with open(os.path.join(folder, 'plan-path'), encoding='utf-8') as f:
+    assert f.read() == os.path.abspath(plan['_path']) + '\n'
+print('21 command owner cases; waits keep owners; spec/output failures preserve owner; successful emit records owner; shared verdict directory')
+PY
+bchk "board helpers: explicit owners, XS chained QA, missing-topic branch, unknown verbs and atomic handoff ownership" python3 -B "$TMP/bd-helpers.py" "$ROOT" "$TMP"
+
+# the plan-path record: every dispatch of a valid plan, any phase and runner, records the absolute path
+bd_run dispatch "$TMP/bd-live.json" --task t1 --phase lead --runner print --report-to RL7
+bd_run dispatch "$TMP/bd-done.json" --task t1 --phase lead --runner print
+pathrec() { python3 -c 'import os, sys
+v = open(sys.argv[1], encoding="utf-8").read(); p = v[:-1]
+assert v.endswith("\n") and "\n" not in p and os.path.isabs(p) and os.path.isfile(p) and os.path.samefile(p, sys.argv[2]), v' "$1" "$2"; }
+bchk "plan-path: dispatch records the plan file's absolute path, one newline-terminated line, for bd-live" pathrec "$BDP/bd-live/plan-path" "$TMP/bd-live.json"
+bchk "plan-path: dispatch records it for bd-done too" pathrec "$BDP/bd-done/plan-path" "$TMP/bd-done.json"
+BDBEFORE=$(<"$BDP/bd-live/plan-path")
+bd_run dispatch "$TMP/bd-live.json" --task t1 --phase lead --runner print
+bchk "plan-path: a second dispatch rewrites the same content" [ "$(<"$BDP/bd-live/plan-path")" = "$BDBEFORE" ]
+bd_err "run-lead dispatch without an integration checkout still records the plan path (exit 1, before anything is emitted)" 1 'run-lead phase: no worktree' dispatch "$TMP/bd-nock.json" --phase run-lead --runner print
+bchk "plan-path: recorded by the refused run-lead dispatch" pathrec "$BDP/bd-nock/plan-path" "$TMP/bd-nock.json"
+bd_run validate "$TMP/bd-gone.json"
+bchk "plan-path: validate records none" [ ! -e "$BDP/bd-gone/plan-path" ]
+
+# A completed plan keeps its report after its merged topic branch is deleted.
+BD_DONE_SHA=$(git -C "$TMP/bd-done" rev-parse main)
+bd_run report "$TMP/bd-done.json" --task t1 --sha "$BD_DONE_SHA" --body "task completed before cleanup"
+bchk "board fixture: the done plan has a task report" [ "$BDRC" = 0 ]
+
+# board, stage 1: three recorded plans: bd-live and never-started bd-nock visible, bd-done hidden
+bd_out "board: the completed plan with nothing left is hidden, and the header counts it" 0 '^Board: 2 plan\(s\) \(1 done hidden; --all shows them\)$' board
+bd_no "board: the done plan has no line without --all" '^bd-done '
+bd_out "board: a never-started plan stays visible without --all even when cleanup is CLEAN" 0 \
+  '^bd-nock  run -  pending 1  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age -$' board
+bd_run board --json
+bd_json "board --json: the never-started plan is CLEAN but visible without reports" '.plans[] | select(.plan == "bd-nock") | .cleanup == "CLEAN" and .newest_report_at == null and .age_seconds == null'
+bd_out "board: a plan with nothing started: run lead run, pending count, run-lead owner dispatching the first task, no blockers, no report, no age" 0 \
+  '^bd-live  run RL7  pending 2  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age -$' board
+bd_out "board --all: also lists the done plan, and the header drops the hidden count" 0 '^Board: 3 plan\(s\)$' board --all
+bd_out "board --all: the done plan has no run lead run but retains its report age" 0 '^bd-done  run -  pending 1  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age [0-9]+[smhd]$' board --all
+
+# board, stage 2: bd-live in flight: t1 reviewed with a FAIL, a lead report, an integration report, a run-lead report
+git -C "$TMP/bd-live" worktree add -q -b feat/bd-live-t1 "$TMP/bd-live-t1" feat/bd-live
+mkdir -p "$TMP/bd-live-t1/own"; echo 1 > "$TMP/bd-live-t1/own/a"; gi "$TMP/bd-live-t1" add -A; gi "$TMP/bd-live-t1" commit -qm "feat: t1"
+BDSHA=$(git -C "$TMP/bd-live-t1" rev-parse HEAD)
+python3 -B "$P" report "$TMP/bd-live.json" --task t1 --sha "$BDSHA" --body "t1 done" >/dev/null
+python3 -B "$P" verdict "$TMP/bd-live.json" --task t1 --phase review --sha "$BDSHA" --by codex --state FAIL >/dev/null
+printf 'https://github.com/example/project/pull/12, CI green\n\nDetails follow.\n' > "$TMP/bd-ir.md"
+python3 -B "$P" report "$TMP/bd-live.json" --task integration:srv --sha "$BDSHA" --body-file "$TMP/bd-ir.md" --state PASS >/dev/null
+bd_out "board: an in-flight plan: phase counts in phase order, next owner and action, blockers, the PR/CI line and the report age" 0 \
+  '^bd-live  run RL7  pending 1 reviewed 1  next: task lead: dispatch --task t1 --phase lead  blockers [1-9][0-9]*  integration PASS https://github.com/example/project/pull/12, CI green  age [0-9]+[smhd]$' board
+bd_run status "$TMP/bd-live.json" --brief
+bchk "status --brief: a reviewed task's next belongs to its task lead" has_ere "$BDOUT" '^t1 reviewed task lead dispatch --task t1 --phase lead$'
+bchk "status --brief: a pending task's lead dispatch belongs to the run lead" has_ere "$BDOUT" '^t2 pending run lead dispatch --task t2 --phase lead$'
+
+# board --json: the schema fields
+bd_run board --json
+bd_json "board --json: schema, hidden and skipped_paths" '.schema == "rpg-factory.pipeline-board/1" and .hidden == 1 and .skipped_paths == 0 and (.plans | length) == 2'
+bd_json "board --json: plan, path, topic, run_lead, validity" '.plans[0] | .plan == "bd-live" and .topic == "feat/bd-live" and .run_lead == "RL7" and .valid == true and .error == null and (.path | endswith("bd-live.json"))'
+bd_json "board --json: phases holds a count for every phase" '.plans[0].phases == {"pending": 1, "implementing": 0, "candidate": 0, "reviewed": 1, "integrated": 0, "qa": 0}'
+bd_json "board --json: next has owner, action and the full command" '.plans[0].next | .owner == "task lead" and .action == "dispatch --task t1 --phase lead" and (.command | contains("--task t1 --phase lead"))'
+bd_json "board --json: blockers counts the FAIL notes" '.plans[0].blockers >= 1'
+bd_json "board --json: integration is the newest integration report record" '.plans[0].integration | .state == "PASS" and .sha == $s and (.summary | startswith("https://github.com/example/project/pull/12"))' --arg s "$BDSHA"
+bd_json "board --json: newest_report_at is an ISO time and age_seconds a small number" '.plans[0] | (.newest_report_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) and (.age_seconds | type) == "number" and .age_seconds >= 0 and .age_seconds < 3600'
+bd_json "board --json: cleanup is LEFTOVER while the plan has its worktrees" '.plans[0].cleanup == "LEFTOVER"'
+bd_run board --json --all
+bd_json "board --json --all: shows the done plan, cleanup CLEAN, saved report age, no run lead, hidden 0" '.hidden == 0 and (.plans | length) == 3 and (.plans[] | select(.plan == "bd-done") | .cleanup == "CLEAN" and .valid == true and (.newest_report_at | type) == "string" and (.age_seconds | type) == "number" and .age_seconds >= 0 and .integration == null and .phases.pending == 1 and (.run_lead == "-" or .run_lead == null))'
+
+# the board is read-only: no write into the state dir, no repo change, no network git command
+bd_files > "$TMP/bd-files.before"; BDGIT=$(git -C "$TMP/bd-live" status --porcelain; git -C "$TMP/bd-live-t1" status --porcelain)
+rm -f "$TMP/bd-git.trace"; GIT_TRACE="$TMP/bd-git.trace" bd_run board --all
+bd_files > "$TMP/bd-files.after"
+bchk "board: leaves every file of the state dir as it was" cmp -s "$TMP/bd-files.before" "$TMP/bd-files.after"
+bchk "board: leaves the repos clean" [ "$BDGIT" = "$(git -C "$TMP/bd-live" status --porcelain; git -C "$TMP/bd-live-t1" status --porcelain)" ]
+bchk "board: ran git (the trace is not empty)" [ -s "$TMP/bd-git.trace" ]
+bchk "board: runs no fetch, ls-remote, pull, push or clone" bash -c '! grep -qE "git( -C [^ ]+)?( -c [^ ]+)* (fetch|ls-remote|pull|push|clone)( |$)" "$1"' _ "$TMP/bd-git.trace"
+
+# a plan file that is gone is skipped (a note on stderr), an unreadable plan is one INVALID line, neither fails the board
+bd_run dispatch "$TMP/bd-gone.json" --task t1 --phase lead --runner print
+bd_run dispatch "$TMP/bd-bad.json" --task t1 --phase lead --runner print
+rm -f "$TMP/bd-gone.json"; printf '{ not json' > "$TMP/bd-bad.json"
+bd_out "board: a plan whose file is gone is skipped, one unreadable plan is one INVALID line, the board exits 0" 0 '^bd-bad  INVALID  .+$' board
+bchk "board: the skipped path is reported on stderr" has_ere "$BDERR" '^skipped 1 plan path\(s\) no longer on disk$'
+bchk "board: the header counts the INVALID plan and the hidden done plan" has_ere "$BDOUT" '^Board: 3 plan\(s\) \(1 done hidden; --all shows them\)$'
+bchk "board: the other plan keeps its line" has_ere "$BDOUT" '^bd-live  run RL7  '
+bd_no "board: the missing plan has no line" '^bd-gone '
+bd_run board --json
+bd_json "board --json: skipped_paths 1 and the bad plan is an entry with valid false and an error" '.skipped_paths == 1 and (.plans | length) == 3 and (.plans[] | select(.plan == "bd-bad") | .valid == false and (.error | length) > 0 and .next.owner == "-")'
+
+# dispatch --phase run-lead: a launch in the integration checkout
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print
+bchk "run-lead: exit 0" [ "$BDRC" = 0 ]
+bchk "run-lead: the launch is in the existing integration checkout, no new worktree" has_ere "$BDOUT" '^# agent: .*worktree: path:.*bd-live .*\(the integration checkout\)$'
+bchk "run-lead: the spec names the plan, its title, the topic and the integration checkout" has_ere "$BDOUT" '^Run lead for plan bd-live \(Board\), branch feat/bd-live, integration checkout .*bd-live\.$'
+bchk "run-lead: the spec points at delivery.md and pipeline-cli.md" has_ere "$BDOUT" 'skills/delivery/references/delivery\.md.*docs/pipeline-cli\.md'
+bchk "run-lead: the spec polls status --brief" has_ere "$BDOUT" 'Poll `.*factory-pipeline\.py.* status .*bd-live\.json.* --brief`'
+bchk "run-lead: the spec polls board" has_ere "$BDOUT" '`.*factory-pipeline\.py.* board`'
+bchk "run-lead: the spec waits with orca-wait.sh --brief" has_ere "$BDOUT" 'scripts/orca-wait\.sh --run <your run> --brief'
+bchk "run-lead: the spec names the plan file" has_ere "$BDOUT" '^Plan file: .*bd-live\.json\.$'
+bchk "run-lead: the spec reports with report --task run-lead --send" has_ere "$BDOUT" 'report .*bd-live\.json.* --task run-lead --sha .* --body-file .* --send`'
+bd_no "run-lead: no owner address without --report-to" ' --send --to '
+bchk "run-lead: --resume is not set, so no last report is shown" bash -c '! grep -q "Last run-lead report" "$1"' _ "$TMP/bd.out"
+bchk "run-lead: the route is the lead step (model line on stderr)" has_ere "$BDERR" '^model: run-lead lead -> '
+
+# --report-to: the owner's run in the spec and in report-to.json, the other keys kept
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --report-to OWN9
+bchk "run-lead --report-to: the report command sends to the owner's run" has_ere "$BDOUT" 'report .*--task run-lead .* --send --to OWN9`'
+bchk "run-lead --report-to: report-to.json holds the owner and keeps run_lead and tasks" \
+  jq -e '.owner == "OWN9" and .run_lead == "RL7" and .tasks.t1 == "RL7"' "$BDP/bd-live/report-to.json"
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --report-to run:OWN8
+bchk "run-lead --report-to run:<id>: the run: prefix is not stored" jq -e '.owner == "OWN8"' "$BDP/bd-live/report-to.json"
+bd_out "board: the run lead run stays the one of report-to.json's run_lead, not the owner" 0 '^bd-live  run RL7  ' board
+
+# --resume: the last run-lead report, or the note that there is none
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --resume
+bchk "run-lead --resume: without a report it says so" has_ere "$BDOUT" '^no run-lead report recorded$'
+python3 -B "$P" report "$TMP/bd-live.json" --task run-lead --sha "$BDSHA" --body "run lead note" >/dev/null
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --resume
+bchk "run-lead --resume: the last run-lead report is in the spec" has_ere "$BDOUT" '^Last run-lead report:$'
+bchk "run-lead --resume: with its summary and sha" bash -c 'grep -q "\"summary\": \"run lead note\"" "$1" && grep -q "\"sha\": \"$2\"" "$1"' _ "$TMP/bd.out" "$BDSHA"
+cp "$BDP/bd-live/report-to.json" "$TMP/bd-addresses.json"
+jq 'del(.run_lead)' "$TMP/bd-addresses.json" > "$BDP/bd-live/report-to.json"
+jq '.sender = "run:REPORT7"' "$BDP/bd-live/run-lead__lead-report.json" > "$TMP/bd-run-report.json"
+cp "$TMP/bd-run-report.json" "$BDP/bd-live/run-lead__lead-report.json"
+bd_out "board: no run_lead address falls back to the run-lead report sender" 0 '^bd-live  run REPORT7  ' board
+cp "$TMP/bd-addresses.json" "$BDP/bd-live/report-to.json"
+bd_out "board: report-to run_lead takes precedence over a report sender" 0 '^bd-live  run RL7  ' board
+jq 'del(.run_lead)' "$TMP/bd-addresses.json" > "$BDP/bd-live/report-to.json"
+jq 'del(.sender)' "$TMP/bd-run-report.json" > "$BDP/bd-live/run-lead__lead-report.json"
+bd_out "board: no Run in either record stays unknown despite an owner address" 0 '^bd-live  run -  ' board
+cp "$TMP/bd-addresses.json" "$BDP/bd-live/report-to.json"
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print
+bchk "run-lead: without --resume the report is not in the spec" bash -c '! grep -q "Last run-lead report" "$1"' _ "$TMP/bd.out"
+
+# --runner orca: the launch command in the checkout, the spec in a persisted file
+bd_out "run-lead --runner orca: orca agent launch in the integration checkout" 0 \
+  "^orca agent launch --agent [a-z]+ --worktree path:.*bd-live --prompt 'Read your task spec at .*\.md and follow it\.'.* --json\$" dispatch "$TMP/bd-live.json" --phase run-lead --runner orca
+BDSPEC=$(read_spec "$BDOUT")
+bchk "run-lead --runner orca: the persisted spec is the run lead's" has_ere "$BDSPEC" '^Run lead for plan bd-live \(Board\), branch feat/bd-live, integration checkout '
+bchk "run-lead --runner orca: the persisted spec waits with --brief" has_ere "$BDSPEC" 'orca-wait\.sh --run <your run> --brief'
+
+# usage errors
+for BDARG in '--task t1' '--subtask s1' '--sha abc' '--placement child' '--subplan x.json'; do
+  bd_err "run-lead with $BDARG is a usage error" 2 '^factory-pipeline: --phase run-lead takes no --task/--subplan/--subtask/--sha/--paths/--placement$' dispatch "$TMP/bd-live.json" --phase run-lead --runner print $BDARG
+done
+bd_err "run-lead with --paths is a usage error" 2 '--paths' dispatch "$TMP/bd-live.json" --phase run-lead --runner print --paths own/
+bd_err "--resume goes only with --phase lead or run-lead" 2 '--resume goes only with --phase lead or run-lead' dispatch "$TMP/bd-live.json" --task t1 --phase implement --runner print --resume
+
+# no integration checkout: exit 1, the git worktree add command on stderr, nothing on stdout, no spec written
+bd_err "run-lead without an integration checkout: exit 1, names the checkout and the branch" 1 'run-lead phase: no worktree of .*bd-nock has the integration branch feat/bd-nock checked out\. Create it: ' dispatch "$TMP/bd-nock.json" --phase run-lead --runner print
+bchk "run-lead without an integration checkout: the remedy is git worktree add --no-track -b <topic> <path> <base>" has_ere "$BDERR" 'git -C .*bd-nock.* worktree add --no-track -b feat/bd-nock .*feat-bd-nock.* main'
+bchk "run-lead without an integration checkout: no spec file is written" [ ! -e "$BDP/bd-nock/specs" ]
+bd_err "run-lead with --runner orca without a checkout: same refusal, nothing on stdout" 1 'run-lead phase: no worktree of ' dispatch "$TMP/bd-nock.json" --phase run-lead --runner orca
+bd_err "run-lead when the topic branch exists but is checked out nowhere: worktree add <path> <topic>, without -b" 1 'worktree add .*feat-bd-nock2.* feat/bd-nock2$' dispatch "$TMP/bd-nock2.json" --phase run-lead --runner print
+bchk "run-lead with an existing topic branch: no --no-track -b in the remedy" bash -c '! grep -q -- "--no-track -b" "$1"' _ "$TMP/bd.err"
+
+# Exercise the derived next commands through the public brief and board views as well as the helper cases above.
+bd_repo bd-xs feat/bd-xs; bd_plan bd-xs bd-xs
+jq '.tier = "XS" | .tasks[0].paths = ["docs/note.md"]' "$TMP/bd-xs.json" > "$TMP/bd-xs-edit.json"
+mv "$TMP/bd-xs-edit.json" "$TMP/bd-xs.json"
+mkdir -p "$TMP/bd-xs/docs"; echo note > "$TMP/bd-xs/docs/note.md"
+gi "$TMP/bd-xs" add docs/note.md; gi "$TMP/bd-xs" commit -qm "docs: note"
+BDXS_SHA=$(git -C "$TMP/bd-xs" rev-parse HEAD)
+bd_out "status --brief: tier XS candidate review dispatch belongs to the run lead" 0 \
+  '^t1 candidate run lead dispatch --task t1 --phase review$' status "$TMP/bd-xs.json" --brief
+bd_run verdict "$TMP/bd-xs.json" --task t1 --phase review --sha "$BDXS_SHA" --by codex --state PASS
+bd_out "status --brief: tier XS QA belongs to the run lead and names verdict" 0 \
+  '^t1 integrated run lead verdict --task t1 --phase qa$' status "$TMP/bd-xs.json" --brief
+bd_run dispatch "$TMP/bd-xs.json" --phase run-lead --runner print
+bd_out "board: tier XS QA belongs to the run lead and names verdict" 0 \
+  '^bd-xs .*next: run lead: verdict --task t1 --phase qa ' board
+git -C "$TMP/bd-nock" worktree add -q -b feat/bd-nock-t1 "$TMP/bd-nock-t1" main
+mkdir -p "$TMP/bd-nock-t1/own"; echo change > "$TMP/bd-nock-t1/own/a"
+gi "$TMP/bd-nock-t1" add own/a; gi "$TMP/bd-nock-t1" commit -qm "feat: task"
+BDNOCK_SHA=$(git -C "$TMP/bd-nock-t1" rev-parse HEAD)
+bd_run verdict "$TMP/bd-nock.json" --task t1 --phase review --sha "$BDNOCK_SHA" --by claude --state PASS
+bd_out "status --brief: missing topic branch belongs to the run lead and names branch" 0 \
+  '^t1 reviewed run lead branch$' status "$TMP/bd-nock.json" --brief
+bd_out "board: missing topic branch belongs to the run lead and names branch" 0 \
+  '^bd-nock .*next: run lead: branch ' board
+
+export RPG_FACTORY_STATE_DIR="$BD_OLD_STATE"
+case_end board
 fi
 [ "$reused" = 0 ] || echo "capture once: $reused assertion(s) reused the output of the identical command before them"
 total=$((pass + fail)); echo "pipeline tests: $total run, $pass passed, $fail failed"

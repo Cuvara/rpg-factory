@@ -50,8 +50,8 @@ knobs, metrics, golden vectors and the AOT warning baseline:
      (`ReadAll`, or `ReadAllParallel` at >= `GatherParallelMinViewers` viewers, `:140`, and only
      with `GAMESERVER_GATHER_WORKERS` > 1). Each connection stages its view and signals its write task.
   5. Encode and send happen **off the tick**, on each connection's write task
-     (`GatherSnapshotView` `GameServer/Net/Connection.cs:392`, `WriteLoopAsync` `:1094`, bounded
-     `DropOldest` channel `:922`). Tick events are cleared only after the gather
+     (`GatherSnapshotView` `GameServer/Net/Connection.cs:403`, `WriteLoopAsync` `:1140`, bounded
+     `DropOldest` channel `:933`). Tick events are cleared only after the gather
      (`_tickEvents` `TickLoop.cs:803`).
 - **Rates** (ADR-13). Three groups, `Critical`/`World`/`Background`, defaults in
   `DefaultCriticalHz`..`DefaultBackgroundHz` in `GameServer/Server/SimulationRates.cs:59-65`. Base rate =
@@ -76,7 +76,7 @@ knobs, metrics, golden vectors and the AOT warning baseline:
 - **Unknown post-join message types.** They are ignored for forward compatibility, counted in
   `gameserver_messages_rejected_total{reason="unknown_type"}`, and leave the session open
   when `RecordUnknownMessageType` records the bounded counter
-  (`backend/gameserver-dotnet/GameServer/Server/GameServer.cs:2325`); S16 requires the counter to rise for its unknown-type case.
+  (`backend/gameserver-dotnet/GameServer/Server/GameServer.cs:2440`); S16 requires the counter to rise for its unknown-type case.
 
 ## Idioms
 

@@ -2,6 +2,8 @@
 # One consuming waiter per Run. Orca 1.4.250+ marks every batch a check returns as handled and sends no deliveryId, so a
 # printed delivery is already read (`orca orchestration inbox` finds it again). An older Orca sends a deliveryId: a
 # heartbeat-only batch is acked here and a real delivery stays unacknowledged for the caller.
+# The run lead waits with --brief and reads a body with `orca orchestration inbox` or the report record.
+# With --brief an older Orca's deliveryId prints as a final `delivery <id>` line for the caller to ack.
 # The default types include status because task leads report with --type status. --types is only the wake condition and
 # a delivery is the whole FIFO batch, so heartbeats always wake the wait: consumed here, they never pile up for a later one.
 # The waiter only reports. The lead reads the worker's terminal and treats a Codex worker that is frozen with no command
@@ -20,13 +22,15 @@
 # 130 INT; 143 TERM.
 set -uo pipefail
 run= timeout=60000 types=worker_done,escalation,question,status stall_poll=180000 stall_ms=600000
+brief=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --brief) brief=1; shift ;;
     --run|--timeout-ms|--types|--stall-poll-ms|--stall-ms)
       [ "$#" -ge 2 ] || { echo "ERROR: $1 needs a value" >&2; exit 2; }
       case "$1" in --run) run=$2 ;; --timeout-ms) timeout=$2 ;; --types) types=$2 ;; --stall-poll-ms) stall_poll=$2 ;; --stall-ms) stall_ms=$2 ;; esac
       shift 2 ;;
-    *) echo "Usage: orca-wait.sh --run ID [--timeout-ms N] [--types T] [--stall-poll-ms N (0: no worker poll)] [--stall-ms N (0: no frozen check)]" >&2; exit 2 ;;
+    *) echo "Usage: orca-wait.sh --run ID [--brief] [--timeout-ms N] [--types T] [--stall-poll-ms N (0: no worker poll)] [--stall-ms N (0: no frozen check)]" >&2; exit 2 ;;
   esac
 done
 [[ -n "$run" && "$timeout" =~ ^[1-9][0-9]*$ && -n "$types" && "$stall_poll" =~ ^[0-9]+$ && "$stall_ms" =~ ^[0-9]+$ ]] || {
@@ -198,7 +202,32 @@ PY
         fi
         exit 6
       fi
-      cat "$response"; exit 0 ;;
+      if [ "$brief" -eq 1 ]; then
+        python3 -B - "$response" <<'PY'
+import json, sys
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
+with open(sys.argv[1], 'rb') as f:
+    obj = json.loads(f.read(1048577))
+batch = obj.get('result', obj)
+for message in batch.get('messages', []):
+    fields = []
+    for key in ('type', 'sender', 'subject', 'id'):
+        value = (message.get('from') or message.get('sender')) if key == 'sender' else message.get(key)
+        if value is None or value == '':
+            value = '-'
+        else:
+            value = str(value).replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
+        fields.append(value)
+    print('  '.join(fields))
+if batch.get('deliveryId'):
+    print('delivery ' + ' '.join(str(batch['deliveryId']).split()))
+PY
+        [ "$?" -eq 0 ] || exit 2
+      else
+        cat "$response"
+      fi
+      exit 0 ;;
     ack$'\t'*) ack=${parsed#*$'\t'} ;;
     wait)
       if [ -z "$ack" ] && [ "$stall_poll" -gt 0 ]; then

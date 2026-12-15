@@ -13,6 +13,25 @@ None.
 
 ## Open
 
+### lead-load-followups
+
+From plan lead-load (`docs/plans/lead-load/report.md`):
+
+- `skills/delivery/references/delivery.md` is at 32214 of the 32768 bytes `tests/delivery-generic.test.sh` allows;
+  the next policy change needs a split or a trim first.
+- `dispatch --fix-round` accepts only 0-2: a fix round the run lead approves after a BLOCKED third FAIL has no form of
+  its own and reuses `--fix-round 2` (board needed rounds 3 and 4).
+- `tests/parallel-policy.test.sh` matches policy phrases per line, so a re-wrap of `delivery.md` breaks it (lead-policy
+  spent its third FAIL on one).
+- The plan has no per-task `orca_run`: the run lead found task-lead Runs by `orca orchestration run-list`.
+- `dispatch --phase lead --resume` does not stop the old lead's session, Run and workers; closing the terminal is not
+  enough (Orca respawned the old integrator-phase lead after a restart and it ran a conflicting verify).
+- `delivery.md` section 6 shows `--sha <head>` with `--phase integrate`, and `dispatch_integrator` silently accepts
+  `--sha`.
+- `scripts/lib/pipeline_integrate.py`: the lock is keyed by repo key, not by integration checkout path; an rmtree error
+  in lock cleanup changes the exit code.
+- An aborted verify session left its run-all holding test slot 1 (the task lead stopped the PID by hand).
+
 ### drift-followups-nits
 
 From plan drift-followups (`docs/plans/drift-followups/report.md`), review nits, none blocking:

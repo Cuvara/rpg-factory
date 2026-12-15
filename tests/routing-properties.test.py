@@ -20,6 +20,7 @@ import os
 import random
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
@@ -35,10 +36,18 @@ def git(d, *a):
 
 
 def resolve(repo, files):
-    fj = json.dumps([{"path": p, "status": "--", "source": "given"} for p in files])
-    r = subprocess.run(["jq", "-c", "--arg", "repo", repo, "--argjson", "files", fj, "--argjson", "subst", "{}",
-                        "--argjson", "tools", "{}", "-f", os.path.join(ROOT, "scripts/lib/resolve.jq"),
-                        os.path.join(ROOT, "registry.json")], capture_output=True, text=True)
+    # The file list goes through a temp file (--slurpfile), not argv: Windows limits a command line to 32767 chars.
+    # One JSON object per line: --slurpfile collects them into the array resolve.jq expects as $files.
+    fd, fpath = tempfile.mkstemp(suffix=".jsonl")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for p in files:
+                fh.write(json.dumps({"path": p, "status": "--", "source": "given"}) + "\n")
+        r = subprocess.run(["jq", "-c", "--arg", "repo", repo, "--slurpfile", "files", fpath, "--argjson", "subst", "{}",
+                            "--argjson", "tools", "{}", "-f", os.path.join(ROOT, "scripts/lib/resolve.jq"),
+                            os.path.join(ROOT, "registry.json")], capture_output=True, text=True)
+    finally:
+        os.unlink(fpath)
     return json.loads(r.stdout)
 
 

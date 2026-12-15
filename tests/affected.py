@@ -48,7 +48,9 @@ Case maps (`# case-map: <group> <pattern>...` header lines of a suite) and symbo
 A suite runs when one of these holds (anything unsure runs):
   - a global input changed (GLOBAL: registry, hooks, manifests) - every suite runs;
   - a runner or selector change runs its explicitly mapped suites;
-  - a change to scripts/factory-pipeline.py, scripts/lib/pipeline_route.py or scripts/lib/english.py (PIPELINE_SUITES)
+  - a change to scripts/factory-pipeline.py, scripts/lib/pipeline_route.py, scripts/lib/pipeline_integrate.py,
+    scripts/lib/pipeline_board.py or
+    scripts/lib/english.py (PIPELINE_SUITES)
     runs its mapped suites (two for the pipeline files; english-only, file-guard, git-guard for english.py) and a
     suite that itself names the file (exact path in its text or an EXTRA pattern), not the ~19 suites its import
     closure reaches; only selection is narrowed, hashes (suite reuse) keep the conservative closure;
@@ -134,7 +136,9 @@ DIRECT_SUITES = {
 # suites and the suites that name the file; the reuse hashes (hashes) still use the conservative closure
 PIPELINE_SUITES = {
     "scripts/factory-pipeline.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
+    "scripts/lib/pipeline_board.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
     "scripts/lib/pipeline_route.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
+    "scripts/lib/pipeline_integrate.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
     # shared English-only detection: the check (global, scripts/checks/english-only.py) and the guards import it
     "scripts/lib/english.py": {"tests/english-only.test.sh", "tests/file-guard.test.sh", "tests/git-guard.test.sh"},
 }
@@ -172,7 +176,8 @@ EXTRA = {
     # absent --list-suites and --only-suites never name it and no candidate list holds it
     "tests/plan-paths.test.sh": ["scripts/lib/plan_paths.py", "scripts/lib/compat.sh"],
     "tests/delivery-generic.test.sh": ["skills/delivery/*", "scripts/factory-pipeline.py",
-                                       "scripts/lib/pipeline_route.py"],
+                                       "scripts/lib/pipeline_route.py", "scripts/lib/pipeline_integrate.py",
+                                       "scripts/lib/pipeline_board.py"],
     "scripts/checks/skill-citations.py": SKILL_TEXT,
     "tests/commands.test.sh": ["commands/*", "scripts/factory-*.py", "scripts/run-checks.py", "scripts/ui/*",
                                "scripts/assetgen/*", "scripts/vfx/*"],

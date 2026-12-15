@@ -4,6 +4,206 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-15
+
+Lighter run lead: task leads merge their own branches through the locked integrate verb, a short-lived integrator session owns integration QA, the gate, the PR and the CI watch, report messages are one line, and a read-only board shows every plan; plus the VFX production v2 flow.
+
+### Added
+
+- **Pipeline.** `factory-pipeline.py board [--json] [--all]` is a read-only overview of every plan `dispatch` recorded: one line per plan with the run lead's Run, phase counts, the next action and its owner (task lead, run lead, integrator, owner), blocker count, the integration PR/CI line and the age of the newest report. Plans merged into the base and clean are hidden unless `--all`; an invalid plan prints an `INVALID` line and never fails the board. It runs no network command.
+- **Pipeline.** Every `dispatch` records the absolute plan file path in `<state dir>/pipeline/<plan id>/plan-path` (atomic write; an error is only a warning), which `board` reads.
+- **Pipeline.** `status <plan> --brief` prints one line per task (`<id> <phase> <next owner> <next action>`) plus the `Context:` line; `--brief --json` is a usage error and `--json` is unchanged.
+- **Pipeline.** `dispatch <plan> --phase run-lead [--resume] [--report-to <owner run id>]` launches a fresh run lead session in the plan's existing integration checkout (exit 1 with the `git worktree add` command when none exists). The spec points at delivery.md, `status --brief`, `board` and the plan; `--resume` adds the last run-lead report and `--report-to` stores the owner run in `report-to.json`.
+- **Pipeline.** `scripts/orca-wait.sh --brief` prints one line per delivered message (`<type>  <sender>  <subject>  <message id>`) instead of the bodies; the run lead waits with it.
+- **Pipeline.** `factory-pipeline.py integrate <plan.json> --task <id>` merges a verified task branch into the plan topic with `git merge --no-ff` in the integration checkout, so the run lead no longer merges task branches itself. It blocks (exit 1) without a current review PASS, QA PASS and lead report at the task HEAD, with a dependency not yet integrated, or with a dirty task worktree or integration checkout; refuses a protected topic (exit 2); aborts a conflicting merge and leaves the topic unchanged (exit 3). The merge runs under an atomic `mkdir` lock (`integrate-<repo>.lock` with `holder.txt`): a busy lock waits up to `--timeout` or exits 4 with `--no-wait`, and a lock of a dead process is taken over. A success writes a `<task>__integrated.json` record and runs the `sync` logic for stacked dependents. `--dry-run` checks the preconditions without merging, and `--lock-only` takes the same lock around the run lead's own commands on the integration checkout.
+- **Pipeline.** `factory-pipeline.py dispatch <plan> --phase integrate` starts one integrator session for a repo once all its tasks are integrated (refused with exit 2, one line per missing task, before that). The session runs the integration QA, `gate`, commits `docs/plans/<plan>/report.md` under the integrate lock from the new `templates/pipeline/integrator-report.md`, pushes the topic and opens the PR with `deliver: pr`, watches CI, and records its report; on any failure it stops and reports BLOCKED. It runs on the new model step `integrate` (registry route, `pipeline-defaults.json`, same chain as `lead`), and `status` names it as the next step instead of the integration QA dispatch.
+- **Pipeline.** `report` accepts `--task integration:<repo>` and `--task run-lead`, plus `--state PASS|FAIL|NOT_RUN|BLOCKED|INTEGRATED`, `--send` and `--to`. `--send` records first, then sends one status line of at most 200 characters (`<plan>/<task> <STATE> @<sha10>: <summary> (details: status)`) to the run lead's Orca Run, whose address `dispatch --report-to` stores in `report-to.json`; without Orca or an address it prints the command and exits 0, a failed send exits 1. `status` shows integration reports and the run lead report (text and `--json`).
+- **Pipeline.** The task lead spec now uses `report ... --send` instead of a raw `orca orchestration send --body <report>`, tells the lead to run `integrate` after its verify PASS, and states the decision boundary (decide inside the owned paths; ask only for scope or plan changes, shared exclusive resources, human gates or a BLOCKED third FAIL).
+- Record durable subtask reports with `report --subtask` and recover a replacement task lead with `dispatch --phase lead --resume`: its spec includes the branch tip, previous lead report, latest five subtask reports, implementer records and uncommitted paths, with explicit preservation rules and carried-over verdicts and fix round.
+- **VFX approval.** `approval.py repin FILE...` rewrites the upstream revisions of an artifact to the current blob of each upstream id, so downstream pins follow an approved upstream. Every edited text is computed before the first write, so a refusal on any FILE writes nothing; a document that pins an upstream named earlier in the same call is pinned to that upstream's edited blob. It indexes and rewrites `.md` documents with `---json` front matter only.
+- **Capture v2 evidence fields in the mirror.** `hit`, `stage`, `sequences[]` with `contact`, `play` (including
+  `scrambled_blocks_max` and `scrambled_block_share_max`) and `bounds_coverage`, with the tear rule
+  (`play.tear` = `scrambled_block_share_max > 0.25`) and the contact rule (`dropped` on the strong mask
+  `|dY'| >= 64/255`). No lint row grades them: they are evidence for the critic and the owner's review.
+- **VFX craft import.** `skills/vfx-graph/references/recipe-format.md` gains the sections "VFX Graph rules" (rules,
+  symptom-cause-fix table, performance, authoring recipes, techniques that survived a real project, runtime
+  verification checklist) and "Runtime API" (setter types, pool return, output events, binder base, GraphicsBuffer
+  rules), adapted from vuthelong/unity-csharp-skills, LucaBiada/vfxagent and akiojin/unity-cli. `skills/vfx/references/style-profile.md`
+  gains "Style bible" (style pillars, palette traceability, value bands, brightness budget per importance tier, 60/30/10)
+  from scenario-labs/skills, with matching notes in `templates/vfx/vfx-style.md`. `techniques.md` gains a layer table,
+  timing rules and the authoring method (measure the gameplay camera first, at least three look, judge, fix rounds,
+  divergent drafts, mobile gates) from andthattoo/unreal-vfx-skill and vuthelong. `critique.md` has three parts:
+  numbers, fixed-time frames and honesty, with new rows. `templates/vfx/vfx-direction.md` asks for one stored reference
+  frame per phase (anticipation, contact, spread, decay). `THIRD-PARTY.md` records every source with its commit, the
+  SHA-256 of each adapted file, the plugin sections it went into and its MIT license text, including the upstream chain
+  (patch-gg/pixelfx, a5c-ai/babysitter, AlexeyPerov/Unity-Open-MCP).
+- **VFX craft bar.** `skills/vfx-graph/references/critique.md` gains advisory Part B rows B17 (lines and light, not fills),
+  B18 (no speckle noise inside shapes), B19 (many small varied events) and B20 (a light on every spark); B2 (no big flat
+  saturated area) and B5 (sparks stretch with speed, fall and bounce) are extended. The rows and a short "The pixelfx bar"
+  section in `skills/vfx/references/techniques.md` credit patch-gg/pixelfx (MIT, commit 5294518) and Sprite Fusion by Hugo
+  Duprez (MIT).
+- **`vfxcli review` documented.** `skills/vfx-graph/references/capture.md` describes the review kit: `--capture`,
+  `--critique` and `--lint` are explicit (no auto-discovery), missing inputs give NOT_RUN panels, editor only.
+- **Plan tests.** `tests/vfx-plan.test.sh` covers the printed editor-procedural command, `editor-procedural:<kind>` without
+  a verb kind, a draft procedural row with no state, and reference approval records (uncommitted, unsigned, untrusted
+  key, signed, git blocked, not a work tree).
+- **Operating lessons.** `skills/factory-core/references/parallel-work.md` adds "Machine lock for parallel Unity runs"
+  (a `mkdir` lock dir `<state dir>/pipeline/<plan>/unity-test.lock` with `holder.txt`, retry every 2 minutes, release by
+  closing the editor PID) and "Machine resource rules" (cap background output, check free disk, stop a hung batchmode
+  run by its PID 2 minutes after the work is done); `.claude/CLAUDE.md` Operating lessons points to them.
+- Register the six wire.proto GameEventType names (GAME_EVENT_TYPE_ABILITY_CAST, PROJECTILE_HIT, DAMAGE, HEAL, STATUS_APPLIED, STATUS_REMOVED) as VFX spec trigger ids (registry domains.vfx.engineering_event_ids), next to the two showcase ids.
+- `rpg-factory.vfx-critique/1` records optional `grader_model` and `independence` (CROSS_MODEL, SAME_MODEL) and tier E for budget rows (D stays valid); the vfx-style schema gets optional structured fields for saturation order, the 60/30/10 colour budget, HDR band order and the dissipation-to-build-up ratio (templates/vfx/vfx-style.md points at them).
+- **VFX artifact approval.** `approval.py approve-record --artifact` now also accepts a `vfx-style` profile, a
+  `vfx-direction` or a `vfx-spec` (the kind is read from the document). After the owner's explicit yes the run lead runs it:
+  it sets the document's status to approved (only the status value changes) and writes
+  `approvals/<id>/vfx-artifact-approval-<rev>.json` with the same record shape and refusals as the other approvals (an agent
+  name, a principal that is not a registered approver of domain `vfx`, an unregistered gate, a kind that is none of the four,
+  a status whose lifecycle cannot reach approved, an approved document whose record names another revision). A `vfx-asset`
+  keeps `vfx-visual-review`. The human gate `vfx-artifact-approval` is registered, `vfx-reference-approval` is now listed in
+  the `vfx` domain gates, and the `vfx` artifact requirements name the gate of each kind (`approval_when_binding` lists), so
+  `artifact-trace` still requires only one gate per artifact. `vfx_plan` step 1 reaches DONE for an approved binding profile
+  with its record.
+- **VFX approval tests.** `tests/vfx-production.test.sh` covers the new kinds (record, refusals, plan step 1 with and
+  without the record, the signed commit through `artifact-trace`) and a `ref.json` whose status line is indented with
+  4 spaces or a tab.
+- **VFX critique schema and check.** `docs/schemas/vfx-critique.schema.json` defines `rpg-factory.vfx-critique/1`: rows
+  with `id`, grade `PASS|WARN|FAIL|N/A|NOT_RUN`, evidence (frame or number), grader session, builder session and the
+  references used. The new check `vfx-critique` in `scripts/checks/domains/vfx.py` finds the record `spec.critique`
+  names (path and sha256) and FAILs when the grader is the builder, an A or B row is ungraded or has no evidence, or
+  any row is FAIL. No critique is a WARN at draft and a FAIL past draft.
+- **Procedural textures.** `vfx-asset-textures` accepts a texture from an approved `gen-run` or a procedural one: a
+  provenance JSON with generator, version, params and SHA-256 that must match the file. A hash mismatch or missing
+  provenance FAILs. The `vfx-asset` kind schema and `templates/vfx/vfx-asset.md` allow procedural texture ids.
+- **VFX lint rows fed by capture v2 stats.** `scripts/vfx/vfx_lint_rules.py` gains `layer-count` (per tier),
+  `value-structure` (core versus fringe luminance), `white-reserved`, `palette-values` (value bands, greys included),
+  `brightness-area`, `budget-gpu-ms`, `budget-overdraw`, `tier-parity` and `golden-histogram` (luminance histogram
+  distance to the golden anchors in `vfx/golden/`). The `vfx-style` profile schema gains `layer_count`,
+  `value_structure`, `white_reserved`, `value_bands`, `brightness_area` and `perf_budgets`; the capture schema gains
+  `luminance`, `colors`, `gpu_platform` and `quality_tiers`. `vfx-asset-style-lint` passes the recorded golden anchors
+  folder through its re-lint. Fixtures and tests cover PASS and FAIL for each row.
+- **Approver for `vfx` and `assetgen`.** The registry fragments register principal `CuongND` (ed25519 public key) as
+  approver of both domains; `registry.json` is rebuilt.
+- **VFX loop timing.** The `vfx-style` profile has an optional `timing.loop` (onset, period and fade-out seconds bands and a
+  fade-out to build-up ratio), the `vfx-spec` an optional `loop` object (fade-in, period, fade-out, steady brightness), and
+  the lint a row `timing-loop` that grades a looping recipe (phases `onset`, `sustain`, `fade-out`) on its loop.
+- **VFX ramp order.** A palette element has an optional `ramp_order` (`over-life` or `luminance`), and a `vfx-asset` texture
+  an optional `use` and `gradient` (`element`, `ramp_order`); `vfx-asset-textures` FAILs a luminance texture without a
+  gradient or with one that does not match the element's ramp order.
+- **VFX reference approval.** `approval.py approve-record --reference` writes the `vfx-reference-approval` record of an
+  approved reference board (the approver principal is checked like `--artifact`), and the human gate
+  `vfx-reference-approval` is registered; `vfx_plan` look-target reaches DONE with that record.
+- **Texture source ladder.** `scripts/vfx/data/texture-sources.json` (schema `rpg-factory.vfx-texture-sources/1`) is the canonical kind list: per kind its class (data, shape, organic, albedo), allowed sources and default texgen hint, editor bake or asset-gen purpose. Data kinds (noise, mask, erosion, ramp, height, normal, distortion, flow, sixway, crack) are procedural only; shape kinds are procedural first and a gen-run needs a recorded reason; organic kinds default to a gen-run and may be procedural; `albedo-variation` is a gen-run. `fire-flipbook` and `smoke-puff` list the texgen heat-sheet as a procedural candidate for the loop's divergent drafts. The one copy of the rule is `skills/vfx/references/production-loop.md`, section "Texture sources".
+- **`vfx-asset-textures` enforces the ladder.** A data kind made by a gen-run is FAIL; a shape-kind gen-run without a `reason` is FAIL past draft and WARN in lenient states; a procedural texture must name a known generator (`texgen` with a version, or `editor-procedural:<kind>`); a texture without `kind` is a WARN in every state that names the ladder. Opt-in `RPG_FACTORY_VFX_REBUILD=1` re-runs texgen from the texspec named in the provenance and compares the SHA-256 (a mismatch is FAIL).
+- **`vfx_plan.py` resolves spec texture rows.** The textures step reads each row through the kind table, prints the exact texgen command or asset-gen purpose, and reports NEEDS_APPROVAL only for gen-run rows; "no texture sources" names the ladder.
+- **Spec, direction and asset templates.** The texture table gains the columns Kind, Source, Generator and Reason; the `vfx-asset` `textures[]` entry carries `kind` and `reason`.
+- **vfx-style `capture.camera` accepts `client`** (offset (0, 10, -8), FOV 60), so a profile can name the client camera and a capture at camera `client` passes `capture-conditions`.
+- Tests for each rule: data kind with a gen-run, shape gen-run without and with a reason, unknown generator, texspec rebuild SHA-256 mismatch, the camera `client` enum and the partial-tier overdraw WARN (overdraw removed from one tier only).
+
+### Changed
+
+- **Asset-gen import crop.** `skills/asset-gen/SKILL.md` documents the import crop: allowed only when the original output fails QA only on `png-size` and a crop without resize, recolour or regeneration meets the request. The run records `review/import-crop-box.json`, `review/import-crop.png`, `review/import-crop-qa.json` (PASS, output hash equal to the crop hash) and a "Crop at import" section in `run.md`; the original output, `qa.json`, reviews and approvals are never rewritten. `assetgen-quality` `gen-run-qa` grades the `png-size` FAIL as WARN naming the original size and the crop QA; any other failure, a non-PASS crop QA, a hash mismatch or a missing crop file stays FAIL. An import crop never approves a run.
+- **Codex fallback policy.** A Codex worker with a quota, usage-limit, 401 or 429 line, or frozen (only the timer changes, no command running) for 10 minutes,
+  is down at once: the task lead releases it, marks Codex down, redispatches the same step on Claude and records
+  SAME_MODEL. The task lead keeps the waiter's worker poll on while Codex workers run (never `--stall-poll-ms 0`).
+- **Delivery policy.** Each plan has its own run lead that keeps only decisions and state; task leads decide inside
+  their owned paths, integrate their own branch after verify PASS and report in one line (`report --send`).
+- **Integration.** One fresh integrator session runs integration QA, the gate, the run report, the PR and the CI watch,
+  so the run lead no longer merges task branches or watches CI.
+- Explain stale reviews of shared paths with the later dependent tasks whose commits touched each file and commands for a delta review at the integration HEAD; an integration-HEAD verdict clears the stale state.
+- **VFX docs.** `production-loop.md` documents the top-down approval order (profile, directions, specs, assets; re-pin and a separate signed commit per level) and names the three owner gates `vfx-reference-approval`, `vfx-artifact-approval` and `vfx-visual-review`; the vfx domain architecture doc lists the same gates.
+- **VFX capture mirror.** The lint contract (`scripts/vfx/vfx_lint_rules.py` docstring) and
+  `skills/vfx-graph/references/capture.md` now follow capture v2 of UnityVFX 5acbf99: every v2 field is optional, a
+  measure the capture could not take is left out and its lint row is `NOT_AVAILABLE` (WARN when only some budgeted
+  tiers lack it), per-tier overdraw is left out for six-way lit outputs, luminance is measured over the High still
+  frames against `stage.png`, and `fringe` is left out when every lit pixel is core. The relaxed required lists,
+  the camera `client` and the new mirror fields are in `docs/schemas/vfx-capture.schema.json`.
+- **capture.md.** The status paragraph, camera row, inputs (`hit_time`, `sequences`, `tiers`), outputs, determinism
+  limits and the "Capture v2" table move every item CAPTURE.md documents out of planned; only `vfxcli.py review` and
+  Android GPU time stay planned.
+- **vfx-style template.** `timing.dissipation.max` changes from 0.8 to 0.5: dissipation stays shorter than build-up.
+  It also fills the optional profile fields of the capture v2 lint rows (`layer_count`, `value_structure`,
+  `white_reserved`, `value_bands`, `brightness_area`, `perf_budgets`, `golden`) with unmeasured starting values.
+- **critique.md.** The record section follows `rpg-factory.vfx-critique/1` and the Numbers rows name the vfx-lint
+  rows that measure them (layer-count, value-structure, white-reserved, palette-values, brightness-area,
+  budget-gpu-ms, budget-overdraw, tier-parity, golden-histogram).
+- **vfx-production.md.** Names `critique.md` (it named the removed `vfxgraph-review.md`) and the new sections.
+- **techniques.md.** No longer cites a machine-local pipeline state directory.
+- **`vfx_plan` procedural rows.** The plan prints the real command `python Tools~/vfxcli.py procedural --json '{args}'`
+  with the verb kind from `editor_verb_kind` in `scripts/vfx/data/texture-sources.json` (distortion, sixway, `crack` as
+  `cracks`), matching UnityVFX `Editor/Verbs/ProceduralVerb.cs`.
+- **`vfx_plan` reference approval.** A reference with an approval record reaches DONE only when the record is committed
+  and signed by a registered approver (the `artifact-trace` rule, called unchanged); otherwise NEEDS_APPROVAL with the
+  reason. When git cannot run, the state stays DONE with an "unverified" evidence line. `vfx_plan` honours
+  `RPG_FACTORY_REGISTRY` like `scripts/lib/context.py`.
+- The core vfx asset-gen purposes default to the new grouped `staged-vfx` template (the legacy `image-generate` graph did not pass graph-lint); render-golden requires every core purpose default to pass graph-lint with 0 WARN and 0 FAIL. New purpose `vfx-albedo-variation`; `vfx-noise-tileable` is legacy (data maps come from the UnityVFX procedural generators).
+- Approval wording: after the person's explicit yes in chat the run lead runs `approve-record` and the SSH-signed commit with the owner's key; no agent approves on its own (asset-gen, asset-style, engine and check messages, registry). docs/architecture/domains/assetgen.md names the registered approver; asset-gen states that VFX purposes are art only.
+- `scripts/vfx/vfx_plan.py` runs eight steps: style, look-target (reference board and textures in one owner approval), compose (module library), capture, critic (an independent critique; never DONE when grader_session equals builder_session), lint (incl. perf and golden rows), review (the owner Play-mode review with the review kit), record. Plan cases move to the new suite `tests/vfx-plan.test.sh`.
+- The vfx and vfx-graph skills and production-loop.md describe the eight-step loop: two owner touchpoints, the independent critic (grader_model, independence), compose before raw ops, every lint row incl. the nine v2 rows, the three critique parts, factory-core first; capture.md records capture v2 status.
+- New suite `tests/vfx-plan.test.sh` is registered in run-all and affected.py; the `/rpg-factory:vfx-plan` help names the eight steps.
+- **Approval wording.** `skills/art-2d/SKILL.md` and `skills/ui-ux/SKILL.md` state the owner rule (after the owner's explicit
+  yes the run lead runs `approve-record` and the SSH-signed commit) instead of "agents never create approval records";
+  `skills/vfx/SKILL.md` and `skills/vfx/references/production-loop.md` name the `--artifact` form for a profile, direction and
+  spec.
+- **Command help.** `factory-cmd.py help` names `approve-record --reference` and the new `--artifact` kinds.
+- **VFX critique reference.** `skills/vfx-graph/references/critique.md` lists the `timing-loop` lint row.
+- **Windows CI suites.** `tests/ci-windows-suites.txt` records its decision on `tests/vfx-plan.test.sh`.
+- **Checks runner.** `run-checks.py` reports a `--paths` call that mixes assetgen and vfx domain paths instead of exiting 2
+  without a message.
+- **VFX timing.** `timing-ratios` no longer grades loop recipes, and `vfx-spec-style` grades loop specs on their loop
+  object instead of the one-shot share bands.
+- **VFX critique.** `vfx-critique` requires `grader_model` and `independence`, as the plan check does; `vfx_plan` counts a
+  reference with status `approved` only when its approval record exists.
+- **Approval wording.** The architecture docs, registry rules, style-profile reference and design registry now state the owner
+  rule: after the owner's explicit yes the run lead runs `approve-record` and makes the SSH-signed commit with the owner's key;
+  no agent approves on its own, and approval records stay immutable.
+- The vfx and asset-gen skills, `techniques.md`, `production-loop.md`, `docs/architecture/vfx-production.md` and the vfx and assetgen domain docs point at the ladder instead of sending noise or erosion masks to AI or listing `vfx-noise-tileable` as a texture route.
+- `vfx-noise-tileable` is legacy: its description points at the ladder (noise is a data kind, always procedural); the purpose stays so existing gen-runs resolve and no other field changed.
+- The `scripts/vfx/vfx_lint_rules.py` docstring says every capture v2 field is optional, and that fringe and the per-tier measures are required inside a quality pass.
+
+### Fixed
+
+- **Waiter.** `scripts/orca-wait.sh` reports a worker whose terminal changes only in an elapsed-time counter (Codex
+  `Working (28m 38s • esc to interrupt)`, Claude `(5m 3s · ...)`) as frozen: timer and spinner are normalised before
+  hashing the tail. It recognises Codex quota, usage-limit, out-of-credits and spend-cap wording (curly apostrophe included) at once and
+  keeps a `(429)` detail. The default
+  frozen threshold is 10 minutes.
+- **Pipeline gate.** The gate no longer reports `run-checks --status failed: --paths belong to more than one domain`
+  for a repo whose tasks own paths of several routing domains (for example authoring `vfx/` and `assetgen/runs/`).
+  It groups the task paths by the domain of their lead skills, calls `run-checks.py --status` once per domain with
+  only that domain's paths, and merges the rows; a failure names the domain. A repo with one domain still makes one call.
+- **Pipeline.** Integrator dispatch avoids a shared implementer family and records reports with an absolute path for child placement; plan validation reserves task IDs that would collide with run-lead or integration reports, including repos without tasks.
+- **Pipeline.** `integrate` prints `integrate: merge failed: <git error> (<topic> unchanged)` and exits 5 when a merge fails without a conflict (for example a rejecting hook), instead of an empty CONFLICT with exit 3.
+- **Pipeline.** An error while removing the integrate lock directory is now a warning and no longer turns a successful merge into exit 1.
+- **Pipeline.** The integrate lock is keyed by the resolved integration checkout path, so two repo keys that alias one checkout share one lock.
+- Treat signed, status-only gen-run approval commits with matching approval records as gate steps: they keep task reviews and task QA current and do not leave approval records outside task ownership. Integration QA still reruns at the approval HEAD to grade the signed approval.
+- **Windows integration QA.** `tests/routing-properties.test.py` passes each commit's file list to jq through a temp file (`--slurpfile`) instead of the command line, so a large commit (server 8928e5c6, 55877-byte file list) no longer fails with WinError 206 on Windows. `tests/orca-commands.test.sh` retries a slow `orca <cmd> --help` once with a longer timeout and then reports that command's flag checks as SKIP with the reason instead of crashing. Drifted product line citations in the dotnet-gameserver, go-backend, measure, netcode-client, server-ops, server-realtime and unity-client-tech skills are re-anchored on origin/develop; `skill-citations.py --strict` exits 0.
+- **artifact-quality.** The lifecycle check grades transitions by the registry `artifact_lifecycles`: `review` to `approved` no longer FAILs as illegal.
+- **artifact-quality.** The lifecycle check no longer WARNs `deprecated-state review -> proposed` for a kind whose registry lifecycle defines `review` (`artifact-lint.py` still does). The `proposed` requirements (acceptance criteria) still apply to a `review` artifact when the lifecycle defines no `review` requirements.
+- **`vfx_plan` unsettled procedural row.** A draft-spec procedural row that names no generator and has no default
+  (state `None`) now counts as TODO in the textures step instead of letting the step read DONE.
+- **`vfx_plan` unknown editor kind.** `editor-procedural:<kind>` for a kind without a verb generator is FAIL.
+- **`vfx-asset-textures` editor-procedural kinds.** `editor-procedural:<kind>` for a kind without a verb generator
+  is FAIL, as in `vfx_plan`. Only the kinds with an `editor_verb_kind` in `scripts/vfx/data/texture-sources.json`
+  (`distortion`, `sixway`, `crack`) are editor-procedural kinds; every other kind has none.
+- `/rpg-factory:vfx-lint` (factory-cmd.py, commands/vfx-lint.md) passes `--golden` to vfx_style.py lint, so the golden-histogram row can be graded.
+- The owner's Play-mode review of a vfx-asset can be recorded: `scripts/assetgen/approval.py approve-record --artifact <vfx-asset> --by <principal>` sets the asset to approved and writes `approvals/<id>/vfx-visual-review-<rev>.json`, the record artifact-trace verifies and vfx_plan.py step 7 reads. It refuses another kind, an agent name and a principal that is not a registered approver of domain vfx. production-loop.md and plan.json give the exact procedure (record, then one SSH-signed commit without an agent co-author trailer); production-loop.md records new budget rows with critique tier E (D is legacy) and lists `vfx-noise-tileable` as legacy only.
+- `rpg-factory.vfx-critique/1` requires the rows A7 (read order), A8 (tier parity), B15 (smoke and dust value) and B16 (quad fill) that skills/vfx-graph/references/critique.md already documented; a critique without them fails the vfx-critique check. tests/vfx-workflow.test.sh restores the registered trigger ids from a copy (it restored the mutated list) and its critique fixtures match the current capture.
+- **Reference approval.** `approval.py approve-record --reference` no longer depends on the indentation of the `status`
+  line of `ref.json`; it sets the top-level status whatever its indentation and still changes only that value.
+- **Critique completeness and capture identity.** The critique schema holds the required A1-A6 and B1-B14
+  checklist at fixed tiers. The check rejects omitted or demoted rows, requires `stats_hash` and compares it with
+  both the asset's capture record and the resolved stats file, including recaptures that reuse frame filenames.
+- **Invalid capture measurements.** Lint validates present capture-v2 measurements before grading: GPU time and
+  overdraw are non-negative; fractions and normalized luminance stay in [0, 1]. Invalid types, non-finite values
+  and out-of-range measurements FAIL the affected row with its field and expected range; absent measurements
+  remain unavailable. The capture schema shares these range definitions.
+- **Kind schema validation on array item types.** `scripts/checks/artifact-lint.py` now validates `spec` against the
+  kind schema for every artifact shape, including asset records without acceptance or trace, so array item types are no
+  longer skipped.
+- **VFX production test.** `tests/vfx-production.test.sh` validates the schemas with `jsonschema` on a shallow copy without the non-URL `$id`, so the old `RefResolver` API (Ubuntu system `python3-jsonschema`) no longer raises `RefResolutionError` on `#/$defs/...` refs; every schema assertion is kept.
+- **VFX workflow test.** `tests/vfx-workflow.test.sh` matches the `editor-procedural:<kind>` check: the PASS case uses `distortion` (a kind with an editor verb) and `noise`, which has none, is a FAIL case asserting the reason. The check is unchanged.
+- **VFX workflow test.** The `critique checklist matches the fixed A/B ids and tiers` case in `tests/vfx-workflow.test.sh` excludes the advisory `[pixelfx bar]` rows B17-B20 documented in `skills/vfx-graph/references/critique.md` before it compares them with the schema's 24 required rows, and a new assertion requires the documented rows outside the checklist to be exactly B17, B18, B19 and B20, so any other undocumented drift still fails. The schema and `critique.md` are unchanged.
+
 ## [1.10.1] - 2026-12-01
 
 Release notes over GitHub's 125000-character body limit (a short body plus an attached full-notes file, release-check.py --notes-file), and the workspace drift after the client's Unity 6000.6.7f1 and Entities 6.6 upgrade: refreshed registry facts, the unity-dots view singleton passage and package dependencies.

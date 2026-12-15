@@ -104,7 +104,7 @@ Repos `netcode`, `unitydots`, `client`. Owns no module, contract or check.
 - **Snapshot speed presence.** An absent speed decodes as `NaN`; `SetServerSpeed` ignores NaN and negative
   or infinite values, while a present `0` means immobile (`Runtime/Prediction/LocalMovePredictor.cs:2215-2224`).
   On field-delta partials, `changed_fields` bit `0x0020` governs speed in both encodings; ignore a present
-  speed if that bit is clear (`DecodeSpeed`, `Runtime/Codec/ProtobufWireCodec.cs:459`; server `backend/gameserver-dotnet/docs/API.md`,
+  speed if that bit is clear (`DecodeSpeed`, `Runtime/Codec/ProtobufWireCodec.cs:463`; server `backend/gameserver-dotnet/docs/API.md`,
   "Snapshot speed").
 - **Frame-rate-bound receive** (`UniTask.Delay`, `KcpTransport.cs:266,406`): a client at 20 fps adds up to 50 ms before a
   snapshot is even read. Do not "fix" lag in interpolation/prediction tuning before ruling this out.
