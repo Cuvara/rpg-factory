@@ -30,6 +30,7 @@
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: integrate scripts/factory-pipeline.py::cmd_integrate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::sync_dependents scripts/lib/pipeline_integrate.py::run scripts/lib/pipeline_integrate.py::integration_lock scripts/lib/pipeline_integrate.py::LockBusy scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: status scripts/factory-pipeline.py::resume_lead_block scripts/factory-pipeline.py::subtask_report_file
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
@@ -48,7 +49,7 @@
 # plan_paths.py: measured with sys.monitoring and an audit hook over a full run; fstate.py in 17 of 20), so they have no
 # map: ALL is the safe fallback for them (and for any file not listed).
 set -uo pipefail
-CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate cli-selftest'
 usage() {
   printf '%s\n' 'Usage: pipeline.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.' \
@@ -125,7 +126,7 @@ P="$ROOT/scripts/factory-pipeline.py"
 # Units: groups of cases that need no state of any other unit. With more than one unit selected the suite re-runs
 # itself once per unit (up to PIPELINE_TEST_UNITS at once, default 4), then prints the outputs in this order and
 # adds the counts; a child (PIPELINE_TEST_UNIT set) runs its own cases inline. The chain is the longest unit, first.
-UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost cli-selftest'
+UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate cli-selftest'
 unit_cases() {
   case "$1" in
     chain) echo 'validate subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings' ;;
@@ -7811,6 +7812,172 @@ CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home" expect
   "^cost: no transcripts for the plan's checkouts$" cost "$CCP"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config" CODEX_HOME="$TMP/no-codex-home"
 case_end context-cost
+fi
+
+if has_case integrate; then
+case_start
+echo "-- integrate: merge a verified task branch into the topic under the integration lock"
+# Every scenario has its own repo ($TMP/ig-<id>, the integration checkout on feat/ig-<id>), its own plan (ig-<id>) and so
+# its own lock directory: <state dir>/pipeline/ig-<id>/integrate-srv.lock. The task t1 lives in the worktree
+# $TMP/ig-<id>-t1 on feat/ig-<id>-t1 and owns own/.
+IGSTATE="$RPG_FACTORY_STATE_DIR/pipeline"
+ichk() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); echo "PASS  $n"; else fail=$((fail + 1)); echo "FAIL  $n"; fi; }
+# int_fix <id>: the repo, the topic checkout, the task worktree with one commit (sets IR IT ITOPIC IPL ISHA)
+int_fix() {
+  IR="$TMP/ig-$1"; IT="$TMP/ig-$1-t1"; ITOPIC="feat/ig-$1"; IPL="$TMP/ig-$1.json"
+  git init -q -b main "$IR"; echo base > "$IR/README.md"; gi "$IR" add -A; gi "$IR" commit -qm base
+  gi "$IR" checkout -qb "$ITOPIC"
+  git -C "$IR" worktree add -q -b "$ITOPIC-t1" "$IT" "$ITOPIC"
+  mkdir -p "$IT/own"; echo t1 > "$IT/own/t1.txt"; gi "$IT" add -A; gi "$IT" commit -qm "feat: t1"
+  ISHA=$(git -C "$IT" rev-parse HEAD)
+}
+# int_plan <id> [topic] [extra task json]: the plan file of the scenario (sets IPL)
+int_plan() {
+  IPL="$TMP/ig-$1.json"
+  printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-$1\",\"title\":\"Integrate\",\"topic\":\"${2:-feat/ig-$1}\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-$1\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}${3:+,$3}]}" > "$IPL"
+}
+# int_ok <task> <sha>: the verify verdict (review PASS and QA PASS) and the lead report, all at <sha>
+int_ok() {
+  python3 -B "$P" verdict "$IPL" --task "$1" --phase review --sha "$2" --by codex --state PASS >/dev/null || echo "verdict failed: $1 review"
+  python3 -B "$P" verdict "$IPL" --task "$1" --phase qa --sha "$2" --by codex --state PASS >/dev/null || echo "verdict failed: $1 qa"
+  python3 -B "$P" report "$IPL" --task "$1" --sha "$2" --body "$1 done" >/dev/null || echo "report failed: $1"
+}
+int_topic() { git -C "$IR" rev-parse "$ITOPIC"; }
+int_lock() { echo "$IGSTATE/ig-$1/integrate-srv.lock"; }
+int_quiet() { [ -z "$(git -C "$IR" status --porcelain)" ] && ! git -C "$IR" rev-parse -q --verify MERGE_HEAD >/dev/null; }
+int_unchanged() { [ "$(int_topic)" = "$IBEFORE" ] && int_quiet; }
+
+# happy path
+int_fix ok; int_plan ok; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+expect "integrate: a verified task is merged into the topic" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-ok as [0-9a-f]{10}$" integrate "$IPL" --task t1
+IMERGE=$(int_topic)
+ichk "integrate: the topic moved to a merge commit with the old topic and the task HEAD as parents" \
+  [ "$(git -C "$IR" rev-list --parents -n 1 "$ITOPIC")" = "$IMERGE $IBEFORE $ISHA" ]
+ichk "integrate: the merge subject is 'Merge task t1 into <topic>'" [ "$(git -C "$IR" log -1 --format=%s "$ITOPIC")" = "Merge task t1 into feat/ig-ok" ]
+ichk "integrate: the task's file is in the topic checkout" [ -f "$IR/own/t1.txt" ]
+ichk "integrate: the integration checkout is clean and not mid-merge" int_quiet
+ichk "integrate: <task>__integrated.json records task_sha, merge_sha, topic and branch" \
+  jq -e --arg t "$ISHA" --arg m "$IMERGE" '.task == "t1" and .plan == "ig-ok" and .repo == "srv" and .task_sha == $t and .merge_sha == $m and .topic == "feat/ig-ok" and .branch == "feat/ig-ok-t1" and (.at | length > 0)' "$IGSTATE/ig-ok/t1__integrated.json"
+ichk "integrate: the lock directory is gone" [ ! -e "$(int_lock ok)" ]
+expect "integrate: a second run finds the task already in the topic" 0 "^integrate: t1 @${ISHA:0:10} is already in feat/ig-ok$" integrate "$IPL" --task t1
+ichk "integrate: the second run merged nothing" [ "$(int_topic)" = "$IMERGE" ]
+
+# no verify PASS, then a verify that is not at the task HEAD
+int_fix nov; int_plan nov; IBEFORE=$(int_topic)
+expect "integrate: no review verdict is a blocker" 1 "^BLOCKER no review verdict: run verify first$" integrate "$IPL" --task t1
+expect "integrate: no QA verdict is a blocker" 1 "^BLOCKER no QA verdict: run verify first$" integrate "$IPL" --task t1
+expect "integrate: no lead report is a blocker" 1 "^BLOCKER no lead report: run report first$" integrate "$IPL" --task t1
+expect "integrate: the blockers are counted and nothing is merged" 1 "^integrate: t1 NOT integrated \([0-9]+ blocker\(s\)\)$" integrate "$IPL" --task t1
+ichk "integrate: a blocked run leaves the topic unchanged and takes no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$(int_lock nov)" ]
+python3 -B "$P" verdict "$IPL" --task t1 --phase review --sha "$ISHA" --by codex --state FAIL >/dev/null
+python3 -B "$P" verdict "$IPL" --task t1 --phase qa --sha "$ISHA" --by codex --state PASS >/dev/null
+python3 -B "$P" report "$IPL" --task t1 --sha "$ISHA" --body "t1 done" >/dev/null
+expect "integrate: a review FAIL is a blocker" 1 "^BLOCKER review FAIL at ${ISHA:0:10}$" integrate "$IPL" --task t1
+int_ok t1 "$ISHA"
+echo more >> "$IT/own/t1.txt"; gi "$IT" commit -qam "fix: t1 again"; ISHA2=$(git -C "$IT" rev-parse HEAD)
+expect "integrate: a review at an older SHA than the task HEAD is a blocker" 1 "^BLOCKER review is at ${ISHA:0:10}, task HEAD is ${ISHA2:0:10}$" integrate "$IPL" --task t1
+expect "integrate: a QA at an older SHA than the task HEAD is a blocker" 1 "^BLOCKER QA is at ${ISHA:0:10}, task HEAD is ${ISHA2:0:10}$" integrate "$IPL" --task t1
+expect "integrate: a lead report for an older SHA is a blocker" 1 "^BLOCKER lead report is for ${ISHA:0:10}, task HEAD is ${ISHA2:0:10}$" integrate "$IPL" --task t1
+ichk "integrate: the stale verify left the topic unchanged" [ "$(int_topic)" = "$IBEFORE" ]
+int_ok t1 "$ISHA2"
+expect "integrate: a fresh verify at the new HEAD integrates" 0 "^integrated t1 @${ISHA2:0:10} into feat/ig-nov as [0-9a-f]{10}$" integrate "$IPL" --task t1
+
+# a dependency that is not integrated, then integrated in order
+int_fix dep
+git -C "$IR" worktree add -q -b "$ITOPIC-t2" "$TMP/ig-dep-t2" "$ITOPIC"
+mkdir -p "$TMP/ig-dep-t2/own2"; echo t2 > "$TMP/ig-dep-t2/own2/t2.txt"; gi "$TMP/ig-dep-t2" add -A; gi "$TMP/ig-dep-t2" commit -qm "feat: t2"
+IS2=$(git -C "$TMP/ig-dep-t2" rev-parse HEAD)
+int_plan dep "" '{"id":"t2","repo":"srv","objective":"o","paths":["own2/"],"acceptance":["a"],"deps":["t1"]}'
+int_ok t2 "$IS2"; IBEFORE=$(int_topic)
+expect "integrate: a dependency that is not integrated blocks and names the remedy" 1 "^BLOCKER dependency t1 is not integrated into feat/ig-dep \(phase [a-z]+\): integrate t1 first$" integrate "$IPL" --task t2
+ichk "integrate: the dependency blocker left the topic unchanged" [ "$(int_topic)" = "$IBEFORE" ]
+int_ok t1 "$ISHA"
+expect "integrate: the dependency integrates first" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-dep as " integrate "$IPL" --task t1
+expect "integrate: then the dependent task integrates" 0 "^integrated t2 @${IS2:0:10} into feat/ig-dep as " integrate "$IPL" --task t2
+ichk "integrate: both merges are on the topic (t2 is the newest, t1 is below it)" \
+  [ "$(git -C "$IR" log --merges --format=%s "$ITOPIC" | tr '\n' '|')" = "Merge task t2 into feat/ig-dep|Merge task t1 into feat/ig-dep|" ]
+
+# a dirty task worktree, a dirty integration checkout, a topic that is checked out nowhere
+int_fix dirty; int_plan dirty; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+echo wip > "$IT/wip.txt"
+expect "integrate: a dirty task worktree blocks" 1 "^BLOCKER task worktree .*ig-dirty-t1 has uncommitted changes$" integrate "$IPL" --task t1
+rm "$IT/wip.txt"; echo stray > "$IR/stray.txt"
+expect "integrate: a dirty integration checkout blocks" 1 "^BLOCKER integration checkout .*ig-dirty has uncommitted changes$" integrate "$IPL" --task t1
+ichk "integrate: a dirty checkout leaves the topic unchanged and takes no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$(int_lock dirty)" ]
+rm "$IR/stray.txt"; gi "$IR" checkout -q main
+expect "integrate: a topic that is checked out nowhere blocks" 1 "^BLOCKER feat/ig-dirty is not checked out in any worktree of " integrate "$IPL" --task t1
+gi "$IR" checkout -q "$ITOPIC"
+
+# a conflict: the merge is aborted, the topic is unchanged, nothing is left mid-merge
+int_fix cf
+mkdir -p "$IR/own"; echo topic > "$IR/own/shared.txt"; gi "$IR" add -A; gi "$IR" commit -qm "feat: topic shared"
+echo task > "$IT/own/shared.txt"; gi "$IT" add -A; gi "$IT" commit -qm "feat: task shared"; ISHA=$(git -C "$IT" rev-parse HEAD)
+int_plan cf; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+expect "integrate: a conflict exits 3 and says the merge was aborted" 3 "^integrate: CONFLICT merging feat/ig-cf-t1 into feat/ig-cf: merge aborted, feat/ig-cf unchanged$" integrate "$IPL" --task t1
+expect "integrate: a conflict lists the conflicting file" 3 "^  conflict: own/shared.txt$" integrate "$IPL" --task t1
+expect "integrate: a conflict names the remedy (merge the topic into the task branch, never rebase)" 3 "^remedy: merge feat/ig-cf into feat/ig-cf-t1 in the task worktree \(never rebase\), resolve inside the owned paths, run a delta verify, then integrate again$" integrate "$IPL" --task t1
+ichk "integrate: after a conflict the topic is unchanged, clean and not mid-merge" int_unchanged
+ichk "integrate: after a conflict the lock is released and no record is written" [ ! -e "$(int_lock cf)" -a ! -e "$IGSTATE/ig-cf/t1__integrated.json" ]
+
+# a busy lock held by a live process
+int_fix busy; int_plan busy; int_ok t1 "$ISHA"; IBEFORE=$(int_topic); IL=$(int_lock busy)
+python3 -c 'import os,time; print(os.getpid(), flush=True); time.sleep(120)' > "$TMP/ig-sleeper.pid" &
+ISLP=$!
+for _ in $(seq 1 100); do [ -s "$TMP/ig-sleeper.pid" ] && break; sleep 0.1; done
+IBPID=$(tr -d '\r\n' < "$TMP/ig-sleeper.pid")
+mkdir -p "$IL"; printf 'task=other\npid=%s\nstart=2026-01-01T00:00:00+00:00\n' "$IBPID" > "$IL/holder.txt"
+expect "integrate: a busy lock with --no-wait exits 4 and names the holder" 4 "^integrate: lock busy: held by other pid $IBPID since 2026-01-01T00:00:00\+00:00 \(.*integrate-srv\.lock\)$" integrate "$IPL" --task t1 --no-wait
+expect "integrate: a dry run on a busy lock exits 4 too" 4 "^integrate: lock busy: held by other pid $IBPID " integrate "$IPL" --task t1 --dry-run
+expect "integrate: --timeout expiry exits 4 after waiting" 4 "^integrate: lock held by other pid $IBPID: waiting up to 1s$" integrate "$IPL" --task t1 --timeout 1
+expect "integrate: --timeout expiry ends with the busy line" 4 "^integrate: lock busy: held by other pid $IBPID " integrate "$IPL" --task t1 --timeout 1
+expect "integrate: --lock-only on a busy lock exits 4" 4 "^integrate: lock busy: held by other pid $IBPID " integrate "$IPL" --lock-only --repo srv --no-wait -- git rev-parse HEAD
+ichk "integrate: a busy lock leaves the topic unchanged and the holder's lock in place" [ "$(int_topic)" = "$IBEFORE" -a -f "$IL/holder.txt" ]
+if command -v taskkill >/dev/null 2>&1; then taskkill //PID "$IBPID" //F >/dev/null 2>&1; else kill "$IBPID" 2>/dev/null; fi
+kill "$ISLP" 2>/dev/null; wait "$ISLP" 2>/dev/null
+# the holder is gone now: its lock is stale and taken over
+expect "integrate: the lock of a process that died is taken over, then the merge succeeds" 0 "^integrate: stale lock .*integrate-srv\.lock \(holder other pid $IBPID is gone\): taking it over$" integrate "$IPL" --task t1
+ichk "integrate: the taken-over lock is released after the merge" [ ! -e "$IL" -a "$(int_topic)" != "$IBEFORE" ]
+
+# a stale lock of a process that already exited
+int_fix stale; int_plan stale; int_ok t1 "$ISHA"; IL=$(int_lock stale)
+IDEAD=$(python3 -c 'import os; print(os.getpid())' | tr -d '\r\n')
+mkdir -p "$IL"; printf 'task=crashed\npid=%s\nstart=2026-01-01T00:00:00+00:00\n' "$IDEAD" > "$IL/holder.txt"
+expect "integrate: a dry run says it would take a stale lock over" 0 "^integrate: stale lock .*integrate-srv\.lock \(holder crashed pid $IDEAD is gone\): would take it over$" integrate "$IPL" --task t1 --dry-run
+ichk "integrate: the dry run left the stale lock alone" [ -f "$IL/holder.txt" ]
+expect "integrate: a stale lock (dead PID) is taken over and the merge succeeds" 0 "^integrate: stale lock .*\(holder crashed pid $IDEAD is gone\): taking it over$" integrate "$IPL" --task t1 --no-wait
+ichk "integrate: the stale lock is gone and the task is merged" [ ! -e "$IL" -a -f "$IR/own/t1.txt" ]
+
+# a protected topic is refused, before everything else
+for prot in develop main staging release-1.0; do
+  key="p-${prot//./-}"
+  int_fix "$key"; int_plan "$key" "$prot"
+  expect "integrate: topic $prot is refused with exit 2" 2 "^integrate: refused: topic $prot is a protected branch \(develop, main, master, staging, release-\*\)$" integrate "$IPL" --task t1
+  ichk "integrate: the refusal for $prot took no lock and wrote no record" [ ! -e "$(int_lock "$key")" -a ! -e "$IGSTATE/ig-$key/t1__integrated.json" ]
+done
+
+# tier XS and a repo without task worktrees: the commits are on the topic already
+int_fix xs
+printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-xs\",\"title\":\"Integrate\",\"topic\":\"feat/ig-xs\",\"tier\":\"XS\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-xs\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"docs/note.md\"],\"acceptance\":[\"a\"]}]}" > "$IPL"
+IBEFORE=$(int_topic)
+expect "integrate: a tier XS task is a no-op with exit 0" 0 "^integrate: t1 is tier XS: its commits are already on feat/ig-xs, nothing to merge$" integrate "$IPL" --task t1
+ichk "integrate: the XS no-op merged nothing and took no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$(int_lock xs)" ]
+INW=$(plan ig-nw "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-nw\",\"title\":\"Integrate\",\"topic\":\"feat/core/ig-nw\",\"repos\":{\"cli\":{\"path\":\"ws/IndieRPGMMOAdventure\",\"base\":\"develop\"}},\"tasks\":[{\"id\":\"c1\",\"repo\":\"cli\",\"objective\":\"o\",\"paths\":[\"Assets/C/\"],\"acceptance\":[\"a\"]}]}")
+expect "integrate: a repo without task worktrees is a no-op with exit 0" 0 "^integrate: repo cli has no task worktrees: c1 commits on feat/core/ig-nw directly, nothing to merge$" integrate "$INW" --task c1
+
+# --dry-run checks and merges nothing; --lock-only runs a command under the lock
+int_fix dry; int_plan dry; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+expect "integrate: --dry-run says the task can be merged" 0 "^integrate: dry run: t1 @${ISHA:0:10} can be merged into feat/ig-dry \(no merge made\)$" integrate "$IPL" --task t1 --dry-run
+ichk "integrate: --dry-run merged nothing, wrote no record and left no lock" [ "$(int_topic)" = "$IBEFORE" -a ! -e "$IGSTATE/ig-dry/t1__integrated.json" -a ! -e "$(int_lock dry)" ]
+IL=$(int_lock dry)
+expect "integrate: --lock-only runs the command in the integration checkout under the lock" 0 "^task=tester$" integrate "$IPL" --lock-only --repo srv --holder tester -- bash -c 'cat "$1/holder.txt"' _ "$IL"
+expect "integrate: --lock-only runs in the integration checkout (cwd is the topic checkout)" 0 "ig-dry$" integrate "$IPL" --lock-only --repo srv -- git rev-parse --show-toplevel
+expect "integrate: --lock-only exits with the command's exit code" 7 - integrate "$IPL" --lock-only --repo srv -- bash -c 'exit 7'
+ichk "integrate: --lock-only releases the lock afterwards" [ ! -e "$IL" ]
+expect "integrate: --lock-only needs a command after --" 2 "needs a command after --" integrate "$IPL" --lock-only --repo srv
+expect "integrate: --task and --lock-only are mutually exclusive" 2 - integrate "$IPL" --task t1 --lock-only --repo srv -- true
+expect "integrate: an unknown task is a usage error" 2 "unknown task zz" integrate "$IPL" --task zz
+
+case_end integrate
 fi
 [ "$reused" = 0 ] || echo "capture once: $reused assertion(s) reused the output of the identical command before them"
 total=$((pass + fail)); echo "pipeline tests: $total run, $pass passed, $fail failed"
