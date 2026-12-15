@@ -3294,7 +3294,7 @@ def cmd_dispatch(a, reg):
     v = validate(plan, reg)
     if v["errors"]:
         die("plan is invalid; run `validate` first: " + v["errors"][0], 1)
-    pipeline_board.record_plan_path(plan)
+    pipeline_board.record_plan_path(plan, SimpleNamespace(verdict_dir=verdict_dir))
     try:
         a.policy = model_policy.load_for_plan(reg, plan)
     except model_policy.PolicyError as e:
@@ -3318,7 +3318,7 @@ def cmd_dispatch(a, reg):
                                   dispatch_route=dispatch_route, plan_report_summary=plan_report_summary,
                                   pipeline_argv=pipeline_argv, with_session_lines=with_session_lines,
                                   emit_lead_handoff=emit_lead_handoff, orca_prompt=orca_prompt,
-                                  session_model=session_model, emit=emit)
+                                  session_model=session_model, emit=emit, verdict_dir=verdict_dir)
         return pipeline_board.dispatch_run_lead(a, reg, plan, pipe, helpers)
     if a.phase == "integrate":
         return dispatch_integrator(a, reg, plan, pipe)
@@ -6865,6 +6865,8 @@ def cmd_status(a, reg):
         # no Context line with --json (stdout or stderr): callers capture `status --json 2>&1` and parse it
         return 0 if out["valid"] else 1
     if a.brief:
+        if not out["valid"]:
+            print("INVALID " + out["errors"][0])
         for row in out["tasks"]:
             owner, action = pipeline_board.next_action(row) if row.get("next") else ("-", "-")
             print(f"{row['id']} {row['phase']} {owner} {action}")

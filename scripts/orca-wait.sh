@@ -3,6 +3,7 @@
 # printed delivery is already read (`orca orchestration inbox` finds it again). An older Orca sends a deliveryId: a
 # heartbeat-only batch is acked here and a real delivery stays unacknowledged for the caller.
 # The run lead waits with --brief and reads a body with `orca orchestration inbox` or the report record.
+# With --brief an older Orca's deliveryId prints as a final `delivery <id>` line for the caller to ack.
 # The default types include status because task leads report with --type status. --types is only the wake condition and
 # a delivery is the whole FIFO batch, so heartbeats always wake the wait: consumed here, they never pile up for a later one.
 # The waiter only reports. The lead reads the worker's terminal and treats a Codex worker that is frozen with no command
@@ -217,6 +218,8 @@ for message in batch.get('messages', []):
             value = str(value).replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
         fields.append(value)
     print('  '.join(fields))
+if batch.get('deliveryId'):
+    print('delivery ' + ' '.join(str(batch['deliveryId']).split()))
 PY
         [ "$?" -eq 0 ] || exit 2
       else

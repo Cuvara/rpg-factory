@@ -54,8 +54,6 @@ def dispatch_run_lead(a, reg, plan, pipe, h):
         rec = h.plan_report_summary(plan, "run-lead", state=True)
         prompt += "Last run-lead report:\n" + (json.dumps(rec, indent=2) if rec else "no run-lead report recorded") + "\n"
     prompt = h.with_session_lines(a, prompt, reg)
-    if a.report_to is not None:
-        record_owner_run(plan, a.report_to)
     place = {"worktree": f"path:{home}", "new": False, "reason": "the integration checkout"}
     if a.runner == "orca":
         # orca_prompt uses the task key for immutable spec files; no plan task is selected here.
@@ -63,38 +61,36 @@ def dispatch_run_lead(a, reg, plan, pipe, h):
         h.emit_lead_handoff(reg, r["agent"], h.orca_prompt(a, prompt, plan), place, plan["topic"], model)
     else:
         h.emit(a, reg, r, prompt, place, f"run-lead {plan['id']}", plan)
+    if a.report_to is not None:
+        record_owner_run(plan, a.report_to, h)
     return 0
 
 
-def record_plan_path(plan):
+def record_plan_path(plan, h):
     """Record the absolute plan path, without making dispatch fail on a state-dir error."""
     try:
         path = os.path.abspath(plan.get("_path") if isinstance(plan, dict) else str(plan))
         plan_id = plan.get("id") if isinstance(plan, dict) else None
         if not plan_id:
             return
-        fstate.write_text(os.path.join(fstate.persistent(), "pipeline", _safe(plan_id), PLAN_PATH_FILE), path + "\n")
+        fstate.write_text(os.path.join(h.verdict_dir(plan), PLAN_PATH_FILE), path + "\n")
     except (OSError, TypeError, ValueError) as exc:
         print(f"factory-pipeline: warning: cannot record plan path: {exc}", file=sys.stderr)
 
 
-def record_owner_run(plan, value):
+def record_owner_run(plan, value, h):
     """Merge the owner run address into report-to.json, preserving task/run-lead keys."""
     value = str(value or "").strip()
     if value.startswith("run:"):
         value = value[4:].strip()
     if not value:
         raise ValueError("--report-to needs a non-empty Orca run id")
-    path = os.path.join(fstate.persistent(), "pipeline", _safe(plan["id"]), "report-to.json")
+    path = os.path.join(h.verdict_dir(plan), "report-to.json")
     rec = fstate.read_json(path, {})
     if not isinstance(rec, dict):
         rec = {}
     rec["owner"] = value
     fstate.write_json(path, rec, indent=2)
-
-
-def _safe(value):
-    return "".join(c if c.isalnum() or c in "-_." else "_" for c in str(value))
 
 
 def next_action(out):
@@ -104,7 +100,8 @@ def next_action(out):
     integration merges (--no-ff), worker release and process stops belong to the
     run lead. Other task dispatches and dependency merges belong to the task
     lead. Gate belongs to the integrator; BLOCKED waits belong to the owner.
-    The first task command wins, then the first plan command, then a waiting row.
+    Unknown commands belong to the run lead. The first task command wins, then
+    the first plan command, then a waiting row.
     """
     rows = out.get("tasks", [out])
     row = next((r for r in rows if r.get("next")), None)
@@ -116,21 +113,60 @@ def next_action(out):
             return "task lead", "wait"
         return "-", "none"
     try:
-        argv = shlex.split(command)
+        lexer = shlex.shlex(command, posix=True, punctuation_chars="&")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
     except ValueError:
-        argv = command.split()
+        tokens = command.split()
+    segments = [[]]
+    for token in tokens:
+        if token == "&&":
+            segments.append([])
+        else:
+            segments[-1].append(token)
+    pipeline = [(segment, i) for segment in segments for i, arg in enumerate(segment)
+                if arg.replace("\\", "/").rsplit("/", 1)[-1] == "factory-pipeline.py"]
+    if pipeline:
+        argv, script = pipeline[-1]
+        # --registry may occur before the verb when using the generic defaults.
+        i = script + 1
+        while i < len(argv) and argv[i].startswith("--registry"):
+            i += 1 if "=" in argv[i] else 2
+        verb = argv[i] if i < len(argv) else "none"
+    else:
+        argv = segments[-1]
+        program = argv[0].replace("\\", "/").rsplit("/", 1)[-1] if argv else "none"
+        if program in ("git", "git.exe"):
+            i = 1
+            while i < len(argv) and argv[i].startswith("-"):
+                i += 2 if argv[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+            verb = argv[i] if i < len(argv) else "git"
+        elif program in ("kill", "taskkill", "Stop-Process"):
+            verb = program
+        else:
+            verb = argv[1] if len(argv) > 1 else program
     def option(flag):
         return argv[argv.index(flag) + 1] if flag in argv and argv.index(flag) + 1 < len(argv) else None
     task, phase = option("--task"), option("--phase")
-    verbs = {"dispatch", "integrate", "gate", "validate", "worker-release", "kill", "taskkill", "Stop-Process"}
-    verb = next((v for v in argv if v in verbs), None)
-    if "merge" in argv:
+    if not pipeline and verb == "merge":
         return ("run lead" if "--no-ff" in argv else "task lead"), "merge " + argv[-1]
-    owner = {"gate": "integrator", "integrate": "run lead", "worker-release": "run lead",
-             "kill": "run lead", "taskkill": "run lead", "Stop-Process": "run lead"}.get(verb, "task lead")
+    # Orca worker-release has two command words before the verb.
+    if not pipeline and "worker-release" in argv:
+        verb = "worker-release"
+    owner = {"dispatch": "task lead", "gate": "integrator", "integrate": "run lead",
+             "validate": "run lead", "verdict": "task lead", "report": "task lead", "sync": "task lead",
+             "cleanup": "run lead", "branch": "run lead", "worker-release": "run lead",
+             "kill": "run lead", "taskkill": "run lead", "Stop-Process": "run lead"}.get(verb, "run lead")
     if phase == "integrate" or (task or "").startswith("integration:") or (phase == "lead" and row and row.get("phase") == "pending"):
         owner = "run lead"
-    action = verb or (argv[0] if argv else "none")
+    if task == "run-lead" or phase == "run-lead":
+        owner = "run lead"
+    if verb == "verdict" and phase == "qa" and (option("--note") or "").startswith("tier XS"):
+        owner = "run lead"
+    if (task or "").startswith("integration:") and verb in ("verdict", "report"):
+        owner = "integrator"
+    action = verb
     if task:
         action += f" --task {task}"
     if phase:
@@ -166,6 +202,21 @@ def _records(plan, module):
         if isinstance(rec, dict) and rec.get("at"):
             records.append(rec)
     return records
+
+
+def _run_lead(plan, h):
+    address = h.report_addresses(plan).get("run_lead")
+    if address:
+        return address
+    rec = fstate.read_json(os.path.join(h.verdict_dir(plan), "run-lead__lead-report.json"), {})
+    if isinstance(rec, dict):
+        for key in ("run_lead", "orca_run", "run", "run_id", "sender", "from"):
+            value = rec.get(key)
+            if isinstance(value, str) and value.strip():
+                value = value.strip()
+                if key not in ("sender", "from") or value.startswith("run:"):
+                    return value.removeprefix("run:").strip() or "-"
+    return "-"
 
 
 def _integration(out):
@@ -230,7 +281,7 @@ def board(reg, h, all_plans=False):
         newest = max((r.get("at") for r in report_records if r.get("at")), default=None)
         age, age_seconds = _age(newest)
         rows.append({"plan": out.get("plan") or dirname, "path": plan_path, "topic": out.get("topic"),
-                     "run_lead": h.report_addresses(plan).get("run_lead") or "-", "phases": phases,
+                     "run_lead": _run_lead(plan, h), "phases": phases,
                      "next": {"owner": owner, "action": action, "command": command}, "blockers": sum(
                          1 for row in out.get("tasks", []) for note in row.get("notes", [])
                          if str(note).startswith("gate blocker:") or " FAIL" in str(note) or "BLOCKED" in str(note)),

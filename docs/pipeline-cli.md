@@ -170,6 +170,8 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
     `--report-to` was given), then the session lines (language, notes).
   - `--report-to` stores the owner run id as `owner` in `report-to.json`, merged with the existing `run_lead` and
     `tasks` keys (see "report").
+  - The owner address is recorded in `report-to.json` only after the handoff prints successfully; a spec or output
+    failure preserves the previous address.
   - `--resume` appends `Last run-lead report:` and the run-lead report record (`at`, `sha`, `state`, `summary`), or
     `no run-lead report recorded`.
   A first-wave task branches from `repos.<key>.base`; a later-wave task (one with deps) from the plan's `topic`
@@ -714,7 +716,8 @@ verb `orca-wait` above waits for a worktree record).
 - 0: a real delivery, printed on stdout.
   `--brief` prints one line per delivered message instead of the bodies:
   `<type>  <sender>  <subject>  <message id>` (two spaces between fields, `-` for a missing field, line breaks and tabs
-  inside a field replaced by spaces). The run lead waits with `--brief`, so a long report body never enters its
+  inside a field replaced by spaces). A batch carrying an older Orca's `deliveryId` adds a final `delivery <id>`
+  line, so the caller can acknowledge that delivery. The run lead waits with `--brief`, so a long report body never enters its
   context; it reads a body with `orca orchestration inbox` or from the report record (`status`). Without `--brief`
   the whole delivery JSON is printed as before. Exit codes are the same either way.
 - 2: usage, NOT_AVAILABLE (no `orca` on PATH), an invalid receipt or state.
@@ -795,15 +798,28 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   hidden. The header says so: `Board: <n> plan(s) (<m> done hidden; --all shows them)`. `--all` lists them too.
 - One line per plan, fields separated by two spaces:
   `<plan id>  run <run lead Run id or ->  <phase counts>  next: <owner>: <action>  blockers <n>  <PR/CI>  age <age>`
-  - `run`: the run lead's Orca Run from `report-to.json` (`run_lead`, see "report"), `-` without one.
+  - `run`: the run lead's Orca Run from `report-to.json` (`run_lead`, see "report"). Without it, the raw
+    `run-lead__lead-report.json` record supplies `run_lead`, `orca_run`, `run` or `run_id`, else a `sender` or `from`
+    address beginning with `run:` (the prefix is removed). Without a recorded Run it prints `-`; the owner address
+    is never used as the run lead.
   - Phase counts: `pending N implementing N candidate N reviewed N integrated N qa N`, only phases with a count above
     0, in that order; `none` for an empty plan.
   - `next: <owner>: <action>`: the first task row with a next command (plan order), else the first plan-level next
     command, else a wait note, else `-: none`. The action is the verb plus `--task <id> --phase <phase>` (or
-    `merge <branch>`), never the full command. Owner by command: `dispatch --phase lead` of a pending task, `dispatch
-    --phase integrate`, `dispatch --task integration:<repo>`, `integrate`, `git ... merge --no-ff` and `worker-release`
-    or a process stop: `run lead`. Other `dispatch --phase implement|review|verify|qa|lead` and a dependency
-    `git ... merge <branch>` in a task worktree: `task lead`. `gate`: `integrator`. A task with notes and no next
+    `merge <branch>`), never the full command. For commands chained with `&&`, the last segment running
+    `factory-pipeline.py` supplies the verb (after the script argument). Owner by command:
+
+    | Command | Owner |
+    | --- | --- |
+    | `dispatch --phase lead` of a pending task; `dispatch --phase run-lead|integrate`; `dispatch --task integration:<repo>` | run lead |
+    | Other `dispatch --phase implement|review|verify|qa|lead`; dependency `git ... merge <branch>` | task lead |
+    | `integrate`; `git ... merge --no-ff`; `git ... branch <topic> <base>`; `validate`; `cleanup`; `worker-release`; process stop | run lead |
+    | `verdict --phase qa` with a `tier XS` note; `verdict|report --task run-lead` | run lead |
+    | Other task `verdict` or `report`; `sync` | task lead |
+    | `gate`; `verdict|report --task integration:<repo>` | integrator |
+    | Unknown command (keeps its verb, the first word after the program) | run lead |
+
+    A task with notes and no next
     command waits as `task lead: wait`; a note containing `BLOCKED` makes it `owner: wait`. The one function
     `next_action` holds this table, and `status --brief` uses it too.
   - `blockers`: the task notes that start with `gate blocker:` or contain ` FAIL` or `BLOCKED`.
@@ -828,7 +844,7 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
 - `status plan.json --brief` prints one line per task, `<id> <phase> <next owner> <next action>` (`- -` for a row with
   no next command; owner and action as in "board"), then the `Context:` line, and nothing else (no model, widening,
   note or report lines). Run leads poll it instead of the full text. `--brief --json` is a usage error (exit 2) and
-  `--json` is unchanged. The exit code is as without `--brief` (1 for an invalid plan).
+  `--json` is unchanged. An invalid plan prints `INVALID <first error>` before the Context line and exits 1.
 - `integrated` is derived from git (the task branch is contained in the topic). The `<task>__integrated.json` record that `integrate` writes is informational: `status` never reads it.
 - `stuck?: session <handle> still shows its start prompt after a nudge at <time>: relaunch the session` on a task row:
   the latest `nudge` record still shows the unsubmitted prompt and the task made no progress since (`nudge`).
