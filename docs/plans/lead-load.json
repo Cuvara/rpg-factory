@@ -77,6 +77,7 @@
       "paths": [
         "scripts/factory-pipeline.py",
         "scripts/lib/pipeline_integrate.py",
+        "scripts/lib/model_policy.py",
         "registry/core.json",
         "registry.json",
         "skills/delivery/pipeline-defaults.json",
