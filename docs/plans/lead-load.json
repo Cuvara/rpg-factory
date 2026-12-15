@@ -141,6 +141,42 @@
         "dispatch --phase run-lead prints a launch in the integration checkout",
         "orca-wait.sh --brief prints one line per message"
       ]
+    },
+    {
+      "id": "qa-env",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "test harness robustness and citation line updates; no runtime behaviour change",
+      "objective": "Make the Windows integration and release QA runnable. (1) tests/routing-properties.test.py resolve(): pass the files JSON to jq without the command line (for example --slurpfile from a temp file, or stdin), because server commit 8928e5c6 has a 55877-byte file list and Windows fails with WinError 206 (limit 32767). Same output otherwise. (2) tests/orca-commands.test.sh: a slow `orca <cmd> --help` (TimeoutExpired after 60 s under load) must not crash the checker: retry once with a longer timeout, then report the flag checks of that command as SKIP with the reason, never OK. (3) Skill citation drift against the product integration branches: run `python3 -B scripts/checks/skill-citations.py --fix` for every MOVED citation and fix each FAIL by hand (re-anchor the cited line range on the named symbol at origin/develop); `skill-citations.py --strict` must exit 0. Changelog fragment changelog.d/qa-env.md (### Fixed).",
+      "paths": [
+        "tests/routing-properties.test.py",
+        "tests/orca-commands.test.sh",
+        "changelog.d/qa-env.md",
+        "skills/dotnet-gameserver/SKILL.md",
+        "skills/dotnet-gameserver/references/tick-and-world.md",
+        "skills/go-backend/SKILL.md",
+        "skills/go-backend/references/testing.md",
+        "skills/measure/references/legs.md",
+        "skills/netcode-client/SKILL.md",
+        "skills/server-ops/references/manifests-and-checks.md",
+        "skills/server-realtime/references/gameplay-systems.md",
+        "skills/server-realtime/references/gameserver.md",
+        "skills/unity-client-tech/references/ui-toolkit.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "board"
+      ],
+      "checks": [
+        "tests/routing-properties.test.py",
+        "tests/orca-commands.test.sh"
+      ],
+      "acceptance": [
+        "routing-properties runs on Windows over server history including 8928e5c6",
+        "orca-commands reports SKIP, not a crash, when orca --help times out",
+        "skill-citations.py --strict exits 0"
+      ]
     }
   ]
 }
