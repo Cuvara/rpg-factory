@@ -122,7 +122,8 @@
         "tests/pipeline.test.sh",
         "tests/parallel-policy.test.sh",
         "tests/affected.py",
-        "changelog.d/board.md"
+        "changelog.d/board.md",
+        "tests/orca-wait.test.sh"
       ],
       "exclusions": [],
       "deps": [
@@ -131,7 +132,8 @@
       ],
       "checks": [
         "tests/pipeline.test.sh",
-        "tests/parallel-policy.test.sh"
+        "tests/parallel-policy.test.sh",
+        "tests/orca-wait.test.sh"
       ],
       "acceptance": [
         "board prints one line per active plan from recorded plan paths, read-only",
