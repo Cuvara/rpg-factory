@@ -7867,6 +7867,8 @@ ichk "integrate: the task's file is in the topic checkout" [ -f "$IR/own/t1.txt"
 ichk "integrate: the integration checkout is clean and not mid-merge" int_quiet
 ichk "integrate: <task>__integrated.json records task_sha, merge_sha, topic and branch" \
   jq -e --arg t "$ISHA" --arg m "$IMERGE" '.task == "t1" and .plan == "ig-ok" and .repo == "srv" and .task_sha == $t and .merge_sha == $m and .topic == "feat/ig-ok" and .branch == "feat/ig-ok-t1" and (.at | length > 0)' "$IGSTATE/ig-ok/t1__integrated.json"
+ichk "integrate: <task>__integrated.json merge_sha equals the topic HEAD after the merge" \
+  [ "$(jq -r .merge_sha "$IGSTATE/ig-ok/t1__integrated.json")" = "$(git -C "$IR" rev-parse "$ITOPIC")" ]
 ichk "integrate: the lock directory is gone" [ ! -e "$(int_lock ok)" ]
 expect "integrate: a second run finds the task already in the topic" 0 "^integrate: t1 @${ISHA:0:10} is already in feat/ig-ok$" integrate "$IPL" --task t1
 ichk "integrate: the second run merged nothing" [ "$(int_topic)" = "$IMERGE" ]
@@ -7948,6 +7950,18 @@ expect "integrate: a merge that fails without a conflict exits 5 and says 'merge
 refute "integrate: a merge failure without a conflict is not reported as CONFLICT, and gives no conflict remedy" "CONFLICT|^remedy:|^  conflict:" integrate "$IPL" --task t1
 ichk "integrate: after a merge failure the topic is unchanged and clean" int_unchanged
 ichk "integrate: after a merge failure the lock is released and no record is written" [ ! -e "$(int_lock mf)" -a ! -e "$IGSTATE/ig-mf/t1__integrated.json" ]
+
+# a pre-merge-commit hook that rejects the merge: git stops with MERGE_HEAD set and no conflict files; integrate aborts the
+# merge and reports "merge failed" (exit 5), never CONFLICT; no MERGE_HEAD is left, the topic is unchanged, the lock is gone
+int_fix hk; int_plan hk; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+printf '#!/bin/sh\necho "hook says no" >&2\nexit 1\n' > "$IR/.git/hooks/pre-merge-commit"; chmod +x "$IR/.git/hooks/pre-merge-commit"
+expect "integrate: a pre-merge-commit hook rejection exits 5 and says 'merge failed'" 5 "^integrate: merge failed: .+ \(feat/ig-hk unchanged\)$" integrate "$IPL" --task t1
+refute "integrate: a hook rejection is not reported as CONFLICT, and gives no conflict remedy" "CONFLICT|^remedy:|^  conflict:" integrate "$IPL" --task t1
+ichk "integrate: after a hook rejection no MERGE_HEAD is left" [ -z "$(git -C "$IR" rev-parse -q --verify MERGE_HEAD)" ]
+ichk "integrate: after a hook rejection the topic is unchanged and clean" int_unchanged
+ichk "integrate: after a hook rejection the lock is released and no record is written" [ ! -e "$(int_lock hk)" -a ! -e "$IGSTATE/ig-hk/t1__integrated.json" ]
+rm -f "$IR/.git/hooks/pre-merge-commit"
+expect "integrate: without the hook the same task integrates" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-hk as [0-9a-f]{10}$" integrate "$IPL" --task t1
 
 # an error while the lock directory is removed after a successful merge is a warning: the merge result (exit 0) stays.
 # The lock cleanup of this one run is made to fail from outside (shutil.rmtree of an integrate lock raises PermissionError).
