@@ -142,8 +142,11 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         repo the main checkout, never a worktree. The prompt is the task spec plus the task-lead rules: its
         own Orca Run, split into subtasks with disjoint paths (`subplan validate`), one fresh session per subtask in the
         same worktree, sub-sessions do not commit, the task lead commits per subtask, cross-model review and QA sessions
-        there, release each session, report a `status` message (to Orca run RUN_ID: worker_done needs a dispatch,
-        which the task lead has not) with branch and HEAD; never push, merge or remove the worktree. Orca forbids
+        there, release each session, record `report --send` with branch and HEAD, then `integrate --task ID` after
+        verify PASS and report INTEGRATED. --report-to stores tasks.ID and run_lead in report-to.json (run: is
+        normalized); without it the stored run lead address is used. The lead decides inside owned paths and asks
+        only for scope/path/plan changes, shared exclusive resources, human gates or a BLOCKED third FAIL. Never
+        push, tag, merge except through `integrate`, or remove the worktree. Orca forbids
         nested workers, so --runner orca prints a handoff, not a worker-start:
         `git worktree add --no-track -b <branch> <path> <base>` for a new task worktree, followed by
         `<pipeline> orca-wait --worktree <path> && orca worktree set ...` with its parent (Orca lists a worktree it did
@@ -265,6 +268,18 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         never PASS; then run `tests/run-all.sh --workspace-only` without --base and grade that run. After the PR
         opens, CI runs the affected suites and ci-ok must be green before merging (every suite through
         workflow_dispatch with full=true).
+  dispatch <plan.json> [--task integration:<repo>] --phase integrate [--runner orca|agent|print]
+          [--placement shared|child] [--report-to RUN_ID|run:RUN_ID] [--orca-unavailable REASON] [--agent ID]
+        ONE fresh integrator session, routed on step integrate, in the existing integration checkout (none: exit 1,
+        no worktree created), or an Orca child of it. A no-worktree repo uses its main checkout (child: exit 2).
+        --task is optional with exactly one repo containing tasks; otherwise exit 2 naming the repo keys. A plain
+        task id is invalid. Until every task of that repo is integrated (or tier XS done), exit 2 names each missing
+        task and its phase. The spec reuses integration QA's tier command, records its verdict, requires gate READY,
+        drafts docs/plans/<plan>/report.md from templates/pipeline/integrator-report.md and commits it under the
+        integrate lock. With deliver: pr it pushes, opens the PR with the gate's commands and watches CI; otherwise
+        skips delivery and says so. Finally `report --task integration:<repo> --send`; any FAIL stops and records
+        BLOCKED naming the suite or blocker. Never merge the PR, tag, force-push or remove a worktree. --report-to
+        merges run_lead in <state dir>/pipeline/<plan>/report-to.json; without it reports use the stored address.
   verdict <plan.json> --task ID --phase review|qa|verify --sha SHA --by AGENT --state PASS|FAIL|NOT_RUN|BLOCKED [--report FILE] [--note TEXT] [--implementer AGENT]
           [--subtask ID [--subplan FILE]] [--fallback 'AGENT unavailable' --note TEXT] [--failed-suites LIST]
           [--failed-at review|qa] [--model ID] [--effort LEVEL]
@@ -325,15 +340,24 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         Then prints the push, `gh pr create`, and `gh pr checks <pr> --watch` commands (run them only when the user authorized
         `deliver: pr` in this task; merging stays with the user). Exit 0 READY, 1 not ready.
 
-  report <plan.json> --task ID [--subtask SID] --sha SHA (--body TEXT | --body-file FILE)
-        the task lead's durable report: <state dir>/pipeline/<plan id>/<task>__lead-report.json (at, sha, summary = the
-        first line capped at 200 characters, the full body). The lead runs it before its Orca `status` message, so the
-        run lead's `status` shows completion even when the message never arrives. Exit 2 on an unknown task, a bad
-        --sha or an empty body. With --subtask, writes <task>@<sid>__report.json with the same fields plus subtask;
-        SID must match ^[A-Za-z0-9][A-Za-z0-9_.-]*$. Record each subtask report as it arrives for a replacement lead.
+  report <plan.json> --task ID|integration:<repo>|run-lead [--subtask SID] --sha SHA (--body TEXT | --body-file FILE)
+          [--state PASS|FAIL|NOT_RUN|BLOCKED|INTEGRATED] [--send] [--to RUN_ID|run:RUN_ID]
+        Durable <state dir>/pipeline/<plan id>/<safe task>__lead-report.json (plan, task, at, sha, summary = first
+        non-empty body line capped at 200 characters, full body, plus state when given). Integration targets use
+        that repo's checkout to check --sha; run-lead uses the first plan repo. With --subtask (plan tasks only),
+        writes <task>@<sid>__report.json with the same fields plus subtask; SID matches ^[A-Za-z0-9][A-Za-z0-9_.-]*$.
+        --send records first, then sends exactly one line `<plan>/<task> <STATE> @<sha10>: <summary> (details: status)`
+        capped at 200 characters, shortening the summary and keeping the suffix, through `orca orchestration send
+        --type status`. STATE: --state, else the task's verify verdict state at that SHA, else NOT_RUN. --to overrides
+        report-to.json: tasks.<task> then run_lead for a plan task; run_lead for integration; owner for run-lead.
+        No Orca or no address prints the full command and exits 0. Failed send exits 1 after the record is written;
+        success prints `sent: <line>`. Exit 2 for a bad target, --sha, empty body, --subtask on a special target, or
+        --to without --send. Record each subtask report as it arrives for a replacement lead.
   integrate <plan.json> --task ID [--dry-run] [--no-wait] [--timeout SECONDS] [--send]
         Merge a current verified/reported task into the checked-out topic under its per-plan/repo lock;
-        --dry-run checks without merging. Exit 1 blockers, 2 usage/protected topic, 3 conflict (aborted), 4 busy lock.
+        --dry-run checks without merging. Exit 1 blockers, 2 usage/protected topic, 3 conflict (aborted), 4 busy lock,
+        5 merge failed without a conflict (topic unchanged). The lock is keyed by the resolved integration checkout;
+        failure to remove it warns without changing a successful merge's result.
   integrate <plan.json> --lock-only --repo KEY [--holder NAME] [--no-wait] [--timeout SECONDS] -- <command ...>
         Run a command without a shell in the integration checkout under the same lock (e.g. run-lead commits).
   sync <plan.json> --task ID [--send]
@@ -379,6 +403,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         names `--phase review`, after the review PASS the run lead's task tier command and QA record at the topic
         HEAD, and that QA PASS stands in for the integration QA (only for the only task of its checkout; in a
         multi-task plan it is the task's QA and the integration QA follows once every task of the repo has its QA).
+        Once every task of a repo is integrated and integration QA is due, next names `dispatch --task
+        integration:<repo> --phase integrate --runner orca`; the one-task tier XS path keeps its lead QA command.
         With a task lead's Orca Run (task `orca_run` in the plan, or --orca-run, repeatable) it also lists the Run's
         settled workers that are not released (`orca orchestration worker-list --run <id> --json`, read-only) and puts
         their `orca orchestration worker-release --dispatch <id>` first in `next`; a running worker is no finding;
@@ -397,6 +423,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         `lead_report` ({at, sha, summary, current}, null without a record) and `ready_for_pr` ({ready, missing}, null
         when no READY_FOR_PR note applies); the top-level `model_scope_widen` lists the plan's valid model scope
         widenings (the entry fields plus `text`, [] when none) whose `model scope widening:` lines go to stderr.
+        Each integration report is a note on every task row of its repo: `integration report: <at> @<sha10> <STATE>
+        <summary>`; --json also has integration_reports ({repo: {at, sha, state, summary}}). A run-lead report prints
+        `Run lead: <at> @<sha10> <summary>` after the task table; --json has run_lead_report ({at, sha, summary} or null).
         With an Orca Run (read-only `orca orchestration check --run R --all --json`, never marks a
         message read; any failure is no opinion) a `task done: <id>` message is shown as a note when no durable record
         exists. Test slots held by a run in one of the plan's checkouts (`<state dir>/locks/run-all-slots/<n>/`, written
@@ -1005,7 +1034,7 @@ def load_policy(reg):
 
 # --step per dispatch phase (verify is a review session that also runs the QA); a task's optional `step` field
 DISPATCH_STEPS = {"implement": ("mechanical", "impl", "impl-risk", "ui-draft"), "review": ("review", "ui-review"),
-                  "verify": ("review", "ui-review"), "qa": ("qa", "qa-risk")}
+                  "verify": ("review", "ui-review"), "qa": ("qa", "qa-risk"), "integrate": ("integrate",)}
 TASK_STEPS = ("ui-draft", "ui-review")
 FIX_ROUNDS = 2  # fix-1, fix-2; the next FAIL blocks the task (report to the run lead)
 
@@ -2351,6 +2380,28 @@ def run_id(value):
     return v[len("run:"):].strip() if v.startswith("run:") else v
 
 
+def report_addresses(plan):
+    """Durable report destinations, preserving keys written by other dispatch phases."""
+    rec = fstate.read_json(os.path.join(verdict_dir(plan), "report-to.json"))
+    out = dict(rec) if isinstance(rec, dict) else {}
+    out.setdefault("run_lead", None)
+    out.setdefault("owner", None)
+    out["tasks"] = dict(out["tasks"]) if isinstance(out.get("tasks"), dict) else {}
+    return out
+
+
+def record_report_to(plan, value, task=None):
+    """Merge the run lead's address into plan state, then atomically replace the file."""
+    dest = run_id(value)
+    if not dest:
+        die("--report-to needs a non-empty Orca run id")
+    rec = report_addresses(plan)
+    rec["run_lead"] = dest
+    if task:
+        rec["tasks"][task] = dest
+    fstate.write_json(os.path.join(verdict_dir(plan), "report-to.json"), rec, indent=2)
+
+
 def dispatch_run(a, plan):
     """The Orca Run a dispatched worker's `worker-start` joins: dispatch --orca-run, else the task's recorded `orca_run`
     (the task lead's Run, for its implement, review, QA and verify sessions; never for --phase lead, whose session
@@ -2732,7 +2783,6 @@ def lead_prompt(plan, task, spec, info, impl, reviewer, where, report_to=None, p
     # one token --note=<value>: a note starting with "-" would be read as an option after a bare --note
     note_args = "".join(f" {orca_cmd.quote([f'--note={note}'])}" for note in (notes or []))
     note_args += "".join(f" {orca_cmd.quote([f'--note-file={path}'])}" for path in (note_files or []))
-    run_id = report_to[len("run:"):] if report_to and report_to.startswith("run:") else report_to  # X or run:X
     child = ("placement child (an Orca child worktree): it commits on its child branch; merge that branch into "
              f"{spec['branch']} and remove the child at once (`orca worktree rm --worktree path:<child>`); "
              f"{orca_cmd.CHILD_RULE.split(';')[0]}." if info["worktrees"] else
@@ -2791,18 +2841,25 @@ def lead_prompt(plan, task, spec, info, impl, reviewer, where, report_to=None, p
         "fresh lead session instead of continuing.",
         f"6. Record verdicts with `<pipeline> verdict <plan> ...` and each subtask report with `report --subtask` as "
         "you go. Write your lead report to a file and record it with "
-        f"`<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file>` (the run lead's `status` shows it "
-        "and READY_FOR_PR; a message alone can be lost), then report to the run lead (`orca orchestration send --to "
-        f"run:{run_id or '<run lead run id>'} --type status --subject \"task done: {task['id']}\" --body <report>`): branch "
+        f"`<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file> --send` (the run lead's `status` "
+        "shows it and READY_FOR_PR, and --send sends the one-line status to the run lead"
+        + (f" at run:{run_id(report_to)}" if run_id(report_to) else "") + "). Include branch "
         f"{spec['branch']}, HEAD SHA, your Orca Run id, subtasks with commits, review and QA verdicts (state, SHA, model), "
         "checks with exact counts (or NOT_RUN with reason), limitations, out-of-scope findings"
         + (", the plan's model scope widenings (" + "; ".join(model_policy.widening_text(e) for e in widenings) + ")"
-           if widenings else "") + ".",
+           if widenings else "") + ". After verify PASS and the report, run "
+        f"`<pipeline> integrate <plan> --task {task['id']}`. Exit 3 (conflict): merge the topic into the task branch "
+        "(never rebase), resolve inside the owned paths, delta verify, then integrate again. Exit 1: fix the listed "
+        "blockers; exit 4: retry later; exit 5: fix the reported merge failure before retrying. After integration, "
+        f"record `<pipeline> report <plan> --task {task['id']} --sha <HEAD> --body-file <file> --state INTEGRATED --send`.",
         f"7. {subagents}" if subagents else None,
-        ("8. Never push, tag, merge into the integration branch or remove the task worktree: the run lead integrates "
-         "and cleans up." if info["worktrees"] else
-         "8. Never push, merge or tag: the run lead integrates; the main checkout is never removed."),
+        ("8. Never push, tag, merge anywhere except through `integrate`, or remove the task worktree; the run lead "
+         "cleans up." if info["worktrees"] else
+         "8. Never push, merge anywhere except through `integrate`, or tag; the main checkout is never removed."),
         "9. Session notes: <dispatch> carries the session notes below as --note / --note-file; keep them on every session you dispatch." if (notes or note_files) else None,
+        "Decide everything inside the owned paths yourself (technical and artistic). Ask the run lead "
+        "(`orca orchestration send --type question`) only for a scope or owned-path change or a plan edit, a shared "
+        "exclusive resource, a human gate, or a BLOCKED third FAIL.",
     ]
     return (f"Task lead for task {task['id']} of plan {plan['id']} ({plan['title']}), references/delivery.md. You own "
             f"this task and {where}; the run lead owns the plan, integration and cleanup.\n"
@@ -3095,6 +3152,93 @@ def verify_run_stop(reg, plan_path):
         status=orca_cmd.quote(pipeline_argv(reg) + ["status", os.path.abspath(plan_path)]))
 
 
+def dispatch_integrator(a, reg, plan, pipe):
+    """One integrator session in the existing topic checkout, only after that repo's tasks are integrated."""
+    keys = sorted({t["repo"] for t in plan["tasks"]})
+    if not a.task:
+        if len(keys) != 1:
+            die("--phase integrate needs --task integration:<repo>; repo keys: " + ", ".join(keys))
+        a.task = f"integration:{keys[0]}"
+    if not a.task.startswith("integration:"):
+        die("--phase integrate needs --task integration:<repo>, not a plan task id")
+    if a.subplan or a.subtask:
+        die("--subplan/--subtask go with --phase implement|review|qa of a plan task")
+    key = a.task.split(":", 1)[1]
+    tasks = [t for t in plan["tasks"] if t["repo"] == key]
+    if not tasks:
+        die(f"no task of the plan is in repo {key}; repo keys: " + ", ".join(keys))
+    count = serial_count(plan, reg, key)
+    missing = []
+    for task in tasks:
+        row, _ = task_status(plan, reg, task, count)
+        if row["phase"] not in ("integrated", "qa"):
+            missing.append((task["id"], row["phase"]))
+    if missing:
+        for tid, phase in missing:
+            print(f"integrate phase: {tid} is {phase}, not integrated (run integrate --task {tid})", file=sys.stderr)
+        die(f"dispatch --phase integrate refused: {len(missing)} task(s) of {key} not integrated")
+    info = repo_info(plan, reg, key)
+    if a.placement == "child" and not info["worktrees"]:
+        die(f"--placement child: repo {key} takes no worktree ({info['reason']}); nothing was printed")
+    home = (worktree_for(info["path"], plan["topic"])[0] if info["path"] else None) if info["worktrees"] else info["path"]
+    if not home or not os.path.isdir(home):
+        die(f"integrate phase: no worktree of {info['path']} has the integration branch {plan['topic']} checked out. "
+            "Check it out where the run lead integrates, then dispatch again. No worktree was created.", 1)
+    sha, rc = git(home, "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")
+    if rc or not sha:
+        die(f"integrate phase: cannot read the integration HEAD in {home}", 1)
+    r = dispatch_route(a, pipe, plan, "integrate", a.task, "integrate")
+    if a.placement == "child":
+        place = orca_cmd.child_placement(child_branch(plan["topic"], None, "integrate", sha), sha, home)
+        at_head = child_at_head(sha, home)
+    else:
+        place = {"worktree": f"path:{home}", "new": False, "reason": "the integration checkout"}
+        at_head = f"Candidate SHA: {sha}. First check `git rev-parse HEAD` equals it; otherwise report NOT_INDEPENDENT and stop."
+    me = orca_cmd.quote(pipeline_argv(reg))
+    pf = orca_cmd.quote([os.path.abspath(plan["_path"])])
+    report = f"docs/plans/{plan['id']}/report.md"
+    lock = f"{me} integrate {pf} --lock-only --repo {key} --holder integrator -- "
+    add = lock + orca_cmd.quote(["git", "add", "--", report])
+    commit = lock + orca_cmd.quote(["git", "commit", "-m", f"docs(plans): add run report for {plan['id']}", "--", report])
+    record = f"{me} report {pf} --task {a.task} --sha <HEAD> --body-file {shlex.quote(report)}"
+    qa = qa_body(sha, tasks, at_head, integration=True, runall=runall_suites(home), tiers=pipe.get("qa_tiers"),
+                 plan_base=info["base_sha"] or info["base"])
+    prompt = (f"Integrator for plan {plan['id']} ({plan['title']}), repo {key}, branch {plan['topic']}\n"
+              + SPEC_COMPLETE + "\nWork in this one fresh integrator session; perform these steps in order.\n"
+              f"Integration checkout: {home}. Keep its branch {plan['topic']}; never switch branches.\n"
+              "1. Run the integration QA below (its read-only rule applies to this step), grade the evidence with exact "
+              "counts, and record the verdict before continuing:\n" + qa + "\n"
+              f"`{me} verdict {pf} --task {a.task} --phase qa --sha {sha} --by {session_agent(a, r['agent'])} "
+              "--state <PASS|FAIL|NOT_RUN|BLOCKED> --report <qa-report-file>`. Only PASS continues.\n"
+              f"2. In {home}, run `{me} gate {pf}`. READY (Gate: READY_FOR_PR, exit 0) is required to continue.\n"
+              f"3. Draft {report} from templates/pipeline/integrator-report.md (QA sections plus gate, PR, CI and cost). "
+              "Commit only this report in the integration checkout, holding the integrate lock for staging and commit:\n"
+              f"`{add}`\n`{commit}`\n"
+              "These lock-only commands run in the integration checkout. Never stage or commit unrelated paths. "
+              "If placed in a child, write the report in the integration checkout and run all later steps there; "
+              "commit nothing in the child. Re-read the integration HEAD after the report commit.\n")
+    if plan.get("deliver") == "pr":
+        prompt += (f"4. deliver: pr authorizes pushing the topic: `git push -u origin {plan['topic']}`. Open the PR "
+                   f"with the gate's commands, using `gh pr create ... --body-file {report}`; then run "
+                   "`gh pr checks <pr> --watch` until CI settles. Include the PR URL and every CI result in your "
+                   "final report.\n")
+    else:
+        prompt += "4. deliver is not pr: skip push, PR creation and CI watch and say so in the report.\n"
+    prompt += (f"5. Record and send `{record} --send` using the current integration HEAD for <HEAD>.\n"
+               "6. On any FAIL (QA, gate NOT READY, CI red, push/PR error), stop immediately; do not continue to later "
+               f"steps. Write the blocker report to {report} (create it even if step 3 was not reached), then record "
+               f"and send `{record} --state BLOCKED --send`, naming the failing suite or blocker. "
+               "NOT_RUN, BLOCKED or a changed candidate also stops; never claim PASS without evidence.\n"
+               "Never merge the PR, tag, force-push or remove a worktree. Write everything in English.\n"
+               + verify_run_stop(reg, plan["_path"]) + known_failing_block(plan))
+    prompt = with_session_lines(a, with_test_env(prompt), reg)
+    if a.report_to is not None:
+        record_report_to(plan, a.report_to)
+    emit(a, reg, r, prompt, place, f"integrate {plan['id']} {key}", plan)
+    child_note(place)
+    return 0
+
+
 def cmd_dispatch(a, reg):
     if a.resume and a.phase != "lead":
         die("--resume goes only with --phase lead")
@@ -3116,13 +3260,20 @@ def cmd_dispatch(a, reg):
     a.plan_id = plan.get("id")
     if a.paths and a.phase != "implement":
         die("--paths (the subtask's paths) goes with --phase implement")
-    if a.report_to and a.phase != "lead":
-        die("--report-to (the run lead's Orca run id) goes with --phase lead")
+    if a.report_to is not None and a.phase not in ("lead", "integrate"):
+        die("--report-to (the run lead's Orca run id) goes with --phase lead or integrate")
+    if a.report_to is not None and not run_id(a.report_to):
+        die("--report-to needs a non-empty Orca run id")
     if a.step is not None and a.step not in DISPATCH_STEPS.get(a.phase, ()):
         die(f"--step {a.step} does not fit --phase {a.phase} (implement: {', '.join(DISPATCH_STEPS['implement'])}; "
-            f"review and verify: {', '.join(DISPATCH_STEPS['review'])}; qa: {', '.join(DISPATCH_STEPS['qa'])})")
+            f"review and verify: {', '.join(DISPATCH_STEPS['review'])}; qa: {', '.join(DISPATCH_STEPS['qa'])}; "
+            "integrate: integrate)")
     if a.fix_round is not None and (a.phase != "implement" or a.fix_round not in range(FIX_ROUNDS + 1)):
         die(f"--fix-round N goes with --phase implement, N 0 to {FIX_ROUNDS}")
+    if a.phase == "integrate":
+        return dispatch_integrator(a, reg, plan, pipe)
+    if not a.task:
+        die(f"--phase {a.phase} needs --task <id>")
     if a.phase == "qa" and a.task.startswith("integration:"):
         if a.subplan or a.subtask:
             die("--subplan/--subtask go with --phase implement|review|qa of a plan task")
@@ -3233,6 +3384,8 @@ def cmd_dispatch(a, reg):
             print(f"factory-pipeline: {task['repo']} takes one task at a time: task {prev} has no QA PASS yet; "
                   f"start {task['id']} after it", file=sys.stderr)
     if a.phase == "lead" and xs:
+        if a.report_to is not None:
+            record_report_to(plan, a.report_to, task["id"])
         print(xs_lead_steps(a, reg, pipe, plan, task, info, spec["base"]))
         return 0
     if a.phase == "implement" and xs:
@@ -3277,7 +3430,8 @@ def cmd_dispatch(a, reg):
                                        f"{parent or main_checkout(info['path'])}")
             where = "this task worktree"
         lead = lead_r["agent"]
-        prompt = lead_prompt(plan, task, spec, info, impl, reviewer, where, a.report_to, a.policy, reg,
+        report_to = a.report_to if a.report_to is not None else report_addresses(plan).get("run_lead")
+        prompt = lead_prompt(plan, task, spec, info, impl, reviewer, where, report_to, a.policy, reg,
                              subagent_rule(a, reg, "lead", lead), notes=session_notes(a),
                              note_files=[p for p, _ in session_note_files(a)])
         if resume:
@@ -3302,6 +3456,8 @@ def cmd_dispatch(a, reg):
                     os.remove(stack_file(plan, task["id"]))  # a leftover of an earlier, removed task branch
                 except FileNotFoundError:
                     pass
+        if a.report_to is not None:
+            record_report_to(plan, a.report_to, task["id"])
         if a.runner == "orca":  # Orca has no nested workers: the task lead is a handoff with its own Run, not a worker
             # resolved before orca_prompt writes the spec: outside the scope, nothing is written
             m = session_model(a, lead_r)
@@ -5977,7 +6133,7 @@ def xs_qa_next(reg, plan, task, info, row, topic_head, me, pf):
 
 
 def _integration_qa_row(plan, reg, tasks, rows, infos, key, first, me, pf):
-    """Mark repo `key`'s tasks integrated with the integration QA as next command when that QA is not PASS at the
+    """Mark repo `key`'s tasks integrated with the integrator dispatch next when integration QA is not PASS at the
     integration HEAD. `first` is the alias of the same no-worktree checkout whose integration QA was offered already:
     this one waits for it. Returns the alias offered (or still `first`). A tier XS task's lead QA stands in for the
     integration QA, as in the gate, while no integration QA is recorded, only in the one-task form (not xs_shared)."""
@@ -6012,8 +6168,7 @@ def _integration_qa_row(plan, reg, tasks, rows, infos, key, first, me, pf):
             rows[tid]["notes"].append(f"integration QA of {first} runs first in this checkout: wait for its verdict")
             rows[tid]["next"] = None
         else:
-            rows[tid]["next"] = (f"{me} dispatch {pf} --task integration:{key} --phase qa --sha {topic_head} "
-                                 "--runner orca")
+            rows[tid]["next"] = f"{me} dispatch {pf} --task integration:{key} --phase integrate --runner orca"
     return first or key
 
 
@@ -6029,6 +6184,20 @@ def lead_report_file(plan, task):
 def subtask_report_file(plan, task, subtask):
     """Durable latest report of a subtask, separate from the task lead's report."""
     return os.path.join(verdict_dir(plan), f"{safe_name(task)}@{subtask}__report.json")
+
+
+def plan_report_summary(plan, target, state=False):
+    """The durable integration/run-lead report's status fields, or None when no usable record exists."""
+    if not plan.get("id"):
+        return None
+    rec = fstate.read_json(lead_report_file(plan, target))
+    if not isinstance(rec, dict) or not isinstance(rec.get("sha"), str) or not rec["sha"]:
+        return None
+    out = {"at": rec.get("at") if isinstance(rec.get("at"), str) else None,
+           "sha": rec["sha"], "summary": str(rec.get("summary", ""))}
+    if state:
+        out["state"] = str(rec.get("state") or "NOT_RUN")
+    return out
 
 
 def resume_lead_block(plan, task, info, branch):
@@ -6284,11 +6453,15 @@ def status(plan, reg, orca_run=None):
     me = orca_cmd.quote(pipeline_argv(reg))
     pf = orca_cmd.quote([os.path.abspath(plan["_path"])])
     tasks = plan.get("tasks", [])
+    run_lead_report = plan_report_summary(plan, "run-lead")
     if v["errors"]:
         return {"schema": STATUS_SCHEMA, "plan": plan.get("id"), "topic": plan.get("topic"), "valid": False,
                 "errors": v["errors"], "waves": v["waves"], "tasks": [], "integration_children": [], "ready_wave": None,
-                "ready": [], "next": [f"{me} validate {pf}"]}
+                "ready": [], "next": [f"{me} validate {pf}"], "integration_reports": {},
+                "run_lead_report": run_lead_report}
     keys = sorted({t["repo"] for t in tasks})
+    integration_reports = {key: rec for key in sorted(set(keys) | set(plan.get("repos") or {}))
+                           if (rec := plan_report_summary(plan, f"integration:{key}", state=True)) is not None}
     count = {k: serial_count(plan, reg, k) for k in keys}  # a no-worktree checkout counts every plan alias of it
     rows, infos = {}, {}
     own = [task_branch(plan, repo_info(plan, reg, t["repo"]), t) for t in tasks] + [plan["topic"]]
@@ -6379,7 +6552,7 @@ def status(plan, reg, orca_run=None):
                 if others:
                     row["notes"].append("QA runs once all tasks of the repo are integrated: waits for " + ", ".join(others))
                 else:
-                    row["next"] = f"{me} dispatch {pf} --task integration:{t['repo']} --phase qa --sha {topic_head} --runner orca"
+                    row["next"] = f"{me} dispatch {pf} --task integration:{t['repo']} --phase integrate --runner orca"
         if row["phase"] in ("implementing", "candidate", "reviewed") and row["sha"]:
             before = row["next"]
             stack_notes(plan, reg, info, t, row)  # stacked on D@X; D moved past HEAD: merge it as next
@@ -6415,8 +6588,8 @@ def status(plan, reg, orca_run=None):
                 if i in rows and sg["text"] not in rows[i]["notes"]:
                     rows[i]["notes"].append(sg["text"])
     # the gate needs the repo's integration QA PASS at the integration HEAD (also after per-task QA of a no-worktree
-    # repo): until then the repo's tasks stay integrated and the next command is that QA. A no-worktree checkout is
-    # one serial group across every plan alias of it: its integration QA waits until every task of the checkout
+    # repo): until then the repo's tasks stay integrated and the next command dispatches the integrator. A no-worktree
+    # checkout is one serial group across every plan alias of it: its integration QA waits until every task of the checkout
     # passed per-task QA (a task lead may still edit it), and the aliases' integration QAs run one at a time
     groups = {}
     for key in keys:
@@ -6476,6 +6649,10 @@ def status(plan, reg, orca_run=None):
         rows[t["id"]]["notes"] += lr["notes"]
         rows[t["id"]]["lead_report"], rows[t["id"]]["ready_for_pr"] = lr["lead_report"], lr["ready_for_pr"]
         rows[t["id"]]["notes"] += nudge_notes(plan, reg, t)
+        ir = integration_reports.get(t["repo"])
+        if ir:
+            rows[t["id"]]["notes"].append(f"integration report: {ir['at'] or '?'} @{ir['sha'][:10]} "
+                                           f"{ir['state']} {ir['summary']}")
     for key in keys:  # the run lead file blockers of `gate`, once per repo, on that repo's first task (plan order)
         info = repo_info(plan, reg, key)
         if not info["path"] or not os.path.isdir(info["path"]):
@@ -6492,7 +6669,8 @@ def status(plan, reg, orca_run=None):
                                            "children", "next", "notes", "lead_report", "ready_for_pr")})
     return {"schema": STATUS_SCHEMA, "plan": plan.get("id"), "topic": plan.get("topic"), "valid": True, "errors": [],
             "waves": v["waves"], "tasks": out_rows, "integration_children": int_children, "ready_wave": open_waves[0] if open_waves else None,
-            "ready": ready, "next": nxt, "_workers": workers, "_slots": slots, "_left": left}
+            "ready": ready, "next": nxt, "integration_reports": integration_reports, "run_lead_report": run_lead_report,
+            "_workers": workers, "_slots": slots, "_left": left}
 
 
 def status_models(plan, reg, pipe, tasks):
@@ -6638,6 +6816,9 @@ def cmd_status(a, reg):
             print("      note: " + n)
         if r["next"]:
             print("      next: " + r["next"])
+    if out["run_lead_report"]:
+        rr = out["run_lead_report"]
+        print(f"Run lead: {rr['at'] or '?'} @{rr['sha'][:10]} {rr['summary']}")
     for c in out["integration_children"]:
         print(f"  [integration:{c['repo']}] child: {c['note']}")
     if out["ready_wave"]:
@@ -6820,15 +7001,91 @@ def cmd_cost(a, reg):
     return 0
 
 
+def report_verdict_state(plan, reg, task, sha):
+    """Verify's review and QA states at this exact SHA; reports never infer a PASS from another commit."""
+    states = []
+    fingerprint = scope_fingerprint(plan, reg, task)
+    def matches(rec):
+        return isinstance(rec, dict) and rec.get("sha") == sha and rec.get("fingerprint") == fingerprint
+    for phase in ("review", "qa"):
+        rec = fstate.read_json(verdict_file(plan, task, phase))
+        if not matches(rec):
+            pattern = glob.escape(candidate_file(plan, task, phase, sha, ""))[:-len(".json")] + "*.json"
+            kept = [v for p in glob.glob(pattern) if matches(v := fstate.read_json(p))]
+            rec = max(kept, key=lambda v: (str(v.get("timestamp") or ""),
+                                          v.get("state") in ("FAIL", "BLOCKED")), default=None)
+        if rec:
+            states.append(rec.get("state"))
+    if "FAIL" in states:
+        return "FAIL"
+    if "BLOCKED" in states or fail_rounds(plan, task)["blocked"]:
+        return "BLOCKED"
+    return "PASS" if states == ["PASS", "PASS"] else "NOT_RUN"
+
+
+def report_status_line(plan, task, state, sha, body):
+    """One line, at most 200 characters; reserve the suffix before shortening its summary."""
+    prefix, suffix = f"{plan['id']}/{task} {state} @{sha[:10]}: ", " (details: status)"
+    room = LEAD_REPORT_SUMMARY - len(prefix) - len(suffix)
+    if room < 0:  # exceptionally long ids: keep the state, SHA and details suffix within the same hard cap
+        tail = f" {state} @{sha[:10]}: "
+        prefix = f"{plan['id']}/{task}"[:max(0, LEAD_REPORT_SUMMARY - len(tail) - len(suffix))] + tail
+        room = 0
+    summary = next((ln.strip() for ln in str(body).splitlines() if ln.strip()), "")
+    if len(summary) > room:
+        summary = summary[:room - 3].rstrip() + "..." if room >= 3 else summary[:room]
+    return prefix + summary + suffix
+
+
+def send_report(plan, task, state, sha, body, explicit=None):
+    """The durable report is already written. Send exactly one bounded status line, or print the fallback command."""
+    addresses = report_addresses(plan)
+    if explicit is not None:
+        dest = run_id(explicit)
+    elif task == "run-lead":
+        dest = run_id(addresses.get("owner"))
+    elif task.startswith("integration:"):
+        dest = run_id(addresses.get("run_lead"))
+    else:
+        dest = run_id(addresses["tasks"].get(task)) or run_id(addresses.get("run_lead"))
+    line = report_status_line(plan, task, state, sha, body)
+    argv = orca_cmd.send_message(f"run:{dest or '<run id>'}", f"{plan['id']}/{task} {state}", line)
+    if not dest or not shutil.which("orca"):
+        why = "no Orca run address" if not dest else "orca is not on PATH"
+        print(f"report: not sent ({why}): {orca_cmd.quote(argv)}")
+        return 0
+    ok, why = send_orca(argv)
+    if not ok:
+        print(f"report: send failed: {why}")
+        return 1
+    print(f"sent: {line}")
+    return 0
+
+
 def cmd_report(a, reg):
-    """Durable lead report (<task>__lead-report.json) or subtask report (<task>@<sid>__report.json, plus subtask).
-    Both keep at, sha, summary and body under <state dir>/pipeline/<plan id>/.
-    Written before the Orca message, so the run lead's `status` shows completion even when the message is lost."""
+    """Record a task, integration, run-lead or subtask report before optionally sending its one-line status."""
     plan = read_plan(a.plan, reg)
     plan["_path"] = a.plan
+    if a.to is not None and not a.send:
+        die("--to goes with --send")
+    if a.to is not None and not run_id(a.to):
+        die("--to needs a non-empty Orca run id")
+    task = None
     if a.task.startswith("integration:"):
-        die("report is per plan task: --task <id>")
-    task = find_task(plan, a.task)
+        key = a.task.split(":", 1)[1]
+        if key not in (plan.get("repos") or {}) and not any(t.get("repo") == key for t in plan.get("tasks", [])):
+            die(f"no repo {key} in the plan")
+    elif a.task == "run-lead":
+        key = next(iter(plan.get("repos") or {}), None)
+        if key is None:
+            key = next((t.get("repo") for t in plan.get("tasks", []) if t.get("repo")), None)
+        if key is None:
+            die("run-lead report needs a plan repo")
+    else:
+        task = find_task(plan, a.task)
+        key = task["repo"]
+    if a.subtask is not None and task is None:
+        die("--subtask goes only with a plan task")
     if a.subtask is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", a.subtask):
         die("--subtask must match ^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     if a.body is not None:
@@ -6843,18 +7100,23 @@ def cmd_report(a, reg):
         die("the report body is empty")
     if len(a.sha) < 7 or any(c not in "0123456789abcdef" for c in a.sha.lower()):
         die("--sha must be a commit id")
-    full, rc = git(repo_info(plan, reg, task["repo"])["path"] or ".", "rev-parse", "--verify", "--quiet", a.sha + "^{commit}")
+    full, rc = git(repo_info(plan, reg, key)["path"] or ".", "rev-parse", "--verify", "--quiet", a.sha + "^{commit}")
     if rc != 0 or not full:
-        die(f"--sha {a.sha} is not a commit of repo {task['repo']}")
+        die(f"--sha {a.sha} is not a commit of repo {key}")
     rec = {"plan": plan.get("id"), "task": a.task, "sha": full, "at": now_utc(), "summary": lead_report_summary(body),
            "body": body}
     if a.subtask:
         rec["subtask"] = a.subtask
+    if a.state:
+        rec["state"] = a.state
     path = subtask_report_file(plan, a.task, a.subtask) if a.subtask else lead_report_file(plan, a.task)
     fstate.write_json(path, rec, indent=2)
     label = f"subtask report for {a.task}/{a.subtask}" if a.subtask else f"lead report for {a.task}"
     print(f"recorded {label} at {full[:10]}: {path}")
-    return 0
+    if not a.send:
+        return 0
+    state = a.state or (report_verdict_state(plan, reg, a.task, full) if task else "NOT_RUN")
+    return send_report(plan, a.task, state, full, body, a.to)
 
 
 def send_orca(argv):
@@ -7313,8 +7575,8 @@ def main():
         d = sub.add_parser(name, parents=[common])
         if name == "dispatch":
             d.add_argument("plan")
-            d.add_argument("--task", required=True)
-            d.add_argument("--phase", required=True, choices=("lead", "implement", "review", "qa", "verify"))
+            d.add_argument("--task")
+            d.add_argument("--phase", required=True, choices=("lead", "implement", "review", "qa", "verify", "integrate"))
             d.add_argument("--sha")
             d.add_argument("--paths", nargs="+")
             d.add_argument("--report-to")
@@ -7328,7 +7590,7 @@ def main():
             d.add_argument("--orca-run", metavar="RUN_ID")
             d.add_argument("--step", choices=sorted({s for v in DISPATCH_STEPS.values() for s in v}),
                            help="the step route of the session: implement mechanical|impl|impl-risk|ui-draft, "
-                                "review and verify review|ui-review, qa qa|qa-risk (wins over the fix round and the "
+                                "review and verify review|ui-review, qa qa|qa-risk, integrate integrate (wins over the fix round and the "
                                 "task's `step`)")
             d.add_argument("--fix-round", type=int, metavar="N",
                            help="implement only, N 0-2: the fix round (fix-N step) instead of the task's FAIL count; "
@@ -7373,6 +7635,9 @@ def main():
     rp.add_argument("--task", required=True)
     rp.add_argument("--subtask")
     rp.add_argument("--sha", required=True)
+    rp.add_argument("--state", choices=("PASS", "FAIL", "NOT_RUN", "BLOCKED", "INTEGRATED"))
+    rp.add_argument("--send", action="store_true")
+    rp.add_argument("--to", metavar="RUN_ID")
     body = rp.add_mutually_exclusive_group(required=True)
     body.add_argument("--body")
     body.add_argument("--body-file")
