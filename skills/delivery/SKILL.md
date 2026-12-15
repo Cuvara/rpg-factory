@@ -21,8 +21,8 @@ decides escalations, polls `status --brief`, dispatches the integrator, cleans u
 files (except in a tier XS task). One **task lead** per task (none in tier XS) works in that task's worktree: it writes
 the subplan, starts one short, fresh sub-session per subtask, has the result verified once (review, then tests),
 commits, and integrates its own branch with `integrate`. One fresh **integrator** session per plan runs integration
-QA, the gate, the PR and the CI watch. A dispatched session follows its spec and never pushes or merges into a
-protected branch. Policy: [references/delivery.md](references/delivery.md) section 1.
+QA, the gate, the PR and the CI watch. A dispatched session follows its spec and never merges into a
+protected branch; only the integrator pushes, the topic only, with `deliver: pr`. Policy: [references/delivery.md](references/delivery.md) section 1.
 
 ## Flow
 

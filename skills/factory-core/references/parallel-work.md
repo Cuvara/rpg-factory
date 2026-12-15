@@ -170,11 +170,8 @@ lessons of this repo behind it, each with its reason.
   waiter consumes them and keeps waiting. Its default types include `status`: a filter without the sender's type drops
   that sender's messages.
 - Only a dispatched Orca worker can send `--type escalation` or `worker_done` (else "No active Dispatch belongs to this
-  message sender"): a task lead reports with `factory-pipeline.py report ... --send` (type `status`, one line
-  `<plan>/<task> <STATE> @<sha10>: <summary> (details: status)`) and asks with `--type question`. A task lead
-  integrates its own branch with `factory-pipeline.py integrate` after its verify PASS and report; one fresh
-  integrator session (`dispatch <plan> --phase integrate`) runs integration QA, the gate, the run report, the PR and
-  the CI watch (delivery.md sections 1, 7 and 10).
+  message sender"): a task lead reports with `factory-pipeline.py report ... --send` (type `status`) and asks with
+  `--type question`. Integration and the integrator session: delivery.md sections 1, 7 and 10.
 - A multi-line `--prompt` through `cmd.exe` (Windows) is cut at the first newline: `dispatch` sends a one-line prompt
   naming a spec file. After a start or launch with `--agent codex`, read its terminal
   (`orca orchestration worker-read`) until it shows the prompt being worked on.
@@ -182,8 +179,7 @@ lessons of this repo behind it, each with its reason.
   restart it on its own, so messages waited for an owner nudge. On every wake (task notification, owner message, "You
   have N orchestration messages") run `orca orchestration check --run <id>` and
   `factory-pipeline.py status <plan> --brief`; restart the waiter only when the owner asks; on a loaded machine keep
-  fewer task leads open. Each plan has its own run lead (`dispatch <plan> --phase run-lead`); the owner follows all
-  plans with the read-only `factory-pipeline.py board` and receives no task messages (delivery.md section 1).
+  fewer task leads open. Run leads and the owner's `board`: delivery.md section 1.
 - The run report is `docs/plans/<plan>/report.md` (`docs/plans/README.md`); verdicts and specs stay in the
   per-machine state dir, so a new machine re-runs review and QA. The report layout is `report.md` in this folder's
   `references/`; it includes the Cost table (`skills/delivery/references/delivery.md` section 8).
