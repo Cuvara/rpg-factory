@@ -8336,7 +8336,7 @@ bchk "status records no plan path" [ ! -e "$BDP/bd-live/plan-path" ]
 bd_run status "$TMP/bd-live.json" --brief; BDBRIEF="$BDOUT"
 bchk "status --brief: exit 0" [ "$BDRC" = 0 ]
 bchk "status --brief: a startable task is '<id> <phase> <next owner> <next action>'" has_ere "$BDBRIEF" '^t1 pending run lead dispatch --task t1 --phase lead$'
-bchk "status --brief: a task with no next is '- -'" has_ere "$BDBRIEF" '^t2 pending - -$'
+bchk "status --brief: a waiting task with no next keeps its task lead owner" has_ere "$BDBRIEF" '^t2 pending task lead wait$'
 bchk "status --brief: the Context line closes the output" has_ere "$(tail -n 1 <<<"$BDBRIEF")" '^Context: '
 bchk "status --brief: two tasks and the Context line are exactly three lines" [ "$(wc -l <<<"$BDBRIEF" | tr -d ' ')" = 3 ]
 bd_no "status --brief: no model, note, next or plan header line" '^(model:|Pipeline |  |Next:|Ready wave:|Workers:)'
@@ -8381,6 +8381,10 @@ cases = [
 for command, owner, action in cases:
     actual = b.next_action({'phase': 'pending', 'next': command})
     assert actual == (owner, action), (command, actual, (owner, action))
+actual = b.next_action({'phase': 'candidate', 'next': prefix + 'dispatch p --task t1 --phase review'})
+assert actual == ('run lead', 'dispatch --task t1 --phase review'), actual
+assert b.next_action({'notes': ['waits for t1']}) == ('task lead', 'wait')
+assert b.next_action({'notes': ['BLOCKED: needs owner action']}) == ('owner', 'wait')
 
 # A spec/output failure must preserve the owner; the emitters themselves still see the old owner on success.
 folder = os.path.join(sys.argv[2], 'bd-helper-state')
@@ -8427,7 +8431,7 @@ with open(address_path, encoding='utf-8') as f:
 b.record_plan_path(plan, h)
 with open(os.path.join(folder, 'plan-path'), encoding='utf-8') as f:
     assert f.read() == os.path.abspath(plan['_path']) + '\n'
-print('20 owner cases; spec/output failures preserve owner; successful emit records owner; shared verdict directory')
+print('21 command owner cases; waits keep owners; spec/output failures preserve owner; successful emit records owner; shared verdict directory')
 PY
 bchk "board helpers: explicit owners, XS chained QA, missing-topic branch, unknown verbs and atomic handoff ownership" python3 -B "$TMP/bd-helpers.py" "$ROOT" "$TMP"
 
@@ -8586,6 +8590,8 @@ mv "$TMP/bd-xs-edit.json" "$TMP/bd-xs.json"
 mkdir -p "$TMP/bd-xs/docs"; echo note > "$TMP/bd-xs/docs/note.md"
 gi "$TMP/bd-xs" add docs/note.md; gi "$TMP/bd-xs" commit -qm "docs: note"
 BDXS_SHA=$(git -C "$TMP/bd-xs" rev-parse HEAD)
+bd_out "status --brief: tier XS candidate review dispatch belongs to the run lead" 0 \
+  '^t1 candidate run lead dispatch --task t1 --phase review$' status "$TMP/bd-xs.json" --brief
 bd_run verdict "$TMP/bd-xs.json" --task t1 --phase review --sha "$BDXS_SHA" --by codex --state PASS
 bd_out "status --brief: tier XS QA belongs to the run lead and names verdict" 0 \
   '^t1 integrated run lead verdict --task t1 --phase qa$' status "$TMP/bd-xs.json" --brief

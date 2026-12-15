@@ -96,10 +96,10 @@ def record_owner_run(plan, value, h):
 def next_action(out):
     """Return (owner, shortened action), for a status result or one task row.
 
-    Pending lead dispatches, integrator/integration-QA dispatches, integrate,
-    integration merges (--no-ff), worker release and process stops belong to the
-    run lead. Other task dispatches and dependency merges belong to the task
-    lead. Gate belongs to the integrator; BLOCKED waits belong to the owner.
+    Pending lead dispatches, XS review dispatches, integrator/integration-QA
+    dispatches, integrate, integration merges (--no-ff), worker release and process
+    stops belong to the run lead. Other task dispatches and dependency merges
+    belong to the task lead. Gate belongs to the integrator; BLOCKED waits belong to the owner.
     Unknown commands belong to the run lead. The first task command wins, then
     the first plan command, then a waiting row.
     """
@@ -159,6 +159,8 @@ def next_action(out):
              "cleanup": "run lead", "branch": "run lead", "worker-release": "run lead",
              "kill": "run lead", "taskkill": "run lead", "Stop-Process": "run lead"}.get(verb, "run lead")
     if phase == "integrate" or (task or "").startswith("integration:") or (phase == "lead" and row and row.get("phase") == "pending"):
+        owner = "run lead"
+    if verb == "dispatch" and phase == "review":  # status emits this only for a tier XS candidate
         owner = "run lead"
     if task == "run-lead" or phase == "run-lead":
         owner = "run lead"
@@ -222,11 +224,8 @@ def _run_lead(plan, h):
 def _integration(out):
     reports = out.get("integration_reports") or {}
     if not reports:
-        return None, "-"
-    rec = max(reports.values(), key=lambda r: str(r.get("at") or ""))
-    summary = next(iter(str(rec.get("summary") or "").splitlines()), "")[:80]
-    line = f"integration {rec.get('state', 'NOT_RUN')} {summary}".strip()
-    return rec, line
+        return None
+    return max(reports.values(), key=lambda r: str(r.get("at") or ""))
 
 
 def _has_run(plan, h):
@@ -286,7 +285,7 @@ def board(reg, h, all_plans=False):
         phases = {p: sum(1 for row in out.get("tasks", []) if row.get("phase") == p) for p in PHASES}
         owner, action = next_action(out)
         command = next((r["next"] for r in out.get("tasks", []) if r.get("next")), None) or next(iter(out.get("next") or []), None)
-        rec, integration = _integration(out)
+        rec = _integration(out)
         report_records = _records(plan, h)
         newest = max((r.get("at") for r in report_records if r.get("at")), default=None)
         age, age_seconds = _age(newest)

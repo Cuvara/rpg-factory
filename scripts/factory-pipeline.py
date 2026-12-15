@@ -6868,7 +6868,7 @@ def cmd_status(a, reg):
         if not out["valid"]:
             print("INVALID " + out["errors"][0])
         for row in out["tasks"]:
-            owner, action = pipeline_board.next_action(row) if row.get("next") else ("-", "-")
+            owner, action = pipeline_board.next_action(row)
             print(f"{row['id']} {row['phase']} {owner} {action}")
         print("Context: " + context_line(reg))
         return 0 if out["valid"] else 1

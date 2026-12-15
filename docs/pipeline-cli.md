@@ -813,8 +813,8 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
 
     | Command | Owner |
     | --- | --- |
-    | `dispatch --phase lead` of a pending task; `dispatch --phase run-lead\|integrate`; `dispatch --task integration:<repo>` | run lead |
-    | Other `dispatch --phase implement\|review\|verify\|qa\|lead`; dependency `git ... merge <branch>` | task lead |
+    | `dispatch --phase lead` of a pending task; `dispatch --phase review` of a tier XS candidate; `dispatch --phase run-lead\|integrate`; `dispatch --task integration:<repo>` | run lead |
+    | Other `dispatch --phase implement\|verify\|qa\|lead`; dependency `git ... merge <branch>` | task lead |
     | `integrate`; `git ... merge --no-ff`; `git ... branch <topic> <base>`; `validate`; `cleanup`; `worker-release`; process stop | run lead |
     | `verdict --phase qa` with a `tier XS` note; `verdict\|report --task run-lead` | run lead |
     | Other task `verdict` or `report`; `sync` | task lead |
@@ -843,10 +843,10 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   each leftover child ("child of <task>") with its merge state. A lineage-only child must have a branch belonging
   to the plan topic or start with `<topic>-` (also after an Orca prefix); foreign and detached worktrees are
   excluded. Named child branches still match the `<parent branch>--` rule.
-- `status plan.json --brief` prints one line per task, `<id> <phase> <next owner> <next action>` (`- -` for a row with
-  no next command; owner and action as in "board"), then the `Context:` line, and nothing else (no model, widening,
-  note or report lines). Run leads poll it instead of the full text. `--brief --json` is a usage error (exit 2) and
-  `--json` is unchanged. An invalid plan prints `INVALID <first error>` before the Context line and exits 1.
+- `status plan.json --brief` prints one line per task, `<id> <phase> <next owner> <next action>` (owner and action as
+  in "board", including waits and `- none` without a command or notes), then the `Context:` line, and nothing else
+  (no model, widening, note or report lines). Run leads poll it instead of the full text. `--brief --json` is a usage
+  error (exit 2) and `--json` is unchanged. An invalid plan prints `INVALID <first error>` before the Context line and exits 1.
 - `integrated` is derived from git (the task branch is contained in the topic). The `<task>__integrated.json` record that `integrate` writes is informational: `status` never reads it.
 - `stuck?: session <handle> still shows its start prompt after a nudge at <time>: relaunch the session` on a task row:
   the latest `nudge` record still shows the unsubmitted prompt and the task made no progress since (`nudge`).
