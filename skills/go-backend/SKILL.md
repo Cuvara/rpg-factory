@@ -45,16 +45,16 @@ Repo `server`, used by `server-services` and `wire-contract`. Owns no module, co
   `New(sessions, reg, jwtSecret, logger, opts...)` (`server.go:294`) with functional `Option`s
   (`server.go:120`, e.g. `WithDungeons` at `:137`), served by `Run` (`server.go:451`). Wiring of
   stores, allocator and options is all in `backend/gateway/cmd/gateway/main.go` (redis vs memory
-  backend from `backendRedis` `:231-268`, `server.New` `:456`). Collaborators: `ClientConn`
+  backend from `backendRedis` `:231-268`, `server.New` `:485`). Collaborators: `ClientConn`
   (`server/connection.go:30`), `registry.RegistryService` (`registry/registry.go:77`),
   `session.SessionManager` (`session/manager.go:38`), and the seams
   `transfer.PartyMembership` (`transfer/party.go:37`), `transfer.DungeonAllocator`
   (`transfer/dungeon.go:46`), `registry.KindAllocator` (`registry/agones_allocator.go:105`).
 - **Storage seams:** `PlayerStore`, `SessionStore`, `ServerRegistry`, `DungeonIndex`,
-  `EventStream` in `backend/shared/storage/interfaces.go:85-169`. Two implementations each:
+  `EventStream` in `backend/shared/storage/interfaces.go:99-188`. Two implementations each:
   in-memory (`storage/memory.go`, also the gateway's `--backend=memory`) and Redis
   (`storage/redisstore/`). Compile-time assertions for the in-memory types (`MemoryPlayerStore` etc.) sit at
-  `interfaces.go:14-19`.
+  `interfaces.go:17-22`.
 - **Nakama plugin:** a `-buildmode=plugin` `.so`; entry `InitModule` (`backend/nakama/main.go:25`)
   registers RPCs and hooks. Handlers are plain functions
   `(ctx, runtime.Logger, *sql.DB, runtime.NakamaModule, payload)` (e.g.
