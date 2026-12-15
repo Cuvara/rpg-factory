@@ -3216,7 +3216,8 @@ def dispatch_integrator(a, reg, plan, pipe):
               f"`{add}`\n`{commit}`\n"
               "These lock-only commands run in the integration checkout. Never stage or commit unrelated paths. "
               "If placed in a child, write the report in the integration checkout and run all later steps there; "
-              "commit nothing in the child. Re-read the integration HEAD after the report commit.\n")
+              "commit nothing in the child. The run lead removes the integrator's child worktree after the report "
+              "(status lists it); the integrator never removes it. Re-read the integration HEAD after the report commit.\n")
     if plan.get("deliver") == "pr":
         prompt += (f"4. deliver: pr authorizes pushing the topic: `git push -u origin {plan['topic']}`. Open the PR "
                    f"with the gate's commands, using `gh pr create ... --body-file {report}`; then run "
@@ -3224,10 +3225,13 @@ def dispatch_integrator(a, reg, plan, pipe):
                    "final report.\n")
     else:
         prompt += "4. deliver is not pr: skip push, PR creation and CI watch and say so in the report.\n"
-    prompt += (f"5. Record and send `{record} --send` using the current integration HEAD for <HEAD>.\n"
+    prompt += (f"5. Record and send `{record} --state PASS --send` using the current integration HEAD for <HEAD>. "
+               "First fill the report's first line with the final PASS outcome: the PR URL and CI state, or why "
+               "push, PR and CI were skipped.\n"
                "6. On any FAIL (QA, gate NOT READY, CI red, push/PR error), stop immediately; do not continue to later "
                f"steps. Write the blocker report to {report} (create it even if step 3 was not reached), then record "
                f"and send `{record} --state BLOCKED --send`, naming the failing suite or blocker. "
+               "Fill the report's first line with BLOCKED and the failing suite or blocker before sending. "
                "NOT_RUN, BLOCKED or a changed candidate also stops; never claim PASS without evidence.\n"
                "Never merge the PR, tag, force-push or remove a worktree. Write everything in English.\n"
                + verify_run_stop(reg, plan["_path"]) + known_failing_block(plan))

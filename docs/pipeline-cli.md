@@ -110,8 +110,9 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
   `<pipeline> report <plan> --task <id> --sha <HEAD> --body-file <file> --send` (see "report"): it records the report,
   then sends one status line. After its verify PASS and report the lead runs `<pipeline> integrate <plan> --task <id>`
   (exit 3: merge the topic into the task branch, never rebase, resolve inside the owned paths, delta verify, integrate
-  again; exit 1: fix the listed blockers; exit 4: retry later) and records `report ... --state INTEGRATED --send`. The
-  lead spec states the decision boundary: the lead decides everything inside the owned paths, technical and artistic,
+  again; exit 1: fix the listed blockers; exit 4: retry later; exit 5: fix the reported merge failure, then integrate
+  again) and records `report ... --state INTEGRATED --send`. The lead spec states the decision boundary: the lead
+  decides everything inside the owned paths, technical and artistic,
   and asks the run lead (`orca orchestration send --type question`) only for a scope or owned-path change or a plan
   edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL. It never pushes, tags, merges anywhere
   except through `integrate`, or removes the task worktree; the run lead cleans up. `--report-to` stores the address
@@ -127,7 +128,8 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
     `dispatch --phase integrate refused: <n> task(s) of <repo> not integrated`.
   - Where: the existing checkout of the plan `topic` (the one integration QA uses; none: exit 1 and no worktree is
     created); a no-worktree repo uses its main checkout. `--placement child` makes an Orca child of that checkout,
-    as the integration QA dispatch does; a repo that takes no worktree refuses `child`.
+    as the integration QA dispatch does; a repo that takes no worktree refuses `child`. The run lead removes the
+    integrator's child worktree after the report (status lists it); the integrator never removes it.
   - Model step `integrate` (see "Model routing"). `--report-to` stores `run_lead` in `report-to.json`.
   - The spec (title `Integrator for plan <id> (<title>), repo <key>, branch <topic>`) tells the session, in order:
     (1) run the integration QA tier command that `dispatch --task integration:<repo> --phase qa` prints and record
@@ -137,9 +139,11 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
     -- git add ...` / `-- git commit ...`, so the commit holds the integrate lock; (4) with `deliver: pr`, push the
     topic, open the PR with the gate's commands (`--body-file` the report) and run `gh pr checks <pr> --watch`, any
     other `deliver` skips this step and says so; (5) record `report --task integration:<repo> --sha <HEAD>
-    --body-file <report> --send`; (6) on any FAIL (QA, gate NOT READY, CI red, push or PR error, NOT_RUN, BLOCKED, a
-    changed candidate) stop, and record and send the report with `--state BLOCKED` naming the failing suite or
-    blocker. It never merges the PR, tags, force-pushes or removes a worktree.
+    --body-file <report> --state PASS --send`; (6) on any FAIL (QA, gate NOT READY, CI red, push or PR error, NOT_RUN,
+    BLOCKED, a changed candidate) stop, and record and send the report with `--state BLOCKED` naming the failing suite or
+    blocker. Fill the report's first line with the final outcome (`PASS` with PR URL and CI state, or `BLOCKED` with
+    the failing suite or blocker), so the sent summary carries that outcome. It never merges the PR, tags,
+    force-pushes or removes a worktree.
   A first-wave task branches from `repos.<key>.base`; a later-wave task (one with deps) from the plan's `topic`
   integration branch when it exists, because that branch carries the earlier waves. `repos.<key>.base` stays the
   comparison base of `status` and the gate: never point it at the topic (then `base..head` counts nothing and
@@ -377,7 +381,9 @@ factory-pipeline.py report plan.json --task <id>|integration:<repo>|run-lead [--
   `{"run_lead": "<run id>|null", "owner": "<run id>|null", "tasks": {"<task>": "<run id>"}}`, written atomically and
   merged, so other keys are never dropped. A plan task goes to `tasks.<task>`, then `run_lead`; an integration report to
   `run_lead`; a run-lead report to `owner`. `dispatch --phase lead --report-to X` sets `tasks.<task>` and `run_lead`;
-  `dispatch --phase integrate --report-to X` sets `run_lead`; a `run:` prefix is dropped. `owner` is read when present.
+  `dispatch --phase integrate --report-to X` sets `run_lead`; a `run:` prefix is dropped. `owner` is read when present
+  and is written by `dispatch --phase run-lead --report-to` (task board, later in this plan). Until that writer is
+  available, `report --task run-lead --send` needs `--to`.
 - Output and exit codes: after the record the verb prints `recorded ... at <sha10>: <path>`. A sent line prints
   `sent: <line>` (exit 0). Without `orca` on PATH or without an address it prints
   `report: not sent (<why>): <the full command>` and exits 0. A failed send prints `report: send failed: <why>` and
@@ -451,7 +457,9 @@ factory-pipeline.py integrate plan.json --lock-only --repo <key> [--holder NAME]
     (it stays in the state directory on purpose; it never guards a merge): the stale directory is renamed away, then
     removed, and `mkdir` decides the next owner.
 - Merge, under the lock: `git -C <integration checkout> merge --no-ff --no-edit -m 'Merge task <id> into <topic>' <task branch>`.
-  The verb re-checks that the integration checkout is clean before the merge.
+  The verb re-checks that the integration checkout is clean before the merge. The merge has a 1800-second timeout;
+  a launch error, subprocess error or timeout aborts any pending merge, prints
+  `integrate: merge failed: <why> (<topic> unchanged)`, and exits 5.
 - Merge failed without a conflict (no `MERGE_HEAD`, for example a hook rejected the merge): the verb prints
   `integrate: merge failed: <git's last non-empty stderr line> (<topic> unchanged)` and exits 5. Fix the cause (the
   hook, the checkout) and run it again.

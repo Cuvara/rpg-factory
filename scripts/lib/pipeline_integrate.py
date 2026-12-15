@@ -331,11 +331,23 @@ def _merge(a, plan, reg, task, info, branch, head, home, h):
         if h.is_ancestor(path, head, f"refs/heads/{topic}"):
             print(f"integrate: {tid} @{head[:10]} is already in {topic}")
             return 0
-        merge = subprocess.run(["git", "-c", "core.quotePath=false", "-C", home, "merge", "--no-ff", "--no-edit",
-                                "-m", f"Merge task {tid} into {topic}", branch], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
-        # Clear the git helper's memo after the subprocess merge changes refs and merge state.
-        h.git(home, "update-index", "-q", "--refresh")
+        merge_error = None
+        try:
+            merge = subprocess.run(["git", "-c", "core.quotePath=false", "-C", home, "merge", "--no-ff", "--no-edit",
+                                    "-m", f"Merge task {tid} into {topic}", branch], capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=1800)
+        except (OSError, subprocess.SubprocessError) as e:  # includes TimeoutExpired
+            merge_error = " ".join(str(e).splitlines()) or type(e).__name__
+        finally:
+            # Clear the memo even when the subprocess fails after changing refs or merge state.
+            h.git(home, "update-index", "-q", "--refresh")
+        if merge_error is not None:
+            if h.git(home, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0]:
+                _, abort_rc = h.git(home, "merge", "--abort")
+                if abort_rc:
+                    print(f"integrate: merge --abort failed in {home}; resolve the merge before retrying")
+            print(f"integrate: merge failed: {merge_error} ({topic} unchanged)")
+            return 5
         merge_rc = merge.returncode
         if merge_rc:
             merging = h.git(home, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0]

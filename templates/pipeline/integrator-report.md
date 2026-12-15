@@ -1,3 +1,5 @@
+<PASS | BLOCKED>: <PR URL>, CI <green | red: failing check> | <failing suite or blocker>
+
 # Run report - <plan id> / <repo> (integration)
 
 Candidate SHA: <sha>   (`git rev-parse HEAD` in the QA tree: <sha> - equal | NOT_INDEPENDENT)

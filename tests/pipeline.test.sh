@@ -7963,6 +7963,33 @@ ichk "integrate: after a hook rejection the lock is released and no record is wr
 rm -f "$IR/.git/hooks/pre-merge-commit"
 expect "integrate: without the hook the same task integrates" 0 "^integrated t1 @${ISHA:0:10} into feat/ig-hk as [0-9a-f]{10}$" integrate "$IPL" --task t1
 
+# Merge subprocess errors must not escape with a traceback or leave an unfinished merge or held lock.
+# For timeout and SubprocessError, a real --no-commit merge leaves MERGE_HEAD before the injected error.
+for IMERR in launch subprocess timeout; do
+  int_fix "err-$IMERR"; int_plan "err-$IMERR"; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
+  IGOUT=$(python3 -B -c 'import runpy, subprocess, sys
+kind, script = sys.argv[1:3]
+real_run = subprocess.run
+def fail_merge(argv, *args, **kwargs):
+    if "merge" in argv and "--no-ff" in argv:
+        assert kwargs.get("timeout") == 1800, kwargs
+        if kind == "launch":
+            raise OSError(2, "launch denied by the test")
+        pending = real_run([*argv[:-1], "--no-commit", argv[-1]], *args, **kwargs)
+        assert pending.returncode == 0, pending.stderr
+        if kind == "timeout":
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        raise subprocess.SubprocessError("merge interrupted by the test")
+    return real_run(argv, *args, **kwargs)
+subprocess.run = fail_merge
+sys.argv = sys.argv[2:]
+runpy.run_path(script, run_name="__main__")' "$IMERR" "$P" integrate "$IPL" --task t1 2>&1); IGRC=$?
+  ichk "integrate: a merge $IMERR error exits 5" [ "$IGRC" = 5 ]
+  ichk "integrate: a merge $IMERR error reports the cause and unchanged topic" has_ere "$IGOUT" "^integrate: merge failed: .+ \(feat/ig-err-$IMERR unchanged\)$"
+  ichk "integrate: a merge $IMERR error leaves the topic unchanged, clean and not mid-merge" int_unchanged
+  ichk "integrate: a merge $IMERR error releases the lock and writes no integration record" [ ! -e "$(int_lock "err-$IMERR")" -a ! -e "$IGSTATE/ig-err-$IMERR/t1__integrated.json" ]
+done
+
 # an error while the lock directory is removed after a successful merge is a warning: the merge result (exit 0) stays.
 # The lock cleanup of this one run is made to fail from outside (shutil.rmtree of an integrate lock raises PermissionError).
 int_fix rm; int_plan rm; int_ok t1 "$ISHA"; IBEFORE=$(int_topic)
@@ -8124,8 +8151,9 @@ expect "integrator: the report is staged under the integrate lock (--lock-only)"
 expect "integrator: the report is committed under the integrate lock (--lock-only)" 0 "^.?.*factory-pipeline\.py.? integrate .*ig-ip\.json.* --lock-only --repo srv --holder integrator -- git commit -m .docs\(plans\): add run report for ig-ip. -- docs/plans/ig-ip/report\.md.?$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: deliver pr pushes the topic" 0 "^4\. deliver: pr authorizes pushing the topic: .git push -u origin feat/ig-ip.\. " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: deliver pr opens the PR with the gate's commands and watches CI" 0 "gh pr create \.\.\. --body-file docs/plans/ig-ip/report\.md.*gh pr checks <pr> --watch" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
-expect "integrator: step 5 records and sends the report of the integration repo" 0 "^5\. Record and send .*factory-pipeline\.py.? report .*ig-ip\.json.* --task integration:srv --sha <HEAD> --body-file docs/plans/ig-ip/report\.md --send. using the current integration HEAD" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: step 5 records PASS and sends the report of the integration repo" 0 "^5\. Record and send .*factory-pipeline\.py.? report .*ig-ip\.json.* --task integration:srv --sha <HEAD> --body-file docs/plans/ig-ip/report\.md --state PASS --send. using the current integration HEAD.*final PASS outcome" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: step 6 stops on any FAIL and sends BLOCKED naming the failing suite or blocker" 0 "^6\. On any FAIL \(QA, gate NOT READY, CI red, push/PR error\), stop immediately; .*--task integration:srv --sha <HEAD> --body-file docs/plans/ig-ip/report\.md --state BLOCKED --send.?, naming the failing suite or blocker" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the spec requires an outcome line before a BLOCKED report is sent" 0 "Fill the report's first line with BLOCKED and the failing suite or blocker before sending" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: never merge the PR, tag, force-push or remove a worktree" 0 "^Never merge the PR, tag, force-push or remove a worktree\. Write everything in English\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the spec carries the language line" 0 "^Language: write everything in English " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the spec carries the test environment line" 0 "^Test environment: set RPG_FACTORY_WORKSPACE=" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
@@ -8138,6 +8166,7 @@ expect "integrator: the integration QA tier command is the workspace tier agains
 expect "integrator: without deliver pr the push, PR and CI watch are skipped and the report says so" 0 "^4\. deliver is not pr: skip push, PR creation and CI watch and say so in the report\.$" dispatch "$IPN" --phase integrate --runner print
 refute "integrator: without deliver pr no push or PR command is printed" "git push|gh pr " dispatch "$IPN" --phase integrate --runner print
 expect "integrator: --placement child is an Orca child of the integration checkout at its HEAD" 0 "worktree: new-child +base: $IHEAD +\(Orca child of .*ig-ip\)$" dispatch "$IPL" --phase integrate --placement child --runner print
+expect "integrator: the run lead removes an integrator child after the report" 0 "The run lead removes the integrator's child worktree after the report \(status lists it\); the integrator never removes it" dispatch "$IPL" --phase integrate --placement child --runner print
 ichk "integrator: dispatch (shared and child, print) creates no worktree" [ "$(git -C "$IR" worktree list)" = "$IWT" ]
 gi "$IR" checkout -q main
 expect "integrator: the topic checked out nowhere is exit 1 and creates nothing" 1 "integrate phase: no worktree of .* has the integration branch feat/ig-ip checked out" dispatch "$IPL" --phase integrate --runner print
@@ -8176,6 +8205,17 @@ ichk "report --send: the long summary is cut, the ' (details: status)' suffix st
 ichk "report --send: the argv body is the same line, at most 200 characters" jq -e --arg line "$IGLINE" '.[9] == $line and (.[9] | length) <= 200' "$IG_ORCA_LOG"
 
 # the integration and run-lead targets
+: > "$IG_ORCA_LOG"
+for IRESULT in PASS BLOCKED; do
+  if [ "$IRESULT" = PASS ]; then IOUTCOME="PASS: https://github.com/example/project/pull/1, CI green"
+  else IOUTCOME="BLOCKED: CI red: ci-ok | tests/pipeline.test.sh failed"; fi
+  printf '%s\n\n# Run report - ig-ip / srv (integration)\n\nDetails follow.\n' "$IOUTCOME" > "$TMP/ig-outcome-report.md"
+  : > "$IG_ORCA_LOG"
+  PATH="$IGWITH:$PATH" pp report "$IPL" --task integration:srv --sha "$ISHA" --body-file "$TMP/ig-outcome-report.md" --state "$IRESULT" --send
+  ichk "report --send: an integration outcome file ($IRESULT) is recorded and sent" [ "$RC" = 0 ]
+  ig_sent "report --send: the integration summary carries the $IRESULT outcome, PR/CI state or failing check" run:R7 "ig-ip/integration:srv $IRESULT" "ig-ip/integration:srv $IRESULT @$H10: $IOUTCOME (details: status)"
+  ichk "report --send: the integration record holds the $IRESULT outcome as its summary" jq -e --arg outcome "$IOUTCOME" --arg state "$IRESULT" '.state == $state and .summary == $outcome' "$IGSTATE/ig-ip/integration_srv__lead-report.json"
+done
 : > "$IG_ORCA_LOG"
 expect "report: --task integration:srv is recorded as a report of the repo" 0 "^recorded lead report for integration:srv at $H10: .*integration_srv__lead-report\.json$" report "$IPL" --task integration:srv --sha "$ISHA" --body "integration QA PASS, gate READY" --state BLOCKED
 ichk "report: the integration report holds plan, task, sha, summary, body and state" \
