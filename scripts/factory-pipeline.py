@@ -72,6 +72,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         lines and sections) live in the spec, which the file name's digest covers (two dispatches differing only in a
         note write two spec files).
   dispatch ... [--note TEXT]... [--note-file FILE]...
+        Every valid dispatch atomically records the absolute plan path under
+        <state dir>/pipeline/<plan id>/plan-path for the read-only board.
         --note TEXT (whitespace collapsed) and RPG_FACTORY_SESSION_NOTE become "Session note:" lines of the spec;
         --note-file FILE (repeatable) adds the file's text verbatim as its own "Session note file <path>:" section
         (nothing collapsed, so parentheses, quotes, & | and newlines survive). A missing, unreadable or blank file
@@ -80,6 +82,14 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         replacement lead: append the branch tip, previous lead report, newest five subtask reports, recorded subtask
         implementers and uncommitted paths to the lead spec. Requires an existing task worktree (main checkout in a
         no-worktree repo). Verdicts and fix round carry over. Other phases: exit 2; missing worktree: exit 1.
+  dispatch <plan.json> --phase run-lead [--resume] [--report-to OWNER_RUN] [--runner orca|agent|print]
+        launch a fresh run lead in the existing integration checkout; no --task or task placement options.
+        --resume includes the last run-lead report; --report-to records its owner destination.
+  board [--json] [--all]
+        read-only board of recorded plan paths: run, phase counts, next action/owner, blockers, PR/CI and report age.
+        Plans whose after-merge cleanup is CLEAN are hidden unless --all. No network commands.
+  status <plan.json> --brief
+        one line per task: id, phase, next owner and shortened action, then Context; excludes --json.
   dispatch ... [--grade light|standard|heavy] [--model ID] [--effort LEVEL] [--agent ID]   (every phase, and planner)
         every session resolves through the step routes (registry pipeline.models.routes plus the personal routing file
         and override, lib/model_policy.py resolve_step) over the agents available now: the first chain entry whose
@@ -503,6 +513,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.append(os.path.join(HERE, "lib"))
 import fstate  # noqa: E402
+import pipeline_board  # noqa: E402
 import pipeline_route as pr  # noqa: E402
 import model_policy  # noqa: E402
 import subagent_policy  # noqa: E402
@@ -3244,8 +3255,8 @@ def dispatch_integrator(a, reg, plan, pipe):
 
 
 def cmd_dispatch(a, reg):
-    if a.resume and a.phase != "lead":
-        die("--resume goes only with --phase lead")
+    if a.resume and a.phase not in ("lead", "run-lead"):
+        die("--resume goes only with --phase lead or run-lead")
     session_notes(a)  # reject empty --note even when no spec is written
     session_note_files(a)  # reject a missing, unreadable or blank --note-file before anything is written or printed
     resolve_runner(a)
@@ -3256,6 +3267,7 @@ def cmd_dispatch(a, reg):
     v = validate(plan, reg)
     if v["errors"]:
         die("plan is invalid; run `validate` first: " + v["errors"][0], 1)
+    pipeline_board.record_plan_path(plan)
     try:
         a.policy = model_policy.load_for_plan(reg, plan)
     except model_policy.PolicyError as e:
@@ -3264,8 +3276,8 @@ def cmd_dispatch(a, reg):
     a.plan_id = plan.get("id")
     if a.paths and a.phase != "implement":
         die("--paths (the subtask's paths) goes with --phase implement")
-    if a.report_to is not None and a.phase not in ("lead", "integrate"):
-        die("--report-to (the run lead's Orca run id) goes with --phase lead or integrate")
+    if a.report_to is not None and a.phase not in ("lead", "integrate", "run-lead"):
+        die("--report-to goes with --phase lead, integrate or run-lead")
     if a.report_to is not None and not run_id(a.report_to):
         die("--report-to needs a non-empty Orca run id")
     if a.step is not None and a.step not in DISPATCH_STEPS.get(a.phase, ()):
@@ -3274,6 +3286,13 @@ def cmd_dispatch(a, reg):
             "integrate: integrate)")
     if a.fix_round is not None and (a.phase != "implement" or a.fix_round not in range(FIX_ROUNDS + 1)):
         die(f"--fix-round N goes with --phase implement, N 0 to {FIX_ROUNDS}")
+    if a.phase == "run-lead":
+        helpers = SimpleNamespace(repo_info=repo_info, worktree_for=worktree_for, git=git, die=die,
+                                  dispatch_route=dispatch_route, plan_report_summary=plan_report_summary,
+                                  pipeline_argv=pipeline_argv, with_session_lines=with_session_lines,
+                                  emit_lead_handoff=emit_lead_handoff, orca_prompt=orca_prompt,
+                                  session_model=session_model, emit=emit)
+        return pipeline_board.dispatch_run_lead(a, reg, plan, pipe, helpers)
     if a.phase == "integrate":
         return dispatch_integrator(a, reg, plan, pipe)
     if not a.task:
@@ -6775,19 +6794,27 @@ def cmd_routing(a, reg):
     return 0
 
 
+def cmd_board(a, reg):
+    helpers = SimpleNamespace(read_plan=read_plan, validate=validate, status=status, cleanup=cleanup,
+                              verdict_dir=verdict_dir, report_addresses=report_addresses)
+    return pipeline_board.print_board(reg, helpers, a.json, a.all)
+
+
 def cmd_status(a, reg):
+    if a.brief and a.json:
+        die("--brief and --json are mutually exclusive")
     plan = read_plan(a.plan, reg)
     plan["_path"] = a.plan
     pipe = settings(reg)
     tasks = plan.get("tasks") if isinstance(plan.get("tasks"), list) else []
     # a task without an id (an INVALID plan) is still shown: status reports the error, never a traceback
-    models = status_models(plan, reg, pipe, [t for t in tasks if isinstance(t, dict)])
-    if not a.json:
+    models = status_models(plan, reg, pipe, [t for t in tasks if isinstance(t, dict)]) if not a.brief else {}
+    if not a.json and not a.brief:
         for tid, roles in models.items():
             for role, model in roles.items():
                 print(f"model: {tid} {role} -> {model['agent']} {model['why']}")
     widenings = valid_widenings(plan, reg)
-    for entry in widenings:
+    for entry in widenings if not a.brief else []:
         print("model scope widening: " + model_policy.widening_text(entry), file=sys.stderr if a.json else sys.stdout)
     out = status(plan, reg, a.orca_run)
     if a.json:
@@ -6809,6 +6836,12 @@ def cmd_status(a, reg):
         for line in slot_lines(slots) + left_slot_lines(left):
             print("Slots: " + line, file=sys.stderr)
         # no Context line with --json (stdout or stderr): callers capture `status --json 2>&1` and parse it
+        return 0 if out["valid"] else 1
+    if a.brief:
+        for row in out["tasks"]:
+            owner, action = pipeline_board.next_action(row) if row.get("next") else ("-", "-")
+            print(f"{row['id']} {row['phase']} {owner} {action}")
+        print("Context: " + context_line(reg))
         return 0 if out["valid"] else 1
     print(f"Pipeline {out['plan']} on {out['topic']}" + ("" if out["valid"] else "  INVALID"))
     for e in out["errors"]:
@@ -7580,7 +7613,7 @@ def main():
         if name == "dispatch":
             d.add_argument("plan")
             d.add_argument("--task")
-            d.add_argument("--phase", required=True, choices=("lead", "implement", "review", "qa", "verify", "integrate"))
+            d.add_argument("--phase", required=True, choices=("lead", "implement", "review", "qa", "verify", "integrate", "run-lead"))
             d.add_argument("--sha")
             d.add_argument("--paths", nargs="+")
             d.add_argument("--report-to")
@@ -7670,7 +7703,11 @@ def main():
     st = sub.add_parser("status", parents=[common])
     st.add_argument("plan")
     st.add_argument("--json", action="store_true")
+    st.add_argument("--brief", action="store_true")
     st.add_argument("--orca-run", action="append", default=[], metavar="RUN_ID")
+    bd = sub.add_parser("board", parents=[common], help="read-only board of recorded pipeline plans")
+    bd.add_argument("--json", action="store_true")
+    bd.add_argument("--all", action="store_true")
     c = sub.add_parser("cleanup", parents=[common])
     c.add_argument("plan")
     c.add_argument("--json", action="store_true")
@@ -7722,7 +7759,7 @@ def main():
     try:
         return {"agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
                 "dispatch": cmd_dispatch, "subplan": cmd_subplan, "verdict": cmd_verdict, "gate": cmd_gate, "cleanup": cmd_cleanup,
-                "status": cmd_status, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
+                "status": cmd_status, "board": cmd_board, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
                 "orca-wait": cmd_orca_wait, "routing": cmd_routing, "context": cmd_context, "cost": cmd_cost}[a.cmd](a, reg)
     finally:
         _GIT_MEMO_ON = False
