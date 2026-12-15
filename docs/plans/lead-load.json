@@ -77,22 +77,28 @@
       "paths": [
         "scripts/factory-pipeline.py",
         "scripts/lib/pipeline_integrate.py",
+        "scripts/lib/model_policy.py",
         "registry/core.json",
         "registry.json",
+        "docs/registry.schema.json",
         "skills/delivery/pipeline-defaults.json",
         "templates/pipeline/integrator-report.md",
         "docs/pipeline-cli.md",
         "docs/schemas/pipeline-status.schema.json",
         "tests/pipeline.test.sh",
-        "changelog.d/integrator-phase.md"
+        "changelog.d/integrator-phase.md",
+        "tests/model-policy.test.py",
+        "skills/delivery/references/delivery.md"
       ],
       "exclusions": [],
       "deps": [
-        "integrate-verb"
+        "integrate-verb",
+        "lead-policy"
       ],
       "checks": [
         "tests/pipeline.test.sh",
-        "tests/check-registry.test.sh"
+        "tests/check-registry.test.sh",
+        "tests/model-policy.test.py"
       ],
       "acceptance": [
         "dispatch --phase integrate starts one integrator session only after every task is integrated, on the new model step integrate",

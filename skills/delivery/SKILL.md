@@ -16,10 +16,13 @@ repos, the `unity-test` resource, registry repos) and calls this skill for the g
 
 ## Roles
 
-Two levels. The main session is the **run lead**: it plans, dispatches, integrates, runs integration QA, gates and
-reports, and never edits task files (except in a tier XS task). One **task lead** per task (none in tier XS) works in
-that task's worktree: it writes the subplan, starts one short, fresh sub-session per subtask, has the result verified
-once (review, then tests), and commits or merges. A dispatched session follows its spec and never merges or pushes. Policy: [references/delivery.md](references/delivery.md) section 1.
+Two levels. The main session of a plan is its **run lead** (one plan per run lead): it plans, dispatches task leads,
+decides escalations, polls `status --brief`, dispatches the integrator, cleans up and reports, and never edits task
+files (except in a tier XS task). One **task lead** per task (none in tier XS) works in that task's worktree: it writes
+the subplan, starts one short, fresh sub-session per subtask, has the result verified once (review, then tests),
+commits, and integrates its own branch with `integrate`. One fresh **integrator** session per plan runs integration
+QA, the gate, the PR and the CI watch. A dispatched session follows its spec and never merges into a
+protected branch; only the integrator pushes, the topic only, with `deliver: pr`. Policy: [references/delivery.md](references/delivery.md) section 1.
 
 ## Flow
 
@@ -33,10 +36,10 @@ and flags: `${CLAUDE_PLUGIN_ROOT}/docs/pipeline-cli.md`):
 2. **Plan** - step 2: write `plan.json` (`${CLAUDE_PLUGIN_ROOT}/docs/schemas/pipeline-plan.schema.json`), `validate` it.
 3. **Task lead, subplan, implement** - step 3: `dispatch --phase lead`, then the task lead's `subplan` and `--phase implement`.
 4. **Verify** - step 4: one `dispatch --phase verify` session per candidate, then `verdict --phase verify`.
-5. **Integrate** - step 5 (checklist: section 7).
-6. **Integration QA** - step 6.
-7. **READY_FOR_PR** - step 7: `gate plan.json`.
-8. **PR** - step 8: only when the user asked for `deliver: pr`.
+5. **Integrate** - step 5: the task lead runs `integrate` (preconditions: section 7).
+6. **Integration QA** - step 6: the integrator session (`dispatch --phase integrate`, once every task is integrated).
+7. **READY_FOR_PR** - step 7: the integrator runs `gate plan.json`.
+8. **PR** - step 8: the integrator, only when the plan says `deliver: pr`.
 9. **Cleanup and report** - step 9 (section 8): `cleanup plan.json` until CLEAN.
 
 Resume with `status plan.json` (it re-derives progress from git and the verdicts) and continue at the first open step;
