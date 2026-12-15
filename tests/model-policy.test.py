@@ -34,7 +34,7 @@ SAMPLE_PATH = os.path.join(ROOT, "tests", "fixtures", "model-policy", "routing-s
 with open(SAMPLE_PATH, encoding="utf-8") as fh:
     SAMPLE = json.load(fh)
 
-STEPS = ("lead", "planner", "explore", "mechanical", "impl", "impl-risk", "ui-draft", "qa", "qa-risk",
+STEPS = ("lead", "integrate", "planner", "explore", "mechanical", "impl", "impl-risk", "ui-draft", "qa", "qa-risk",
          "fix-1", "fix-1-risk", "fix-2", "fix-2-risk", "review", "ui-review")
 AGENTS = ("claude", "codex")
 LEAD_CHAIN = [{"agent": "claude", "model": "claude-opus-5-5", "effort": "medium"},
@@ -42,6 +42,8 @@ LEAD_CHAIN = [{"agent": "claude", "model": "claude-opus-5-5", "effort": "medium"
 EXPECTED_ROUTES = {
     "lead": {"use": "Task lead and run lead sessions: plan the task, dispatch sessions, record verdicts, integrate",
              "chain": LEAD_CHAIN},
+    "integrate": {"use": "Integrator session: integration QA, gate, run report, PR and CI watch of one repo",
+                  "chain": LEAD_CHAIN},
     "planner": {"use": "Plan authoring before any task is dispatched", "chain": LEAD_CHAIN},
 }
 for _step in STEPS:
@@ -138,7 +140,7 @@ models = REG["pipeline"]["models"]
 expect("registry routes list every step in STEPS order", list(models.get("routes", {})) == list(STEPS),
        list(models.get("routes", {})))
 for step in STEPS:
-    expect(f"registry route {step} matches the sample (lead and planner: the design)",
+    expect(f"registry route {step} matches the sample (lead, integrate and planner: the design)",
            models.get("routes", {}).get(step) == EXPECTED_ROUTES[step], models.get("routes", {}).get(step))
 expect("registry scope is widened to every route model and effort", models.get("scope") == EXPECTED_SCOPE,
        models.get("scope"))
@@ -150,6 +152,14 @@ expect("registry token_weights", models.get("token_weights") == {"in": 1, "cache
 expect("registry has no profiles", "profiles" not in models)
 expect("registry has no runner (only a routing file sets one)", "runner" not in models)
 dmodels = DEFAULTS["pipeline"]["models"]
+expect("pipeline-defaults.json routes list every step in STEPS order", list(dmodels.get("routes", {})) == list(STEPS),
+       list(dmodels.get("routes", {})))
+with open(os.path.join(ROOT, "docs", "registry.schema.json"), encoding="utf-8") as fh:
+    schema_routes = json.load(fh)["properties"]["pipeline"]["properties"]["models"]["properties"]["routes"]
+expect("registry schema requires every route in STEPS order", schema_routes["required"] == list(STEPS),
+       schema_routes["required"])
+expect("registry schema route properties follow STEPS order", list(schema_routes["properties"]) == list(STEPS),
+       list(schema_routes["properties"]))
 for key in ("scope", "routes", "lead", "prices", "token_weights", "agent_tool_alias", "default_grade", "rubric"):
     expect(f"pipeline-defaults.json mirrors registry pipeline.models.{key}", dmodels.get(key) == models.get(key),
            dmodels.get(key))
@@ -258,6 +268,7 @@ for args, kwargs, want in (
     (("subagent",), {}, "explore"),
     (("subagent",), {"grade": "heavy"}, "explore"),
     (("lead",), {}, "lead"),
+    (("integrate",), {}, "integrate"),
     (("planner",), {}, "planner"),
     (("fix",), {"fix_round": 1}, "fix-1"),
     (("fix",), {"fix_round": 1, "grade": "heavy"}, "fix-1-risk"),

@@ -40,6 +40,8 @@ after the verb) reads `skills/delivery/pipeline-defaults.json` instead of the re
   integration QA"), and when a task owns code or test paths (not only prose) but its `checks` name no test suite
   ("checks name no test suite; name the suites that test the changed behaviour (task QA runs only them with
   `--within`)"). A scoped `tests/run-all.sh --affected ... --within <suites>` check counts as naming them.
+- Task IDs `run-lead` and `integration_<repo>` are reserved when they would share a report record with the run lead
+  or an integration target. Repo keys in `repos` count even when no task uses them; keys are sanitized as record names.
 - `subplan validate subplan.json` (format: `docs/schemas/pipeline-subplan.schema.json`) prints OK when every
   subtask path is repo-relative (no absolute or `..` path),
   inside the task's owned paths and outside its exclusions, overlapping subtasks are ordered by deps, there is no
@@ -267,7 +269,8 @@ step whose agent is available and in scope. `routing show` prints what each step
   - `--task integration:<repo> --phase integrate`: step `integrate` (the integrator session: integration QA, gate,
     run report, PR and CI watch of one repo). Its route (registry `pipeline.models.routes.integrate`, mirrored in
     `skills/delivery/pipeline-defaults.json` so `--registry none` works) is the chain of `lead`: claude
-    `claude-opus-5-5` medium, then codex `gpt-6.1-sol` high. `--step` does not apply to it.
+    `claude-opus-5-5` medium, then codex `gpt-6.1-sol` high. It avoids the implementers' family when every task of
+    the repo has the same one, as integration QA does. `--step` does not apply to it.
 - `--step mechanical|impl|impl-risk|ui-draft|review|ui-review|qa|qa-risk` sets the session's step: implement takes
   `mechanical`, `impl`, `impl-risk` or `ui-draft`, review and verify `review` or `ui-review`, qa `qa` or `qa-risk`;
   another phase or a step that does not fit the phase is a usage error (exit 2). The optional task field `step`
@@ -846,7 +849,7 @@ Both are read-only and dispatch nothing. The policy sources are those of "Model 
 
 The model policy is delivery.md section 10 "Model choice"; these are its flags and runners.
 
-- **Routes.** `models.routes` names per step (`lead`, `planner`, `explore`, `mechanical`, `impl`, `impl-risk`,
+- **Routes.** `models.routes` names per step (`lead`, `integrate`, `planner`, `explore`, `mechanical`, `impl`, `impl-risk`,
   `ui-draft`, `qa`, `qa-risk`, `fix-1`, `fix-1-risk`, `fix-2`, `fix-2-risk`, `review`, `ui-review`) a `use` and a
   `chain` of `{agent, model, effort}` entries: the first is the default, the rest are fallbacks taken in order when
   an agent is unavailable or avoided. The models and efforts live in the registry, not here: `routing show` prints
