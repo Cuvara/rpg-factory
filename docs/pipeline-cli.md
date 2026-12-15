@@ -794,8 +794,10 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
 - Plans: every `<state dir>/pipeline/<plan id>/plan-path` (`_planner` skipped; see "dispatch", plan-path record). A
   path that no longer exists is skipped and counted: `skipped N plan path(s) no longer on disk` on stderr.
 - An unreadable or invalid plan prints `<plan id or directory name>  INVALID  <first error>` and the board goes on.
-- Without `--all`, a plan whose `cleanup --after-merge` state is CLEAN (merged into the base and nothing left) is
-  hidden. The header says so: `Board: <n> plan(s) (<m> done hidden; --all shows them)`. `--all` lists them too.
+- Without `--all`, a plan is hidden only when its `cleanup --after-merge` state is CLEAN and its verdict directory
+  contains a saved task, integration or run-lead report or verdict (`*__lead-report.json`, `*__review.json` or
+  `*__qa.json`). A never-started plan with no such record stays visible even when cleanup is CLEAN. The header says
+  `Board: <n> plan(s) (<m> done hidden; --all shows them)`. `--all` lists hidden plans too.
 - One line per plan, fields separated by two spaces:
   `<plan id>  run <run lead Run id or ->  <phase counts>  next: <owner>: <action>  blockers <n>  <PR/CI>  age <age>`
   - `run`: the run lead's Orca Run from `report-to.json` (`run_lead`, see "report"). Without it, the raw

@@ -91,24 +91,24 @@ wait_out=$(bash "$ROOT/tests/orca-wait.test.sh" 2>&1); wait_rc=$?
 if [ "$wait_rc" -eq 0 ]; then
   ok "$(tail -n 1 <<<"$wait_out")"
 else no "orca-wait suite (rc=$wait_rc)"; nested_failure_report "$wait_rc" "$wait_out" | sed 's/^/      /'; fi
-# The brief waiter prints one compact row per message and never exposes message bodies.
+# The brief waiter prints UTF-8 subjects even when Python inherits a cp1252 output encoding.
 BRIEF_BIN="$TMP/brief-bin"; mkdir -p "$BRIEF_BIN"
 cat > "$BRIEF_BIN/orca" <<'SH'
 #!/usr/bin/env bash
-printf '{"ok":true,"result":{%s"messages":[{"id":"msg-1","type":"worker_done","from":"run:17","subject":"first task","body":"private body one"},{"id":"msg-2","type":"question","sender":"run:18","subject":"second task","body":"private body two"}]}}\n' "${BRIEF_DELIVERY:+\"deliveryId\":\"$BRIEF_DELIVERY\",}"
+printf '{"ok":true,"result":{%s"messages":[{"id":"msg-1","type":"worker_done","from":"run:17","subject":"first task","body":"private body one"},{"id":"msg-2","type":"question","sender":"run:18","subject":"second task \\u2603","body":"private body two"}]}}\n' "${BRIEF_DELIVERY:+\"deliveryId\":\"$BRIEF_DELIVERY\",}"
 SH
 chmod +x "$BRIEF_BIN/orca"
-brief_out=$(PATH="$BRIEF_BIN:$PATH" RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
+brief_out=$(PATH="$BRIEF_BIN:$PATH" PYTHONIOENCODING=cp1252 RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
 if [ "$brief_rc" -eq 0 ] && [ "$(wc -l <<<"$brief_out")" -eq 2 ] \
   && grep -qx 'worker_done  run:17  first task  msg-1' <<<"$brief_out" \
-  && grep -qx 'question  run:18  second task  msg-2' <<<"$brief_out" \
+  && grep -qx $'question  run:18  second task \u2603  msg-2' <<<"$brief_out" \
   && ! grep -q 'private body' <<<"$brief_out"; then
   ok "--brief prints one body-free line per delivered message"
 else no "--brief output contract (rc=$brief_rc)" "$brief_out"; fi
-brief_out=$(PATH="$BRIEF_BIN:$PATH" BRIEF_DELIVERY=legacy-batch RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
+brief_out=$(PATH="$BRIEF_BIN:$PATH" BRIEF_DELIVERY=legacy-batch PYTHONIOENCODING=cp1252 RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
 if [ "$brief_rc" -eq 0 ] && [ "$(wc -l <<<"$brief_out")" -eq 3 ] \
   && grep -qx 'worker_done  run:17  first task  msg-1' <<<"$brief_out" \
-  && grep -qx 'question  run:18  second task  msg-2' <<<"$brief_out" \
+  && grep -qx $'question  run:18  second task \u2603  msg-2' <<<"$brief_out" \
   && [ "$(tail -n 1 <<<"$brief_out")" = 'delivery legacy-batch' ] \
   && ! grep -q 'private body' <<<"$brief_out"; then
   ok "--brief preserves an older Orca deliveryId as the final delivery line"

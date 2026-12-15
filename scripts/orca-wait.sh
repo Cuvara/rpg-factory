@@ -204,6 +204,7 @@ PY
       if [ "$brief" -eq 1 ]; then
         python3 -B - "$response" <<'PY'
 import json, sys
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 with open(sys.argv[1], 'rb') as f:
     obj = json.loads(f.read(1048577))

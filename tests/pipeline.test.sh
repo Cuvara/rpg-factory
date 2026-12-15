@@ -8317,7 +8317,7 @@ bd_plan() {
 bd_files() { find "$RPG_FACTORY_STATE_DIR" -type f -printf '%p %s %T@\n' 2>/dev/null | sort; }
 
 # the plans: bd-done (its topic is merged into main and deleted: nothing left), bd-live (two tasks, topic checked out),
-# bd-nock (no checkout of the topic), bd-nock2 (the topic branch exists but is checked out nowhere), bd-gone and bd-bad
+# bd-nock (never started: no topic or task branch or report), bd-nock2 (topic exists but is checked out nowhere), bd-gone and bd-bad
 bd_repo bd-done feat/bd-done; echo x > "$TMP/bd-done/x"; gi "$TMP/bd-done" add -A; gi "$TMP/bd-done" commit -qm x
 gi "$TMP/bd-done" checkout -q main; gi "$TMP/bd-done" merge -q --ff-only feat/bd-done; gi "$TMP/bd-done" branch -q -d feat/bd-done
 bd_repo bd-live feat/bd-live; bd_repo bd-nock; bd_repo bd-nock2; git -C "$TMP/bd-nock2" branch feat/bd-nock2
@@ -8447,13 +8447,22 @@ bchk "plan-path: recorded by the refused run-lead dispatch" pathrec "$BDP/bd-noc
 bd_run validate "$TMP/bd-gone.json"
 bchk "plan-path: validate records none" [ ! -e "$BDP/bd-gone/plan-path" ]
 
-# board, stage 1: bd-live has nothing started, bd-done is merged and has nothing left
-bd_out "board: the plan with nothing left is hidden, and the header counts it" 0 '^Board: 1 plan\(s\) \(1 done hidden; --all shows them\)$' board
+# A completed plan keeps its report after its merged topic branch is deleted.
+BD_DONE_SHA=$(git -C "$TMP/bd-done" rev-parse main)
+bd_run report "$TMP/bd-done.json" --task t1 --sha "$BD_DONE_SHA" --body "task completed before cleanup"
+bchk "board fixture: the done plan has a task report" [ "$BDRC" = 0 ]
+
+# board, stage 1: three recorded plans: bd-live and never-started bd-nock visible, bd-done hidden
+bd_out "board: the completed plan with nothing left is hidden, and the header counts it" 0 '^Board: 2 plan\(s\) \(1 done hidden; --all shows them\)$' board
 bd_no "board: the done plan has no line without --all" '^bd-done '
+bd_out "board: a never-started plan stays visible without --all even when cleanup is CLEAN" 0 \
+  '^bd-nock  run -  pending 1  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age -$' board
+bd_run board --json
+bd_json "board --json: the never-started plan is CLEAN but visible without reports" '.plans[] | select(.plan == "bd-nock") | .cleanup == "CLEAN" and .newest_report_at == null and .age_seconds == null'
 bd_out "board: a plan with nothing started: run lead run, pending count, run-lead owner dispatching the first task, no blockers, no report, no age" 0 \
   '^bd-live  run RL7  pending 2  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age -$' board
-bd_out "board --all: also lists the done plan, and the header drops the hidden count" 0 '^Board: 2 plan\(s\)$' board --all
-bd_out "board --all: the done plan has no run lead run" 0 '^bd-done  run -  pending 1  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age -$' board --all
+bd_out "board --all: also lists the done plan, and the header drops the hidden count" 0 '^Board: 3 plan\(s\)$' board --all
+bd_out "board --all: the done plan has no run lead run but retains its report age" 0 '^bd-done  run -  pending 1  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age [0-9]+[smhd]$' board --all
 
 # board, stage 2: bd-live in flight: t1 reviewed with a FAIL, a lead report, an integration report, a run-lead report
 git -C "$TMP/bd-live" worktree add -q -b feat/bd-live-t1 "$TMP/bd-live-t1" feat/bd-live
@@ -8471,7 +8480,7 @@ bchk "status --brief: a pending task's lead dispatch belongs to the run lead" ha
 
 # board --json: the schema fields
 bd_run board --json
-bd_json "board --json: schema, hidden and skipped_paths" '.schema == "rpg-factory.pipeline-board/1" and .hidden == 1 and .skipped_paths == 0 and (.plans | length) == 1'
+bd_json "board --json: schema, hidden and skipped_paths" '.schema == "rpg-factory.pipeline-board/1" and .hidden == 1 and .skipped_paths == 0 and (.plans | length) == 2'
 bd_json "board --json: plan, path, topic, run_lead, validity" '.plans[0] | .plan == "bd-live" and .topic == "feat/bd-live" and .run_lead == "RL7" and .valid == true and .error == null and (.path | endswith("bd-live.json"))'
 bd_json "board --json: phases holds a count for every phase" '.plans[0].phases == {"pending": 1, "implementing": 0, "candidate": 0, "reviewed": 1, "integrated": 0, "qa": 0}'
 bd_json "board --json: next has owner, action and the full command" '.plans[0].next | .owner == "task lead" and .action == "dispatch --task t1 --phase lead" and (.command | contains("--task t1 --phase lead"))'
@@ -8480,7 +8489,7 @@ bd_json "board --json: integration is the newest integration report record" '.pl
 bd_json "board --json: newest_report_at is an ISO time and age_seconds a small number" '.plans[0] | (.newest_report_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) and (.age_seconds | type) == "number" and .age_seconds >= 0 and .age_seconds < 3600'
 bd_json "board --json: cleanup is LEFTOVER while the plan has its worktrees" '.plans[0].cleanup == "LEFTOVER"'
 bd_run board --json --all
-bd_json "board --json --all: shows the done plan, cleanup CLEAN, no run lead, no age, hidden 0" '.hidden == 0 and (.plans | length) == 2 and (.plans[] | select(.plan == "bd-done") | .cleanup == "CLEAN" and .valid == true and .newest_report_at == null and .age_seconds == null and .integration == null and .phases.pending == 1 and (.run_lead == "-" or .run_lead == null))'
+bd_json "board --json --all: shows the done plan, cleanup CLEAN, saved report age, no run lead, hidden 0" '.hidden == 0 and (.plans | length) == 3 and (.plans[] | select(.plan == "bd-done") | .cleanup == "CLEAN" and .valid == true and (.newest_report_at | type) == "string" and (.age_seconds | type) == "number" and .age_seconds >= 0 and .integration == null and .phases.pending == 1 and (.run_lead == "-" or .run_lead == null))'
 
 # the board is read-only: no write into the state dir, no repo change, no network git command
 bd_files > "$TMP/bd-files.before"; BDGIT=$(git -C "$TMP/bd-live" status --porcelain; git -C "$TMP/bd-live-t1" status --porcelain)
@@ -8497,11 +8506,11 @@ bd_run dispatch "$TMP/bd-bad.json" --task t1 --phase lead --runner print
 rm -f "$TMP/bd-gone.json"; printf '{ not json' > "$TMP/bd-bad.json"
 bd_out "board: a plan whose file is gone is skipped, one unreadable plan is one INVALID line, the board exits 0" 0 '^bd-bad  INVALID  .+$' board
 bchk "board: the skipped path is reported on stderr" has_ere "$BDERR" '^skipped 1 plan path\(s\) no longer on disk$'
-bchk "board: the header counts the INVALID plan and the hidden done plan" has_ere "$BDOUT" '^Board: 2 plan\(s\) \(1 done hidden; --all shows them\)$'
+bchk "board: the header counts the INVALID plan and the hidden done plan" has_ere "$BDOUT" '^Board: 3 plan\(s\) \(1 done hidden; --all shows them\)$'
 bchk "board: the other plan keeps its line" has_ere "$BDOUT" '^bd-live  run RL7  '
 bd_no "board: the missing plan has no line" '^bd-gone '
 bd_run board --json
-bd_json "board --json: skipped_paths 1 and the bad plan is an entry with valid false and an error" '.skipped_paths == 1 and (.plans | length) == 2 and (.plans[] | select(.plan == "bd-bad") | .valid == false and (.error | length) > 0 and .next.owner == "-")'
+bd_json "board --json: skipped_paths 1 and the bad plan is an entry with valid false and an error" '.skipped_paths == 1 and (.plans | length) == 3 and (.plans[] | select(.plan == "bd-bad") | .valid == false and (.error | length) > 0 and .next.owner == "-")'
 
 # dispatch --phase run-lead: a launch in the integration checkout
 bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print

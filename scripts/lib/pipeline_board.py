@@ -229,6 +229,16 @@ def _integration(out):
     return rec, line
 
 
+def _has_run(plan, h):
+    """A clean plan is done only after it has a saved report or verdict."""
+    try:
+        with os.scandir(h.verdict_dir(plan)) as entries:
+            return any(entry.is_file() and entry.name.endswith(("__lead-report.json", "__review.json", "__qa.json"))
+                       for entry in entries)
+    except OSError:
+        return False
+
+
 def board(reg, h, all_plans=False):
     """Scan recorded plans and return JSON-ready rows plus hidden/missing counts."""
     base = os.path.join(fstate.persistent(), "pipeline")
@@ -260,7 +270,7 @@ def board(reg, h, all_plans=False):
                 if validation["errors"]:
                     raise ValueError(validation["errors"][0])
                 cleanup = h.cleanup(plan, local_reg, None, after_merge=True)
-                if not all_plans and cleanup.get("state") == "CLEAN":
+                if not all_plans and cleanup.get("state") == "CLEAN" and _has_run(plan, h):
                     hidden += 1
                     continue
                 out = h.status(plan, local_reg)
