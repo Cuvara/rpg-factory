@@ -21,7 +21,8 @@
 # delivery that arrives after the parent died is saved to <lock>.orphan.<pid>.json and named on stderr);
 # 130 INT; 143 TERM.
 set -uo pipefail
-run= timeout=60000 types=worker_done,escalation,question,status stall_poll=180000 stall_ms=600000 brief=0
+run= timeout=60000 types=worker_done,escalation,question,status stall_poll=180000 stall_ms=600000
+brief=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --brief) brief=1; shift ;;

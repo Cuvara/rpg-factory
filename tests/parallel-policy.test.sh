@@ -98,14 +98,14 @@ cat > "$BRIEF_BIN/orca" <<'SH'
 printf '{"ok":true,"result":{%s"messages":[{"id":"msg-1","type":"worker_done","from":"run:17","subject":"first task","body":"private body one"},{"id":"msg-2","type":"question","sender":"run:18","subject":"second task \\u2603","body":"private body two"}]}}\n' "${BRIEF_DELIVERY:+\"deliveryId\":\"$BRIEF_DELIVERY\",}"
 SH
 chmod +x "$BRIEF_BIN/orca"
-brief_out=$(PATH="$BRIEF_BIN:$PATH" PYTHONIOENCODING=cp1252 RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
+brief_out=$(PATH="$(path_entry "$BRIEF_BIN"):$PATH" PYTHONIOENCODING=cp1252 RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
 if [ "$brief_rc" -eq 0 ] && [ "$(wc -l <<<"$brief_out")" -eq 2 ] \
   && grep -qx 'worker_done  run:17  first task  msg-1' <<<"$brief_out" \
   && grep -qx $'question  run:18  second task \u2603  msg-2' <<<"$brief_out" \
   && ! grep -q 'private body' <<<"$brief_out"; then
   ok "--brief prints one body-free line per delivered message"
 else no "--brief output contract (rc=$brief_rc)" "$brief_out"; fi
-brief_out=$(PATH="$BRIEF_BIN:$PATH" BRIEF_DELIVERY=legacy-batch PYTHONIOENCODING=cp1252 RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
+brief_out=$(PATH="$(path_entry "$BRIEF_BIN"):$PATH" BRIEF_DELIVERY=legacy-batch PYTHONIOENCODING=cp1252 RPG_FACTORY_STATE_DIR="$TMP/state" TMPDIR="$TMP" bash "$ROOT/scripts/orca-wait.sh" --run brief-test --brief --stall-poll-ms 0 2>&1); brief_rc=$?
 if [ "$brief_rc" -eq 0 ] && [ "$(wc -l <<<"$brief_out")" -eq 3 ] \
   && grep -qx 'worker_done  run:17  first task  msg-1' <<<"$brief_out" \
   && grep -qx $'question  run:18  second task \u2603  msg-2' <<<"$brief_out" \

@@ -813,12 +813,12 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
 
     | Command | Owner |
     | --- | --- |
-    | `dispatch --phase lead` of a pending task; `dispatch --phase run-lead|integrate`; `dispatch --task integration:<repo>` | run lead |
-    | Other `dispatch --phase implement|review|verify|qa|lead`; dependency `git ... merge <branch>` | task lead |
+    | `dispatch --phase lead` of a pending task; `dispatch --phase run-lead\|integrate`; `dispatch --task integration:<repo>` | run lead |
+    | Other `dispatch --phase implement\|review\|verify\|qa\|lead`; dependency `git ... merge <branch>` | task lead |
     | `integrate`; `git ... merge --no-ff`; `git ... branch <topic> <base>`; `validate`; `cleanup`; `worker-release`; process stop | run lead |
-    | `verdict --phase qa` with a `tier XS` note; `verdict|report --task run-lead` | run lead |
+    | `verdict --phase qa` with a `tier XS` note; `verdict\|report --task run-lead` | run lead |
     | Other task `verdict` or `report`; `sync` | task lead |
-    | `gate`; `verdict|report --task integration:<repo>` | integrator |
+    | `gate`; `verdict\|report --task integration:<repo>` | integrator |
     | Unknown command (keeps its verb, the first word after the program) | run lead |
 
     A task with notes and no next

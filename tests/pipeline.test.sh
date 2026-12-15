@@ -3460,7 +3460,7 @@ expect "task lead reports INTEGRATED with report --send" 0 "report <plan> --task
 expect "task lead spec: the decision boundary" 0 "^Decide everything inside the owned paths yourself \(technical and artistic\)\. Ask the run lead \(.orca orchestration send --type question.\) only for a scope or owned-path change or a plan edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL\.$" dispatch "$OK" --task gw --phase lead
 expect "--report-to accepts Orca's run:<id> form" 0 "sends the one-line status to the run lead at run:R42\)" dispatch "$OK" --task gw --phase lead --report-to run:R42
 refute "--report-to run:<id> never doubles the prefix" "run:run:" dispatch "$OK" --task gw --phase lead --report-to run:R42
-expect "--report-to goes only with the lead" 2 "--report-to .* goes with --phase lead" dispatch "$OK" --task gw --phase implement --report-to R42
+expect "--report-to goes only with the lead" 2 "--report-to goes with --phase lead, integrate or run-lead" dispatch "$OK" --task gw --phase implement --report-to R42
 for pat in '"owned_paths": \[' '"backend/gateway/"' '"branch": "feat/core/demo-gw"' '"acceptance": \[' "subplan validate <subplan.json>" \
   "ONE fresh session in this task worktree" "--phase implement --subplan <subplan.json> --subtask <id>" "does NOT commit \(one shared index\)" \
   "you commit it with explicit paths" "one verify session .<dispatch> --phase verify" "\(codex for claude" \
