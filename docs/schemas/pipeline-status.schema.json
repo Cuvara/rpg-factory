@@ -266,6 +266,63 @@
         "additionalProperties": false
       }
     },
+    "integration_reports": {
+      "description": "Durable reports recorded for integration:<repo>, keyed by repo. Each also appears as an integration report note on every task row of that repo; empty when none. Optional for older status output.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "at",
+          "sha",
+          "state",
+          "summary"
+        ],
+        "properties": {
+          "at": {
+            "type": ["string", "null"]
+          },
+          "sha": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "The recorded --state, or NOT_RUN when no explicit state was recorded."
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "run_lead_report": {
+      "description": "The durable run-lead report, also printed as a Run lead line after the task table; null when absent. Optional for older status output.",
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "at",
+            "sha",
+            "summary"
+          ],
+          "properties": {
+            "at": {
+              "type": ["string", "null"]
+            },
+            "sha": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "const": null
+        }
+      ]
+    },
     "integration_children": {
       "description": "Leftover Orca child worktrees of each repo's integration checkout (integration QA or a helper session: branch or directory `<topic>--*`, or any name whose Orca lineage parent is the integration checkout), listed once per repo. Merge a child's commits into the integration branch, then remove it at once with `orca worktree rm --worktree path:<child>`; `cleanup` names each as \"child of integration:<repo>\".",
       "type": "array",

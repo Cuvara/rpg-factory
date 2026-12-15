@@ -1,10 +1,14 @@
-"""Integrate verified task branches, and share the per-plan/repo lock with run-lead commits.
+"""Integrate verified task branches and share a per-plan/checkout lock with run-lead commits.
 
-Python callers use ``with integration_lock(lock_dir, holder): ...``. CLI callers use
+Python callers use ``lock_dir_for(plan, home, h)`` and ``integration_lock(..., checkout=home)``. CLI callers use
 ``integrate plan.json --lock-only --repo KEY -- <command ...>``; the command runs without a shell.
 Readiness and dependency state come from the pipeline helpers passed to run(), never a second gate.
+Exit codes: 0 success, 1 blockers, 2 usage/protected, 3 conflict, 4 busy lock, 5 merge failed without a conflict.
+Rejected merge hooks with no unmerged files are failures; abort any pending merge before returning exit 5.
+Lock cleanup errors warn without replacing the operation's result.
 """
 import contextlib
+import hashlib
 import math
 import os
 import shutil
@@ -25,8 +29,18 @@ class LockBusy(Exception):
         super().__init__(_busy_message(lock_dir, holder))
 
 
+def _checkout_path(home):
+    return os.path.normcase(os.path.realpath(home)).replace("\\", "/")
+
+
+def lock_dir_for(plan, home, h):
+    """Return the shared lock for all repo keys resolving to this integration checkout."""
+    key = hashlib.sha1(_checkout_path(home).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(h.verdict_dir(plan), f"integrate-{key}.lock")
+
+
 def _holder(lock_dir):
-    holder = {"task": "?", "pid": None, "start": "?"}
+    holder = {"task": "?", "pid": None, "start": "?", "checkout": "?"}
     try:
         with open(os.path.join(lock_dir, "holder.txt"), encoding="utf-8") as fh:
             for line in fh:
@@ -148,10 +162,10 @@ def _retire_lock(lock_dir, identity):
 
 
 @contextlib.contextmanager
-def integration_lock(lock_dir, holder, timeout=600, no_wait=False, out=print):
+def integration_lock(lock_dir, holder, timeout=600, no_wait=False, out=print, checkout=None):
     """Acquire an atomic mkdir lock, recover dead owners, and release only our own lock in finally.
 
-    lock_dir normally comes from verdict_dir(plan)/integrate-<safe_name(repo)>.lock (fstate's persistent root).
+    lock_dir comes from lock_dir_for(plan, home, h), under fstate's persistent root.
     LockBusy carries the holder dict when --no-wait is requested or the monotonic timeout expires.
     """
     if not math.isfinite(timeout) or timeout < 0:
@@ -181,11 +195,15 @@ def integration_lock(lock_dir, holder, timeout=600, no_wait=False, out=print):
             break
     try:
         fstate.write_text(os.path.join(lock_dir, "holder.txt"),
-                          f"task={holder}\npid={os.getpid()}\nstart={datetime.now(timezone.utc).isoformat()}\n")
+                          f"task={holder}\npid={os.getpid()}\nstart={datetime.now(timezone.utc).isoformat()}\n"
+                          f"checkout={_checkout_path(checkout) if checkout is not None else '?'}\n")
         yield
     finally:
         if _holder(lock_dir)["pid"] == os.getpid():
-            shutil.rmtree(lock_dir)
+            try:
+                shutil.rmtree(lock_dir)
+            except OSError as e:
+                out(f"integrate: warning: cannot remove lock {lock_dir}: {e}")
 
 
 def _protected(topic):
@@ -276,8 +294,8 @@ def _lock_only(a, plan, reg, h):
     home = h.worktree_for(info["path"], plan["topic"])[0] if info["path"] else None
     if not home:
         return _print_blockers(a.holder, [f"{plan['topic']} is not checked out in any worktree of {info['path']}"])
-    lock_dir = os.path.join(h.verdict_dir(plan), f"integrate-{h.safe_name(a.repo)}.lock")
-    with integration_lock(lock_dir, a.holder, a.timeout, a.no_wait):
+    lock_dir = lock_dir_for(plan, home, h)
+    with integration_lock(lock_dir, a.holder, a.timeout, a.no_wait, checkout=home):
         blockers = _checkout_blockers(home, plan["topic"], h, clean=False)
         if blockers:
             return _print_blockers(a.holder, blockers)
@@ -290,7 +308,7 @@ def _lock_only(a, plan, reg, h):
 
 def _merge(a, plan, reg, task, info, branch, head, home, h):
     tid, topic, path = task["id"], plan["topic"], info["path"]
-    lock_dir = os.path.join(h.verdict_dir(plan), f"integrate-{h.safe_name(task['repo'])}.lock")
+    lock_dir = lock_dir_for(plan, home, h)
     if a.dry_run:
         state = _lock_state(lock_dir)
         if state:
@@ -300,7 +318,7 @@ def _merge(a, plan, reg, task, info, branch, head, home, h):
             print(_stale_message(lock_dir, holder, dry_run=True))
         print(f"integrate: dry run: {tid} @{head[:10]} can be merged into {topic} (no merge made)")
         return 0
-    with integration_lock(lock_dir, tid, a.timeout, a.no_wait):
+    with integration_lock(lock_dir, tid, a.timeout, a.no_wait, checkout=home):
         if _refuse_protected(topic):
             return 2
         blockers = _checkout_blockers(home, topic, h)
@@ -313,12 +331,42 @@ def _merge(a, plan, reg, task, info, branch, head, home, h):
         if h.is_ancestor(path, head, f"refs/heads/{topic}"):
             print(f"integrate: {tid} @{head[:10]} is already in {topic}")
             return 0
-        _, merge_rc = h.git(home, "merge", "--no-ff", "--no-edit", "-m", f"Merge task {tid} into {topic}", branch)
+        merge_error = None
+        try:
+            merge = subprocess.run(["git", "-c", "core.quotePath=false", "-C", home, "merge", "--no-ff", "--no-edit",
+                                    "-m", f"Merge task {tid} into {topic}", branch], capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=1800)
+        except (OSError, subprocess.SubprocessError) as e:  # includes TimeoutExpired
+            merge_error = " ".join(str(e).splitlines()) or type(e).__name__
+        finally:
+            # Clear the memo even when the subprocess fails after changing refs or merge state.
+            h.git(home, "update-index", "-q", "--refresh")
+        if merge_error is not None:
+            if h.git(home, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0]:
+                _, abort_rc = h.git(home, "merge", "--abort")
+                if abort_rc:
+                    print(f"integrate: merge --abort failed in {home}; resolve the merge before retrying")
+            print(f"integrate: merge failed: {merge_error} ({topic} unchanged)")
+            return 5
+        merge_rc = merge.returncode
         if merge_rc:
+            merging = h.git(home, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0]
+            if not merging:
+                errors = [line.strip() for line in merge.stderr.splitlines() if line.strip()]
+                error = errors[-1] if errors else f"git merge exited {merge_rc}"
+                print(f"integrate: merge failed: {error} ({topic} unchanged)")
+                return 5
             conflicts = (h.git(home, "diff", "--name-only", "--diff-filter=U")[0] or "").splitlines()
             _, abort_rc = h.git(home, "merge", "--abort")
-            # A failed merge without MERGE_HEAD (e.g. a rejected hook) already left the topic untouched.
             merging = h.git(home, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0]
+            if not conflicts:
+                if abort_rc:
+                    print(f"integrate: merge --abort failed in {home}; resolve the merge before retrying")
+                    return 3
+                errors = [line.strip() for line in merge.stderr.splitlines() if line.strip()]
+                error = errors[-1] if errors else f"git merge exited {merge_rc}"
+                print(f"integrate: merge failed: {error} ({topic} unchanged)")
+                return 5
         else:
             merge_sha, rc = h.git(home, "rev-parse", "--verify", "HEAD")
             if rc or not merge_sha:
