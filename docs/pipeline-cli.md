@@ -107,7 +107,39 @@ section 8: edit a copy, never the plan, then let the verb check it and replace t
   `--placement shared|child` gives the same result. Orca allows one worker level (maximum depth 1), so the task lead
   then creates its own Run (`orca orchestration run-create --objective <text>`), starts its sessions as workers of that
   Run (`orca orchestration worker-start --worktree path:<task worktree>`, depth 1) and reports to the run lead with
-  `orca orchestration send --to run:<run lead run id> --type status --subject <text> --body <report>`.
+  `<pipeline> report <plan> --task <id> --sha <HEAD> --body-file <file> --send` (see "report"): it records the report,
+  then sends one status line. After its verify PASS and report the lead runs `<pipeline> integrate <plan> --task <id>`
+  (exit 3: merge the topic into the task branch, never rebase, resolve inside the owned paths, delta verify, integrate
+  again; exit 1: fix the listed blockers; exit 4: retry later) and records `report ... --state INTEGRATED --send`. The
+  lead spec states the decision boundary: the lead decides everything inside the owned paths, technical and artistic,
+  and asks the run lead (`orca orchestration send --type question`) only for a scope or owned-path change or a plan
+  edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL. It never pushes, tags, merges anywhere
+  except through `integrate`, or removes the task worktree; the run lead cleans up. `--report-to` stores the address
+  (see "report", `report-to.json`).
+- `dispatch plan.json [--task integration:<repo>] --phase integrate [--runner orca|agent|print]
+  [--placement shared|child] [--report-to RUN_ID|run:RUN_ID] [--orca-unavailable REASON] [--agent ID]` starts ONE
+  fresh integrator session for a repo once all its tasks are integrated.
+  - `--task` may be omitted when exactly one plan repo has tasks, else it is a usage error (exit 2) naming the repo
+    keys; a plain task id with `--phase integrate` is a usage error. `--subplan` and `--subtask` are refused.
+  - Refused (exit 2) until every task of the repo is integrated: a task counts when its phase is `integrated` or `qa`
+    (a tier XS task counts once its review PASS and QA are recorded). Per missing task it prints
+    `integrate phase: <task> is <phase>, not integrated (run integrate --task <task>)`, then
+    `dispatch --phase integrate refused: <n> task(s) of <repo> not integrated`.
+  - Where: the existing checkout of the plan `topic` (the one integration QA uses; none: exit 1 and no worktree is
+    created); a no-worktree repo uses its main checkout. `--placement child` makes an Orca child of that checkout,
+    as the integration QA dispatch does; a repo that takes no worktree refuses `child`.
+  - Model step `integrate` (see "Model routing"). `--report-to` stores `run_lead` in `report-to.json`.
+  - The spec (title `Integrator for plan <id> (<title>), repo <key>, branch <topic>`) tells the session, in order:
+    (1) run the integration QA tier command that `dispatch --task integration:<repo> --phase qa` prints and record
+    `verdict --task integration:<repo> --phase qa`; only PASS continues; (2) run `gate`, READY is required;
+    (3) draft `docs/plans/<plan id>/report.md` from `templates/pipeline/integrator-report.md` (the QA report sections
+    plus Gate, PR, CI and Cost) and commit only that file with `integrate --lock-only --repo <key> --holder integrator
+    -- git add ...` / `-- git commit ...`, so the commit holds the integrate lock; (4) with `deliver: pr`, push the
+    topic, open the PR with the gate's commands (`--body-file` the report) and run `gh pr checks <pr> --watch`, any
+    other `deliver` skips this step and says so; (5) record `report --task integration:<repo> --sha <HEAD>
+    --body-file <report> --send`; (6) on any FAIL (QA, gate NOT READY, CI red, push or PR error, NOT_RUN, BLOCKED, a
+    changed candidate) stop, and record and send the report with `--state BLOCKED` naming the failing suite or
+    blocker. It never merges the PR, tags, force-pushes or removes a worktree.
   A first-wave task branches from `repos.<key>.base`; a later-wave task (one with deps) from the plan's `topic`
   integration branch when it exists, because that branch carries the earlier waves. `repos.<key>.base` stays the
   comparison base of `status` and the gate: never point it at the topic (then `base..head` counts nothing and
@@ -228,6 +260,10 @@ step whose agent is available and in scope. `routing show` prints what each step
   - `--phase qa` of a task: step `qa`, `qa-risk` for a heavy grade; it avoids the implementer's family.
   - `--task integration:<repo> --phase qa`: step `qa-risk` when a task of the repo is heavy (`--grade` replaces the
     tasks' grades), else `qa`; it avoids the implementers' family when every task of the repo has the same one.
+  - `--task integration:<repo> --phase integrate`: step `integrate` (the integrator session: integration QA, gate,
+    run report, PR and CI watch of one repo). Its route (registry `pipeline.models.routes.integrate`, mirrored in
+    `skills/delivery/pipeline-defaults.json` so `--registry none` works) is the chain of `lead`: claude
+    `claude-opus-5-5` medium, then codex `gpt-6.1-sol` high. `--step` does not apply to it.
 - `--step mechanical|impl|impl-risk|ui-draft|review|ui-review|qa|qa-risk` sets the session's step: implement takes
   `mechanical`, `impl`, `impl-risk` or `ui-draft`, review and verify `review` or `ui-review`, qa `qa` or `qa-risk`;
   another phase or a step that does not fit the phase is a usage error (exit 2). The optional task field `step`
@@ -308,20 +344,46 @@ factory-pipeline.py verdict plan.json --task <id> [--subtask <sid>] --phase veri
 ## report
 
 ```
-factory-pipeline.py report plan.json --task <id> --sha <sha> (--body TEXT | --body-file FILE)
+factory-pipeline.py report plan.json --task <id>|integration:<repo>|run-lead [--subtask <sid>] --sha <sha>
+  (--body TEXT | --body-file FILE) [--state PASS|FAIL|NOT_RUN|BLOCKED|INTEGRATED] [--send] [--to RUN_ID|run:RUN_ID]
 ```
 
-- The task lead's durable report. It writes `<state dir>/pipeline/<plan id>/<task>__lead-report.json` beside the
-  verdicts: `plan`, `task`, `sha` (the full commit id `--sha` resolves to in the task's repo), `at` (UTC time),
-  `summary` (the first non-blank line of the body, capped at 200 characters) and the full `body`. A new report
-  replaces the previous one.
-- The task lead runs it after the verify verdict and before its Orca `status` message to the run lead (delivery.md
+- The durable report of a task lead, the integrator or the run lead. It writes
+  `<state dir>/pipeline/<plan id>/<task>__lead-report.json` beside the verdicts: `plan`, `task`, `sha` (the full commit
+  id `--sha` resolves to), `at` (UTC time), `summary` (the first non-blank line of the body, capped at 200
+  characters), the full `body`, and `state` when `--state` is given. A new report replaces the previous one.
+- Targets:
+  - a plan task id: the task lead's report; `--sha` is checked in the task's repo; `--subtask` records a subtask
+    report;
+  - `--task integration:<repo>` (the repo must be a plan repo key): the integrator's report, stored like a task report
+    under the name `lead_report_file` derives for it (`integration_<repo>__lead-report.json`); `--sha` is checked in
+    that repo;
+  - `--task run-lead`: the run lead's own report (`run-lead__lead-report.json`); `--sha` is checked in the first plan
+    repo.
+  `--subtask` goes only with a plan task (exit 2 otherwise).
+- The task lead runs it after the verify verdict, then `integrate`, then again with `--state INTEGRATED` (delivery.md
   section 1 "Roles" and section 8 "Session lifecycle"), so the run lead's `status` shows completion even when the
-  message never arrives.
-- `status` shows the record as the `lead report:` note of the task row and uses it for `READY_FOR_PR` (see "status and
-  cleanup"); `nudge` counts a new report as progress.
-- Exit 0 recorded, 2 usage: an unknown task or `--task integration:<repo>`, a `--sha` that is no commit of the task's
-  repo, an unreadable `--body-file` or an empty body.
+  message never arrives. `status` shows the record as the `lead report:` note of the task row and uses it for
+  `READY_FOR_PR` (see "status and cleanup"); `nudge` counts a new report as progress.
+- `--send` runs after the record is written, always, and sends exactly one line to the run lead's Orca Run:
+  `<plan id>/<task> <STATE> @<sha10>: <summary> (details: status)`, at most 200 characters (the summary is shortened,
+  the ` (details: status)` suffix stays; the summary is the first non-blank body line). With `--state` that is STATE;
+  without it a plan task uses the verify verdict state at that SHA (review and QA both PASS: `PASS`; any FAIL:
+  `FAIL`; a blocked task: `BLOCKED`; otherwise `NOT_RUN`) and integration and run-lead reports use `NOT_RUN`. The
+  command is `orca orchestration send --to run:<id> --type status --subject "<plan>/<task> <STATE>" --body "<line>"
+  --json`.
+- Address (`--to RUN_ID|run:RUN_ID` wins; `--to` without `--send` is a usage error): else the stored address in
+  `<state dir>/pipeline/<plan id>/report-to.json`,
+  `{"run_lead": "<run id>|null", "owner": "<run id>|null", "tasks": {"<task>": "<run id>"}}`, written atomically and
+  merged, so other keys are never dropped. A plan task goes to `tasks.<task>`, then `run_lead`; an integration report to
+  `run_lead`; a run-lead report to `owner`. `dispatch --phase lead --report-to X` sets `tasks.<task>` and `run_lead`;
+  `dispatch --phase integrate --report-to X` sets `run_lead`; a `run:` prefix is dropped. `owner` is read when present.
+- Output and exit codes: after the record the verb prints `recorded ... at <sha10>: <path>`. A sent line prints
+  `sent: <line>` (exit 0). Without `orca` on PATH or without an address it prints
+  `report: not sent (<why>): <the full command>` and exits 0. A failed send prints `report: send failed: <why>` and
+  exits 1; the record stays written. Exit 2 is usage: an unknown task or repo, `--subtask` with a non-task target, a
+  `--sha` that is no commit of the target repo, an unreadable `--body-file`, an empty body, or `--to` without
+  `--send`.
 
 ## sync
 
@@ -353,7 +415,7 @@ factory-pipeline.py integrate plan.json --lock-only --repo <key> [--holder NAME]
   are mutually exclusive and exactly one is required.
 - Exit 0 merged, no-op (tier XS task, repo without task worktrees), already integrated, or dry run OK; 1 precondition
   blockers (nothing merged); 2 usage error or protected topic; 3 merge conflict (merge aborted, topic unchanged); 4 lock
-  busy (`--no-wait`, or `--timeout` expired).
+  busy (`--no-wait`, or `--timeout` expired); 5 merge failed without a conflict (the topic is unchanged).
 - A topic that is `develop`, `main`, `master`, `staging` or `release-*` is refused with exit 2, before every other
   check (tier XS and no-worktree repos included). A tier XS task and a no-worktree repo are already on the topic: the
   verb prints a no-op line and exits 0. A task branch already contained in the topic prints
@@ -371,20 +433,28 @@ factory-pipeline.py integrate plan.json --lock-only --repo <key> [--holder NAME]
 - `--dry-run` checks the preconditions and inspects the lock without taking it, prints
   `integrate: dry run: <task> @<sha10> can be merged into <topic> (no merge made)` and merges nothing. A busy lock exits
   4, a stale lock is reported as one that would be taken over.
-- Lock: the directory `<state dir>/pipeline/<plan dir>/integrate-<repo>.lock` (the plan's persistent verdict directory,
-  resolved through `scripts/lib/fstate.py`), created with `mkdir` (atomic). It holds `holder.txt` with the lines
-  `task=<task or holder name>`, `pid=<pid>` and `start=<UTC ISO time>`. The lock is released in a `finally` block, and
-  only when `holder.txt` still names the releasing process.
+- Lock: the directory `<state dir>/pipeline/<plan dir>/integrate-<key>.lock` (the plan's persistent verdict directory,
+  resolved through `scripts/lib/fstate.py`), created with `mkdir` (atomic). `<key>` is the first 16 hex digits of the
+  SHA-1 of the resolved integration checkout path (`os.path.normcase(os.path.realpath(checkout))` with `/`
+  separators), not the repo key, so two repo keys that alias one checkout share one lock. `pipeline_integrate.lock_dir_for(plan,
+  home, h)` returns it. It holds `holder.txt` with the lines `task=<task or holder name>`, `pid=<pid>`,
+  `start=<UTC ISO time>` and `checkout=<path>`. The lock is released in a `finally` block, and only when `holder.txt`
+  still names the releasing process. A failure to remove the directory prints
+  `integrate: warning: cannot remove lock <dir>: <error>` and keeps the operation's result (a successful merge still
+  exits 0).
   - Busy: with `--no-wait` the verb prints `integrate: lock busy: held by <task> pid <pid> since <start> (<dir>)` and
     exits 4. Without it the verb prints `integrate: lock held by <task> pid <pid>: waiting up to <timeout>s` once, polls
     every second, and on expiry prints the busy line and exits 4. `--timeout` defaults to 600.
   - Stale: a lock whose holder PID is gone (or whose `holder.txt` is unreadable and older than 60 s) is taken over:
     `integrate: stale lock <dir> (holder <task> pid <pid> is gone): taking it over`. An unknown PID state counts as
-    alive. Takers of one stale lock are serialized by an OS file lock on the sibling file `integrate-<repo>.lock.recovery`
+    alive. Takers of one stale lock are serialized by an OS file lock on the sibling file `integrate-<key>.lock.recovery`
     (it stays in the state directory on purpose; it never guards a merge): the stale directory is renamed away, then
     removed, and `mkdir` decides the next owner.
 - Merge, under the lock: `git -C <integration checkout> merge --no-ff --no-edit -m 'Merge task <id> into <topic>' <task branch>`.
   The verb re-checks that the integration checkout is clean before the merge.
+- Merge failed without a conflict (no `MERGE_HEAD`, for example a hook rejected the merge): the verb prints
+  `integrate: merge failed: <git's last non-empty stderr line> (<topic> unchanged)` and exits 5. Fix the cause (the
+  hook, the checkout) and run it again.
 - Conflict: the verb runs `git merge --abort`, releases the lock and prints
   `integrate: CONFLICT merging <branch> into <topic>: merge aborted, <topic> unchanged`, one `  conflict: <file>` line
   per file and the remedy: merge the topic into the task branch in the task worktree (never rebase), resolve inside the
@@ -398,7 +468,7 @@ factory-pipeline.py integrate plan.json --lock-only --repo <key> [--holder NAME]
   integration checkout as working directory, releases the lock and exits with the command's exit code (busy lock: 4).
   Example: `factory-pipeline.py integrate plan.json --lock-only --repo plugin -- git commit -m 'docs: update plan'`.
   Python callers use the context manager `pipeline_integrate.integration_lock(lock_dir, holder, timeout=600,
-  no_wait=False, out=print)`, which raises `LockBusy` (with `.holder`) when the lock is busy.
+  no_wait=False, out=print, checkout=None)` with `lock_dir_for(...)`, which raises `LockBusy` (with `.holder`) when the lock is busy.
 
 ## nudge
 
@@ -684,6 +754,14 @@ Both are read-only and dispatch nothing. The policy sources are those of "Model 
   `(stale: task HEAD is <sha10>)` when the task HEAD moved on. Without a record, a `task done: <id>` message of the
   task lead's Orca Run (read-only `orca orchestration check --run <id> --all --json`, never marks a message read; any
   failure is no opinion) shows as `lead report: task done: <id> (an Orca message only ...)`.
+- `integration report: <at> @<sha10> <STATE> <summary>` is a note on every task row of a repo whose integrator
+  recorded `report --task integration:<repo>`; `--json` has top-level `integration_reports`
+  (`{<repo>: {at, sha, state, summary}}`). A `report --task run-lead` record prints as
+  `Run lead: <at> @<sha10> <summary>` after the task table; `--json` has top-level `run_lead_report`
+  (`{at, sha, summary}` or null). Both are optional properties of the status schema.
+- Next step once every task of a repo is integrated and its integration QA is not PASS at the topic HEAD: `status`
+  names `<pipeline> dispatch <plan> --task integration:<repo> --phase integrate --runner orca` instead of the
+  integration QA dispatch (the notes keep the reason line). The one-task tier XS path keeps its lead QA command.
 - `READY_FOR_PR: yes` or `READY_FOR_PR: no (<first missing reason>)` on each task row once the task has a candidate
   (phase candidate, reviewed, integrated or qa; never for a tier XS task). `yes` needs all of: a lead report at the
   task HEAD, a current review PASS and a current QA PASS at the task HEAD (an integrated task may have them at an
