@@ -168,9 +168,9 @@ earlier task at the integration HEAD, whose verdict note names the later task.
   It keeps the waiter's worker poll on (never `--stall-poll-ms 0`) while Codex workers run.
 - Never use `orca orchestration gate-create` routinely.
 - **Orca first inside Orca.** In an Orca session (`ORCA_WORKTREE_ID` or `ORCA_AGENT_HOOK_ENDPOINT` set) with the
-  runtime reachable, `planner` and `dispatch` default to `--runner orca` and refuse `--runner agent` (exit 2, naming
-  `--runner orca`) unless `--orca-unavailable <reason>` is given; the reason goes into the session prompt (Agent-tool
-  task leads with plain git worktrees are invisible in Orca).
+  runtime reachable, `planner` and `dispatch` default to `--runner orca` and refuse
+  `--runner agent` (exit 2, naming `--runner orca`) unless `--orca-unavailable <reason>` is given; the reason goes into
+  the session prompt (Agent-tool task leads with plain git worktrees are invisible in Orca).
 - **Fallback:** outside Orca, or when it cannot do an operation, use Claude Code background agents (`--runner agent`,
   Claude only: a Codex-planned session is SAME_MODEL) and name the limitation.
 
