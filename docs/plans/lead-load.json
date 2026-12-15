@@ -1,0 +1,138 @@
+{
+  "schema": "rpg-factory.pipeline-plan/1",
+  "id": "lead-load",
+  "title": "Unload the run lead: task-lead integration through a locked integrate verb, a short-lived integrator session for integration QA/gate/PR/CI, one-line report messages, one run lead per plan with a read-only board",
+  "topic": "feat/core/lead-load",
+  "deliver": "pr",
+  "repos": {
+    "plugin": {
+      "path": "../..",
+      "base": "main"
+    }
+  },
+  "tasks": [
+    {
+      "id": "integrate-verb",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "heavy",
+      "grade_reason": "a new verb that runs git merge into the integration checkout; a wrong precondition merges unverified work or merges into a protected branch",
+      "objective": "Add `factory-pipeline.py integrate <plan.json> --task <id> [--dry-run] [--no-wait] [--timeout SECONDS]`, run by a task lead after its verify PASS, so the run lead no longer merges task branches itself. Put the logic in a new module scripts/lib/pipeline_integrate.py; scripts/factory-pipeline.py only registers the verb and passes in the helpers it already has (gate checks, status derivation, sync). Preconditions, each a listed blocker (exit 1) and reusing the gate/status logic instead of copying it: a current review PASS and QA PASS (the verify verdict) at the task HEAD; a current lead report (`report` record) at the task HEAD; every dependency already integrated into the topic (the stacked/dependency order rules the gate applies); a clean task worktree; an existing integration checkout that has plan.topic checked out and is clean. Refuse (exit 2) a topic that is develop, main, master, staging or release-*. Tier XS tasks and no-worktree repos are already on the topic: print a no-op line and exit 0. Lock: create the directory <state dir>/pipeline/<plan id>/integrate-<repo>.lock with mkdir (atomic), resolved through scripts/lib/fstate.py, and write holder.txt (task, pid, start time); a lock whose holder PID is gone is stale and is taken over (say so); a busy lock waits up to --timeout (default 600) polling, or exits 4 at once with --no-wait, naming the holder. Under the lock run `git -C <integration checkout> merge --no-ff --no-edit -m 'Merge task <id> into <topic>' <task branch>`. On a conflict run `git merge --abort`, release the lock, print the conflicting files and the remedy (merge the topic into the task branch, never rebase; resolve inside the owned paths; a delta verify; then integrate again) and exit 3. On success record <task>__integrated.json in the plan state dir (task sha, merge sha, at), run the existing `sync` logic for stacked dependents (print its lines, no send unless --send is given), release the lock and print one line `integrated <task> @<sha10> into <topic> as <merge sha10>`. Always release the lock in a finally block. --dry-run checks the preconditions and the lock and merges nothing. Also expose a small helper `--lock-only` mode or library function the run lead uses to take the same lock around its own commits on the integration checkout (document it). status keeps deriving `integrated` from git (the record is informational). Document the verb in docs/pipeline-cli.md (new section `integrate`, plus a line in `status and cleanup` if status reads the record). Tests in tests/pipeline.test.sh with temp git repos: happy path (merge commit on topic, record written, lock gone); no verify PASS blocks; dependency not integrated blocks; dirty integration checkout blocks; conflict aborts and leaves the topic unchanged with exit 3; busy lock with --no-wait exits 4; stale lock (dead PID) is taken over; protected topic exits 2; no-worktree repo no-op. Changelog fragment changelog.d/integrate-verb.md (### Added).",
+      "paths": [
+        "scripts/lib/pipeline_integrate.py",
+        "scripts/factory-pipeline.py",
+        "docs/pipeline-cli.md",
+        "tests/pipeline.test.sh",
+        "tests/affected.py",
+        "changelog.d/integrate-verb.md"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "tests/pipeline.test.sh"
+      ],
+      "acceptance": [
+        "integrate merges a verified task branch into the topic with git merge --no-ff under an atomic mkdir lock and records it",
+        "every precondition failure is a listed blocker with exit 1 and merges nothing",
+        "a conflict aborts the merge, leaves the topic unchanged and exits 3",
+        "a protected topic is refused with exit 2; busy lock --no-wait exits 4; a stale lock is taken over",
+        "scripts/lib/pipeline_integrate.py is selected for the pipeline suites by tests/affected.py like factory-pipeline.py"
+      ]
+    },
+    {
+      "id": "lead-policy",
+      "repo": "plugin",
+      "kind": "docs",
+      "grade": "standard",
+      "grade_reason": "policy prose with markers that tests pin; wording drives every future run",
+      "objective": "Rewrite the delivery policy so the run lead keeps only decisions and state. In skills/delivery/references/delivery.md: (1) section 1 Roles: add marker `policy:one-run-lead-per-plan` (a session leads at most one plan; the owner's workspace session starts each plan's run lead with `dispatch <plan> --phase run-lead` and follows all plans with the read-only `factory-pipeline.py board`, never receiving task messages); shrink the run lead list to plan, dispatch task leads, decide escalations, poll `status --brief`, dispatch the integrator, cleanup, final report; the task lead list gains: after its verify PASS and report it integrates its own branch with `factory-pipeline.py integrate` (marker `policy:task-lead-integrates`) - it still never pushes, merges into a protected branch, tags or removes its worktree; a conflict means merging the topic into its task branch (never rebase), a delta verify, then integrate again. (2) Decision boundary (marker `policy:task-lead-decides`): the task lead decides everything inside its owned paths, technical and artistic; it asks the run lead (`--type question`) only for a scope or owned-path change or plan edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL. (3) Messages (marker `policy:one-line-messages`): a task lead reports with `factory-pipeline.py report ... --send`, which sends one line `<plan>/<task> <STATE> @<sha10>: <summary> (details: status)`; bodies stay in the durable report; the run lead's waiter runs with `--brief`. (4) Section 6 and section 10 steps 5-8 (marker `policy:integrator-session`): once status shows every task integrated, the run lead dispatches ONE fresh integrator session (`dispatch <plan> --phase integrate`) in the integration checkout; it runs integration QA and records its verdict, runs the gate, commits the run report docs/plans/<plan>/report.md under the integrate lock, with deliver: pr pushes, opens the PR and watches `gh pr checks <pr> --watch`, records `report --task integration:<repo> --send` and is released; on a FAIL it stops and reports, and the run lead dispatches a scoped fix. (5) Section 7 becomes the integrate preconditions the verb checks; the run lead no longer re-reads task diffs (the verify session reviewed them). (6) Section 8 Handoff: the run lead runs `context` on each wake; at HANDOFF it records `report --task run-lead` and is relaunched with `--phase run-lead --resume`. Update skills/delivery/SKILL.md Roles/Flow to match (keep it short). In skills/factory-core/references/parallel-work.md adjust only the RPG notes that contradict the new flow (waiter, message notes). Add a CLAUDE.md (.claude/CLAUDE.md) Operating lessons entry: one run lead for several lanes received every task message, diff, PR body and CI wait and became the bottleneck (owner, 2026-12-15), so integration moved to task leads and an integrator session and each plan has its own run lead. Keep every existing policy marker that tests pin, or update tests/parallel-policy.test.sh and tests/skills-lint.sh expectations together with the prose; add test cases in tests/parallel-policy.test.sh that pin the four new markers. Describe commands exactly as the plan's other tasks define them (integrate, --phase integrate, report --send, board, status --brief, --phase run-lead); the code lands in sibling tasks. Changelog fragment changelog.d/lead-load-policy.md (### Changed).",
+      "paths": [
+        "skills/delivery/references/delivery.md",
+        "skills/delivery/SKILL.md",
+        "skills/factory-core/references/parallel-work.md",
+        ".claude/CLAUDE.md",
+        "tests/parallel-policy.test.sh",
+        "tests/skills-lint.sh",
+        "changelog.d/lead-load-policy.md"
+      ],
+      "exclusions": [],
+      "deps": [],
+      "checks": [
+        "tests/parallel-policy.test.sh",
+        "tests/skills-lint.sh"
+      ],
+      "acceptance": [
+        "delivery.md carries the markers policy:one-run-lead-per-plan, policy:task-lead-integrates, policy:task-lead-decides, policy:one-line-messages, policy:integrator-session and tests pin them",
+        "the run lead's duties no longer include merging task branches, integration QA, PR or CI watching",
+        "delivery.md stays the only copy of the generic policy (parallel-policy and skills-lint pass)"
+      ]
+    },
+    {
+      "id": "integrator-phase",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "heavy",
+      "grade_reason": "new dispatch phase, model step and message path in the pipeline script; touches status next-step logic every run relies on",
+      "objective": "Build on the integrate verb. (1) `dispatch <plan> --phase integrate [--runner orca|agent|print] [--placement shared|child]`: refused (exit 2, naming what is missing) until status shows every task of the repo integrated (or tier XS done); it writes an integrator spec and starts ONE fresh session in the integration checkout (a child of it with --placement child) on a new model step `integrate` (add the step and its route to the registry pipeline models in the registry/ fragments, rebuild with `python3 -B scripts/build-registry.py`; also add it to skills/delivery/pipeline-defaults.json so --registry none works). The spec tells the session to: run the integration QA tier command dispatch already prints for `--task integration:<repo> --phase qa` and record that verdict; run `gate`; draft and commit docs/plans/<plan>/report.md from templates/pipeline/integrator-report.md (new template; it reuses the qa-report.md sections and adds gate, PR, CI and cost) holding the integrate lock (the lock helper of scripts/lib/pipeline_integrate.py); with deliver: pr push the topic, open the PR with the gate's commands and run `gh pr checks <pr> --watch`; record `report --task integration:<repo> --send`; on any FAIL stop and report the failing suite or blocker. status names `--phase integrate` as the next step once every task is integrated, instead of the integration QA dispatch. (2) `report` accepts `--task integration:<repo>` and `--task run-lead` (stored like task reports, shown by status on the integration row / a run lead line). (3) `report ... --send`: after recording, send exactly one line `<plan>/<task> <STATE> @<sha10>: <summary> (details: status)` capped at 200 characters to the run lead's Orca Run (the run id the lead spec was dispatched with via --report-to, stored in the plan state; integration and run-lead reports go to the run lead's / owner's run) with `orca orchestration send --type status`; without Orca or an address print the command and exit 0; a failed send exits 1 after the record is written. STATE is the verify verdict state (or INTEGRATED/BLOCKED when given with --state). (4) The task lead spec text (dispatch --phase lead) replaces the raw `orca orchestration send --body <report>` instruction with `report ... --send`, tells the task lead to run `integrate` after its verify PASS and report, and states the decision boundary: decide everything inside the owned paths, ask only for scope/owned-path changes or plan edits, shared exclusive resources, human gates, or a BLOCKED third FAIL. Document all in docs/pipeline-cli.md (dispatch, report, status). Tests in tests/pipeline.test.sh: --phase integrate refused before all tasks are integrated and allowed after; status names it; report --send prints/sends one line capped at 200 characters and records first; report accepts integration:<repo> and run-lead; the lead spec contains report --send and integrate and no `--body <report>` instruction. Registry `--check` must pass. Changelog fragment changelog.d/integrator-phase.md (### Added).",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "scripts/lib/pipeline_integrate.py",
+        "registry/core.json",
+        "registry.json",
+        "skills/delivery/pipeline-defaults.json",
+        "templates/pipeline/integrator-report.md",
+        "docs/pipeline-cli.md",
+        "docs/schemas/pipeline-status.schema.json",
+        "tests/pipeline.test.sh",
+        "changelog.d/integrator-phase.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "integrate-verb"
+      ],
+      "checks": [
+        "tests/pipeline.test.sh",
+        "tests/check-registry.test.sh"
+      ],
+      "acceptance": [
+        "dispatch --phase integrate starts one integrator session only after every task is integrated, on the new model step integrate",
+        "report --send records first and sends one line of at most 200 characters",
+        "the lead spec uses report --send and integrate and states the decision boundary",
+        "build-registry --check passes"
+      ]
+    },
+    {
+      "id": "board",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "read-only views and a launch line; no state changes beyond recording a plan path",
+      "objective": "(1) dispatch records the plan file path in <state dir>/pipeline/<plan id>/plan-path on every dispatch (atomic write). (2) New read-only verb `factory-pipeline.py board [--json] [--all]` in a new module scripts/lib/pipeline_board.py: it reads every recorded plan path that still exists, skips plans whose `cleanup --after-merge` state would be CLEAN unless --all, and prints one line per plan: plan id, run lead Run (from the run-lead report or the plan state), task counts per phase, the next action and its owner (task lead, run lead, integrator, owner), blocker count, the integration report's PR/CI line, and the age of the newest report. It reuses status derivation (import, no subprocess per task) and never runs a network command. (3) `status --brief`: one line per task `<id> <phase> <next owner> <next action>` plus the Context line; --json unchanged. (4) `dispatch <plan> --phase run-lead [--resume] [--report-to <owner run id>] --runner orca`: prints the Orca handoff that launches a fresh run lead session in the plan's integration checkout (the checkout holding plan.topic; an error naming the git worktree add command when none exists), with a run-lead spec pointing at delivery.md, status, board and the plan; --resume adds the last run-lead report. (5) scripts/orca-wait.sh `--brief`: prints one line per delivered message (type, sender, subject, message id) instead of the bodies; default output unchanged; document that the run lead uses --brief. Document everything in docs/pipeline-cli.md (board, status, dispatch, Orca commands). Tests: tests/pipeline.test.sh for board over two plans (one done, one in flight), plan-path recording, status --brief, --phase run-lead with and without an integration checkout; tests/parallel-policy.test.sh (the waiter cases live there) for orca-wait.sh --brief with the existing stub orca. Changelog fragment changelog.d/board.md (### Added).",
+      "paths": [
+        "scripts/lib/pipeline_board.py",
+        "scripts/factory-pipeline.py",
+        "scripts/orca-wait.sh",
+        "docs/pipeline-cli.md",
+        "tests/pipeline.test.sh",
+        "tests/parallel-policy.test.sh",
+        "tests/affected.py",
+        "changelog.d/board.md"
+      ],
+      "exclusions": [],
+      "deps": [
+        "integrator-phase",
+        "lead-policy"
+      ],
+      "checks": [
+        "tests/pipeline.test.sh",
+        "tests/parallel-policy.test.sh"
+      ],
+      "acceptance": [
+        "board prints one line per active plan from recorded plan paths, read-only",
+        "status --brief prints one line per task",
+        "dispatch --phase run-lead prints a launch in the integration checkout",
+        "orca-wait.sh --brief prints one line per message"
+      ]
+    }
+  ]
+}
