@@ -142,6 +142,21 @@
             }
           ]
         },
+        "integrate": {
+          "use": "Integrator session: integration QA, gate, run report, PR and CI watch of one repo",
+          "chain": [
+            {
+              "agent": "claude",
+              "model": "claude-opus-5-5",
+              "effort": "medium"
+            },
+            {
+              "agent": "codex",
+              "model": "gpt-6.1-sol",
+              "effort": "high"
+            }
+          ]
+        },
         "planner": {
           "use": "Plan authoring before any task is dispatched",
           "chain": [

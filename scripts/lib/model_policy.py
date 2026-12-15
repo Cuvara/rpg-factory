@@ -43,7 +43,7 @@ GRADES = ("light", "standard", "heavy")
 ROLES = ("planner", "lead", "review", "qa") + GRADES  # legacy roles of resolve()
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 STEPS = ("lead", "planner", "explore", "mechanical", "impl", "impl-risk", "ui-draft", "qa", "qa-risk",
-         "fix-1", "fix-1-risk", "fix-2", "fix-2-risk", "review", "ui-review")
+         "fix-1", "fix-1-risk", "fix-2", "fix-2-risk", "review", "ui-review", "integrate")
 RUNNERS = ("orca", "agent")
 BACKENDS = {"orca": "orca", "cli": "agent"}
 TOKEN_KINDS = ("in", "cached", "write", "out")
@@ -64,6 +64,7 @@ ROLE_STEPS = {
     ("review", None): "review",
     ("subagent", None): "explore",
     ("lead", None): "lead",
+    ("integrate", None): "integrate",
     ("planner", None): "planner",
 }
 
