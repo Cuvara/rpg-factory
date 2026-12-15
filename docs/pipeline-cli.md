@@ -380,7 +380,9 @@ factory-pipeline.py integrate plan.json --lock-only --repo <key> [--holder NAME]
     every second, and on expiry prints the busy line and exits 4. `--timeout` defaults to 600.
   - Stale: a lock whose holder PID is gone (or whose `holder.txt` is unreadable and older than 60 s) is taken over:
     `integrate: stale lock <dir> (holder <task> pid <pid> is gone): taking it over`. An unknown PID state counts as
-    alive.
+    alive. Takers of one stale lock are serialized by an OS file lock on the sibling file `integrate-<repo>.lock.recovery`
+    (it stays in the state directory on purpose; it never guards a merge): the stale directory is renamed away, then
+    removed, and `mkdir` decides the next owner.
 - Merge, under the lock: `git -C <integration checkout> merge --no-ff --no-edit -m 'Merge task <id> into <topic>' <task branch>`.
   The verb re-checks that the integration checkout is clean before the merge.
 - Conflict: the verb runs `git merge --abort`, releases the lock and prints

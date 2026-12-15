@@ -331,6 +331,11 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         run lead's `status` shows completion even when the message never arrives. Exit 2 on an unknown task, a bad
         --sha or an empty body. With --subtask, writes <task>@<sid>__report.json with the same fields plus subtask;
         SID must match ^[A-Za-z0-9][A-Za-z0-9_.-]*$. Record each subtask report as it arrives for a replacement lead.
+  integrate <plan.json> --task ID [--dry-run] [--no-wait] [--timeout SECONDS] [--send]
+        Merge a current verified/reported task into the checked-out topic under its per-plan/repo lock;
+        --dry-run checks without merging. Exit 1 blockers, 2 usage/protected topic, 3 conflict (aborted), 4 busy lock.
+  integrate <plan.json> --lock-only --repo KEY [--holder NAME] [--no-wait] [--timeout SECONDS] -- <command ...>
+        Run a command without a shell in the integration checkout under the same lock (e.g. run-lead commits).
   sync <plan.json> --task ID [--send]
         after task ID moved (its task branch tip, else its review PASS), per stacked dependent whose HEAD lacks that SHA:
         prints the `git merge` it needs and records <dependent>__sync.json, which status shows until the dependent's
@@ -444,8 +449,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         in --json: repo, dep, dependents, order, states merged|not merged|gone, text); they never change the state. A
         stacked dependent's worktree is a task worktree, never "child of <dependency>".
 
-Read-only against the repos (never fetches, pushes, commits or creates worktrees: the printed commands do). Exit 2 =
-usage error.
+Read-only against the repos except integrate and plan-edit --commit (other mutations are printed commands).
+Never fetches, pushes or creates worktrees. Exit 2 = usage error.
 """
 import argparse
 import bisect
@@ -463,6 +468,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -473,6 +479,7 @@ import model_policy  # noqa: E402
 import subagent_policy  # noqa: E402
 import orca_cmd  # noqa: E402
 import plan_paths  # noqa: E402
+import pipeline_integrate  # noqa: E402
 from shells import find_bash  # noqa: E402
 
 SCHEMA = "rpg-factory.pipeline-plan/1"
@@ -6883,9 +6890,25 @@ def cmd_sync(a, reg):
     through Orca. Exit 0, 1 when a send failed, 2 usage."""
     plan = read_plan(a.plan, reg)
     plan["_path"] = a.plan
-    if a.task.startswith("integration:"):
+    return sync_dependents(plan, reg, a.task, a.send)
+
+
+def cmd_integrate(a, reg):
+    plan = read_plan(a.plan, reg)
+    plan["_path"] = a.plan
+    helpers = SimpleNamespace(git=git, repo_info=repo_info, find_task=find_task, task_branch=task_branch,
+                              task_status=task_status, serial_count=serial_count, verdict_of=verdict_of,
+                              verdict_dir=verdict_dir, safe_name=safe_name, lead_report_file=lead_report_file,
+                              subtask_failures=subtask_failures, worktree_for=worktree_for, is_ancestor=is_ancestor,
+                              now_utc=now_utc, sync_dependents=sync_dependents, xs_plan=pr.xs_plan, die=die)
+    return pipeline_integrate.run(a, plan, reg, helpers)
+
+
+def sync_dependents(plan, reg, dep_id, send):
+    """The sync verb's shared body: print and record stacked-dependent updates, optionally send them."""
+    if dep_id.startswith("integration:"):
         die("sync is per plan task: --task <id>")
-    dep = find_task(plan, a.task)
+    dep = find_task(plan, dep_id)
     did = dep["id"]
     info = repo_info(plan, reg, dep["repo"])
     path = info["path"]
@@ -6937,7 +6960,7 @@ def cmd_sync(a, reg):
         else:
             print(f"  no Orca address for {tid} (no task orca_run, no Orca worktree record): pass the command to its lead")
         sent = False
-        if a.send and argv:
+        if send and argv:
             if shutil.which("orca") is None:
                 print("  not sent: orca is not on PATH")
             else:
@@ -7357,6 +7380,17 @@ def main():
     sy.add_argument("plan")
     sy.add_argument("--task", required=True)
     sy.add_argument("--send", action="store_true")
+    it = sub.add_parser("integrate", parents=[common])
+    it.add_argument("plan")
+    mode = it.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--task")
+    mode.add_argument("--lock-only", action="store_true")
+    it.add_argument("--repo")
+    it.add_argument("--holder", default="run-lead")
+    it.add_argument("--dry-run", action="store_true")
+    it.add_argument("--no-wait", action="store_true")
+    it.add_argument("--timeout", type=float, default=600, metavar="SECONDS")
+    it.add_argument("--send", action="store_true")
     nu = sub.add_parser("nudge", parents=[common])
     nu.add_argument("plan")
     nu.add_argument("--task")
@@ -7397,7 +7431,14 @@ def main():
     g.add_argument("--allow-same-model", action="store_true")
     g.add_argument("--no-run-checks", action="store_true")
     g.add_argument("--json", action="store_true")
-    a = ap.parse_args()
+    a, extra = ap.parse_known_args()
+    # The lock-only command starts after --; its flags must never become pipeline options.
+    if a.cmd == "integrate":
+        a.command = extra[1:] if extra[:1] == ["--"] else []
+        if extra and extra[:1] != ["--"]:
+            ap.error("unrecognized arguments: " + " ".join(extra))
+    elif extra:
+        ap.error("unrecognized arguments: " + " ".join(extra))
     if a.cmd == "tier" and a.rest[:1] == ["--"]:
         a.rest = a.rest[1:]
     elif a.cmd == "tier" and a.rest and not a.rest[0].startswith("-"):
@@ -7412,7 +7453,7 @@ def main():
     try:
         return {"agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
                 "dispatch": cmd_dispatch, "subplan": cmd_subplan, "verdict": cmd_verdict, "gate": cmd_gate, "cleanup": cmd_cleanup,
-                "status": cmd_status, "report": cmd_report, "sync": cmd_sync, "nudge": cmd_nudge,
+                "status": cmd_status, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
                 "orca-wait": cmd_orca_wait, "routing": cmd_routing, "context": cmd_context, "cost": cmd_cost}[a.cmd](a, reg)
     finally:
         _GIT_MEMO_ON = False
