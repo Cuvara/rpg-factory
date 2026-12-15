@@ -1,3 +1,0 @@
-### Fixed
-
-- **Windows integration QA.** `tests/routing-properties.test.py` passes each commit's file list to jq through a temp file (`--slurpfile`) instead of the command line, so a large commit (server 8928e5c6, 55877-byte file list) no longer fails with WinError 206 on Windows. `tests/orca-commands.test.sh` retries a slow `orca <cmd> --help` once with a longer timeout and then reports that command's flag checks as SKIP with the reason instead of crashing. Drifted product line citations in the dotnet-gameserver, go-backend, measure, netcode-client, server-ops, server-realtime and unity-client-tech skills are re-anchored on origin/develop; `skill-citations.py --strict` exits 0.
