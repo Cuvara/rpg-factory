@@ -2873,7 +2873,8 @@ def lead_prompt(plan, task, spec, info, impl, reviewer, where, report_to=None, p
         "exclusive resource, a human gate, or a BLOCKED third FAIL.",
     ]
     return (f"Task lead for task {task['id']} of plan {plan['id']} ({plan['title']}), references/delivery.md. You own "
-            f"this task and {where}; the run lead owns the plan, integration and cleanup.\n"
+            f"this task and {where}; you integrate it with `integrate`; the run lead owns the plan, the integrator "
+            "phase and cleanup.\n"
             + spec_json(spec) + "\nRules:\n" + "\n".join(r for r in rules if r)
             + base_health_line(info, spec)
             + known_failing_block(plan)
@@ -3191,6 +3192,15 @@ def dispatch_integrator(a, reg, plan, pipe):
     info = repo_info(plan, reg, key)
     if a.placement == "child" and not info["worktrees"]:
         die(f"--placement child: repo {key} takes no worktree ({info['reason']}); nothing was printed")
+    if not info["worktrees"]:
+        # Every alias shares this checkout: wait for each task's current QA, as status does, before using it.
+        serial = serial_key(plan, reg, key)
+        group = [t for t in plan["tasks"] if serial_key(plan, reg, t["repo"]) == serial]
+        open_ = [t["id"] for t in group if len(group) > 1
+                 and task_status(plan, reg, t, count)[0]["phase"] != "qa"]
+        if open_:
+            die(f"{key} takes one task at a time: task {', '.join(open_)} has no QA PASS yet; "
+                "start the integrator after it")
     home = (worktree_for(info["path"], plan["topic"])[0] if info["path"] else None) if info["worktrees"] else info["path"]
     if not home or not os.path.isdir(home):
         die(f"integrate phase: no worktree of {info['path']} has the integration branch {plan['topic']} checked out. "
@@ -3198,6 +3208,16 @@ def dispatch_integrator(a, reg, plan, pipe):
     sha, rc = git(home, "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")
     if rc or not sha:
         die(f"integrate phase: cannot read the integration HEAD in {home}", 1)
+    if not info["worktrees"]:
+        # Status offers only the first alias whose integration QA is due; explicit dispatch keeps that order too.
+        for alias in sorted({t["repo"] for t in group}):
+            if alias == key:
+                break
+            iq, _ = verdict_of(plan, reg, f"integration:{alias}", "qa")
+            if not (iq and iq.get("state") == "PASS"
+                    and qa_covers_head(plan, repo_info(plan, reg, alias), iq.get("sha"), sha)):
+                die(f"{key} takes one task at a time: integration QA of {alias} runs first in this checkout; "
+                    "wait for its verdict")
     r = dispatch_route(a, pipe, plan, "integrate", a.task, "integrate")
     if a.placement == "child":
         place = orca_cmd.child_placement(child_branch(plan["topic"], None, "integrate", sha), sha, home)
@@ -3213,7 +3233,7 @@ def dispatch_integrator(a, reg, plan, pipe):
     commit = lock + orca_cmd.quote(["git", "commit", "-m", f"docs(plans): add run report for {plan['id']}", "--", report])
     record = f"{me} report {pf} --task {a.task} --sha <HEAD> --body-file {shlex.quote(report)}"
     qa = qa_body(sha, tasks, at_head, integration=True, runall=runall_suites(home), tiers=pipe.get("qa_tiers"),
-                 plan_base=info["base_sha"] or info["base"])
+                 subagents=subagent_rule(a, reg, "qa", r["agent"]), plan_base=info["base_sha"] or info["base"])
     prompt = (f"Integrator for plan {plan['id']} ({plan['title']}), repo {key}, branch {plan['topic']}\n"
               + SPEC_COMPLETE + "\nWork in this one fresh integrator session; perform these steps in order.\n"
               f"Integration checkout: {home}. Keep its branch {plan['topic']}; never switch branches.\n"

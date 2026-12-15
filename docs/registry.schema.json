@@ -405,6 +405,7 @@
               "description": "step -> route: what the step is for (use) and its chain of {agent, model, effort}, the first entry the default and the rest fallbacks; every step is required (scripts/check-registry.sh checks each entry against scope and pipeline.agents)",
               "required": [
                 "lead",
+                "integrate",
                 "planner",
                 "explore",
                 "mechanical",
@@ -422,6 +423,9 @@
               ],
               "properties": {
                 "lead": {
+                  "$ref": "#/$defs/model_route"
+                },
+                "integrate": {
                   "$ref": "#/$defs/model_route"
                 },
                 "planner": {
