@@ -395,9 +395,9 @@ The session is a child of the integration checkout (`--placement child`) when th
    per task). The integrator fills `${CLAUDE_PLUGIN_ROOT}/templates/pipeline/qa-report.md` and records the verdict
    (`dispatch ... --task integration:<repo> --phase qa --sha <head>` prints the form).
 7. **READY_FOR_PR.** The integrator runs `gate plan.json`, a read-only report (`docs/pipeline-cli.md`, "gate"). A
-   person's signed approval commit (shape: factory-core parallel-work.md) is the gate's own step: no task review goes
-   STALE, its files are not stray; integration QA reruns. It then commits `docs/plans/<plan>/report.md` under the
-   integrate lock (section 8, "Run report").
+   person's signed approval commit (shape: factory-core parallel-work.md) is the gate's own step:
+   no task review goes STALE, its files are not stray; integration QA reruns. It then commits
+   `docs/plans/<plan>/report.md` under the integrate lock (section 8, "Run report").
 8. **PR.** With plan `deliver: "pr"` and READY_FOR_PR, the integrator pushes the topic, opens the PR with the gate's
    commands, body = the final report (an exception to "push only on request"), and watches
    `gh pr checks <pr> --watch`; merging stays with the user. It records `report --task integration:<repo> --send` and
