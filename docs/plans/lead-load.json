@@ -80,6 +80,7 @@
         "scripts/lib/model_policy.py",
         "registry/core.json",
         "registry.json",
+        "docs/registry.schema.json",
         "skills/delivery/pipeline-defaults.json",
         "templates/pipeline/integrator-report.md",
         "docs/pipeline-cli.md",
