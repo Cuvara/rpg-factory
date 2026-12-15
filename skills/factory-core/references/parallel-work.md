@@ -77,7 +77,8 @@ run on Windows CI until it is listed in these three files, and a task without th
 - One mutating command per worktree at a time is `git-safety.md` rule 14.
 - **Signed approval commit** (delivery.md section 10 step 7): a person's gen-run approval through `approve-record`, the
   run.md status line plus `approvals/AGEN-*/assetgen-approval-<rev>.json` in one signed commit and nothing else. The gate
-  takes it as its own step: no task review goes STALE and its files are not stray; integration QA reruns after it.
+  takes it as its own step: no task review goes STALE and its files are not stray; the integrator session reruns
+  integration QA after it.
   Reason: in vfx-showcase-effects such a commit made the texture tasks' reviews STALE and `approvals/` an unowned change.
 - Worktrees an Orca run created are removed with `orca worktree rm`, which also deletes the checked-out local branch
   when Orca can prove it is merged: merge a child into its parent first (delivery.md section 4, "Child worktrees").
@@ -164,18 +165,21 @@ lessons of this repo behind it, each with its reason.
   The "Codex, else Claude" rule in delivery.md section 5 (down at once, redispatch on Claude, waiter worker poll on)
   is the response. Frozen means only the timer changes and no command runs: a worker in a long quiet test run is not
   down.
-- The run lead's waiter is `scripts/orca-wait.sh --run <id>`; its suite runs inside `tests/parallel-policy.test.sh`.
-  `orca orchestration check --wait --types <types>` still returns heartbeats; the waiter consumes them and keeps
-  waiting. Its default types include `status`: a filter without the sender's type drops that sender's messages.
+- The run lead's waiter is `scripts/orca-wait.sh --run <id> --brief`; its suite runs inside
+  `tests/parallel-policy.test.sh`. `orca orchestration check --wait --types <types>` still returns heartbeats; the
+  waiter consumes them and keeps waiting. Its default types include `status`: a filter without the sender's type drops
+  that sender's messages.
 - Only a dispatched Orca worker can send `--type escalation` or `worker_done` (else "No active Dispatch belongs to this
-  message sender"): a task lead reports with `--type status` and asks with `--type question`.
+  message sender"): a task lead reports with `factory-pipeline.py report ... --send` (type `status`) and asks with
+  `--type question`. Integration and the integrator session: delivery.md sections 1, 7 and 10.
 - A multi-line `--prompt` through `cmd.exe` (Windows) is cut at the first newline: `dispatch` sends a one-line prompt
   naming a spec file. After a start or launch with `--agent codex`, read its terminal
   (`orca orchestration worker-read`) until it shows the prompt being worked on.
 - Claude Code stops that waiter under memory pressure (workflow-slim twice, path-audit, owner-policy) and may not
   restart it on its own, so messages waited for an owner nudge. On every wake (task notification, owner message, "You
-  have N orchestration messages") run `orca orchestration check --run <id>` and `factory-pipeline.py status <plan>`;
-  restart the waiter only when the owner asks; on a loaded machine keep fewer task leads open.
+  have N orchestration messages") run `orca orchestration check --run <id>` and
+  `factory-pipeline.py status <plan> --brief`; restart the waiter only when the owner asks; on a loaded machine keep
+  fewer task leads open. Run leads and the owner's `board`: delivery.md section 1.
 - The run report is `docs/plans/<plan>/report.md` (`docs/plans/README.md`); verdicts and specs stay in the
   per-machine state dir, so a new machine re-runs review and QA. The report layout is `report.md` in this folder's
   `references/`; it includes the Cost table (`skills/delivery/references/delivery.md` section 8).

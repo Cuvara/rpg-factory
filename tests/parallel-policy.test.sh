@@ -252,8 +252,14 @@ if has_case policy-markers; then
 # canonical sentence below, byte for byte. No line may carry a retired shortcut phrasing (fixed strings, any case).
 # Prints each problem; rc 1.
 POLICY_IDS=(run-lead-never-implements only-task-lead-commits no-worktree-repo task-lead-claude speed-rule placement-table
-  child-merge-remove child-no-run-all which-model subagents-read-only single-verify stacked-dispatch)
+  child-merge-remove child-no-run-all which-model subagents-read-only single-verify stacked-dispatch
+  one-run-lead-per-plan task-lead-integrates task-lead-decides one-line-messages integrator-session)
 declare -A POLICY_SENTENCE=(
+  [one-run-lead-per-plan]='A session leads at most one plan: the owner'"'"'s workspace session starts each plan'"'"'s run lead with `dispatch <plan> --phase run-lead` and follows every plan with the read-only `factory-pipeline.py board`, never receiving task messages.'
+  [task-lead-integrates]='After its verify PASS and its report, the task lead integrates its own branch with `factory-pipeline.py integrate`; it never pushes, merges into a protected branch, tags or removes its worktree, and on a conflict it merges the topic into its task branch (never a rebase), runs a delta verify and integrates again.'
+  [task-lead-decides]='The task lead decides everything inside its owned paths, technical and artistic; it asks the run lead (`--type question`) only for a scope, owned-path or plan change, a shared exclusive resource, a human gate, or a BLOCKED third FAIL.'
+  [one-line-messages]='A task lead reports with `factory-pipeline.py report ... --send`, which sends one line `<plan>/<task> <STATE> @<sha10>: <summary> (details: status)`; bodies stay in the durable report, and the run lead'"'"'s waiter runs with `--brief`.'
+  [integrator-session]='Once status shows every task integrated, the run lead dispatches ONE fresh integrator session (`dispatch <plan> --phase integrate`) in the integration checkout; it runs integration QA, the gate, the run report commit, the PR and the CI watch, records `report --task integration:<repo> --send` and is released.'
   [run-lead-never-implements]='The run lead never edits task files, except in a tier XS task (section 10 step 1); an S-tier task is a one-task plan with its own task lead.'
   [only-task-lead-commits]='Sub-sessions in the shared task worktree never commit, stage or stash; only the task lead commits there, with explicit paths.'
   [no-worktree-repo]='A no-worktree repo (registry `worktrees: false` or a configured no-worktree marker, for example a Unity project) never gets a worktree; its task lead and all its sessions run in its main checkout.'
@@ -270,6 +276,8 @@ declare -A POLICY_SENTENCE=(
 # The placement table under its marker keeps both rows: shared (the default) and child.
 PLACEMENT_ROWS=('| shared (default) |' '| child |')
 RETIRED_PHRASES=(
+  'decides when a contribution is ready and integrates it'
+  'the run lead pushes the integration branch'
   'the lead implements in its own session'
   'lead implements in-session'
   'the run lead implements'
@@ -345,6 +353,18 @@ for id in "${POLICY_IDS[@]}"; do
   s_mutate "marker policy:$id duplicated" "marker duplicated: policy:$id appears 2 times" \
     "printf '\n<!-- policy:$id -->\n%s\n' $(printf %q "${POLICY_SENTENCE[$id]}") >> \"\$F\""
 done
+s_mutate "canonical sentence changed (task lead may rebase on conflict)" "sentence changed under policy:task-lead-integrates" \
+  'sed -i "s/never a rebase/may rebase/" "$F"'
+s_mutate "canonical sentence changed (run lead receives task messages)" "sentence changed under policy:one-run-lead-per-plan" \
+  'sed -i "s/never receiving task messages/receiving every task message/" "$F"'
+s_mutate "canonical sentence changed (multi-line message bodies)" "sentence changed under policy:one-line-messages" \
+  'sed -i "s/which sends one line/which sends multi-line bodies/" "$F"'
+s_mutate "canonical sentence changed (integrator skips CI watch)" "sentence changed under policy:integrator-session" \
+  'sed -i "s/the PR and the CI watch/the PR without a CI watch/" "$F"'
+s_mutate "canonical sentence changed (task lead asks technical questions)" "sentence changed under policy:task-lead-decides" \
+  'sed -i "s/only for a scope/for technical questions or a scope/" "$F"'
+s_mutate "retired run-lead integration duty re-added" "retired shortcut phrasing" \
+  'printf "\nThe run lead pushes the integration branch.\n" >> "$F"'
 s_mutate "canonical sentence changed (task lead follows the implementer)" "sentence changed under policy:task-lead-claude" \
   'sed -i "s/^The task lead is a Claude session (registry pipeline\.lead_agent), whatever/The task lead runs on the implementer model, whatever/" "$F"'
 s_mutate "canonical sentence changed (S tier shortcut allowed)" "sentence changed under policy:run-lead-never-implements" \
@@ -382,7 +402,7 @@ s_mutate "reworded shortcut re-added" "retired shortcut phrasing 'the lead edits
 s_mutate "shortcut re-added in another case" "retired shortcut phrasing 'lead implements in-session'" \
   'printf "\nAt S tier the Lead Implements In-Session.\n" >> "$F"'
 s_mutate "harmless rewording outside a marker" PASS \
-  'sed -i "s/^It never pushes, merges, tags or removes its worktree\.$/It never pushes, merges or tags, and it never removes its worktree./" "$F"'
+  'sed -i "s/^# Delivery policy: lead, workers, worktrees, Orca$/# Delivery policy: roles, workers, worktrees, Orca/" "$F"'
 s_mutate "harmless S-tier sentence about the task lead" PASS \
   'printf "\nFor an S-tier task the task lead reviews the code directly; one task lead per task.\n" >> "$F"'
 
