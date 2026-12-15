@@ -32,6 +32,7 @@
 # case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: integrate scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_integrate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::sync_dependents scripts/lib/pipeline_integrate.py::lock_dir_for scripts/lib/pipeline_integrate.py::run scripts/lib/pipeline_integrate.py::integration_lock scripts/lib/pipeline_integrate.py::LockBusy scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::small_task
 # case-map: status scripts/factory-pipeline.py::resume_lead_block scripts/factory-pipeline.py::subtask_report_file
+# case-map: board scripts/factory-pipeline.py::cmd_board scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_board.py::board scripts/lib/pipeline_board.py::dispatch_run_lead scripts/lib/pipeline_board.py::next_action scripts/lib/pipeline_board.py::print_board scripts/lib/pipeline_board.py::record_owner_run scripts/lib/pipeline_board.py::record_plan_path scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # scripts/factory-pipeline.py has a symbol map (`path::name`, tests/affected.py): a change confined to one top-level
 # function selects only the groups that name it or a symbol that reaches it (a group names the `cmd_*` verb functions its
@@ -49,7 +50,7 @@
 # plan_paths.py: measured with sys.monitoring and an audit hook over a full run; fstate.py in 17 of 20), so they have no
 # map: ALL is the safe fallback for them (and for any file not listed).
 set -uo pipefail
-CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate cli-selftest'
+CASES='validate plan-edit subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings tier-plugin status owned-case dogfood recorded-implementer cleanup-merged approval-commits gate-merge model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate board cli-selftest'
 usage() {
   printf '%s\n' 'Usage: pipeline.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.' \
@@ -126,7 +127,7 @@ P="$ROOT/scripts/factory-pipeline.py"
 # Units: groups of cases that need no state of any other unit. With more than one unit selected the suite re-runs
 # itself once per unit (up to PIPELINE_TEST_UNITS at once, default 4), then prints the outputs in this order and
 # adds the counts; a child (PIPELINE_TEST_UNIT set) runs its own cases inline. The chain is the longest unit, first.
-UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate cli-selftest'
+UNITS='chain plan-edit status recorded-implementer dogfood cleanup-merged approval-commits gate-merge owned-case tier-plugin model-routing multiwave qa-tiers tier-xs runall-preflight nudge context-cost integrate board cli-selftest'
 unit_cases() {
   case "$1" in
     chain) echo 'validate subplan dispatch model-policy child-dispatch tier verdict-gate cleanup settled-workers orca-first review-findings' ;;
@@ -3459,7 +3460,7 @@ expect "task lead reports INTEGRATED with report --send" 0 "report <plan> --task
 expect "task lead spec: the decision boundary" 0 "^Decide everything inside the owned paths yourself \(technical and artistic\)\. Ask the run lead \(.orca orchestration send --type question.\) only for a scope or owned-path change or a plan edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL\.$" dispatch "$OK" --task gw --phase lead
 expect "--report-to accepts Orca's run:<id> form" 0 "sends the one-line status to the run lead at run:R42\)" dispatch "$OK" --task gw --phase lead --report-to run:R42
 refute "--report-to run:<id> never doubles the prefix" "run:run:" dispatch "$OK" --task gw --phase lead --report-to run:R42
-expect "--report-to goes only with the lead" 2 "--report-to .* goes with --phase lead" dispatch "$OK" --task gw --phase implement --report-to R42
+expect "--report-to goes only with the lead" 2 "--report-to goes with --phase lead, integrate or run-lead" dispatch "$OK" --task gw --phase implement --report-to R42
 for pat in '"owned_paths": \[' '"backend/gateway/"' '"branch": "feat/core/demo-gw"' '"acceptance": \[' "subplan validate <subplan.json>" \
   "ONE fresh session in this task worktree" "--phase implement --subplan <subplan.json> --subtask <id>" "does NOT commit \(one shared index\)" \
   "you commit it with explicit paths" "one verify session .<dispatch> --phase verify" "\(codex for claude" \
@@ -8272,6 +8273,343 @@ python3 -B "$P" verdict "$IPL" --task t1 --phase review --sha "$ISHA" --by codex
 PATH="$IGWITH:$PATH" expect "report --send with a FAIL verify verdict at that SHA: FAIL" 0 "^sent: ig-ip/t1 FAIL @$H10: t1 after fail \(details: status\)$" report "$IPL" --task t1 --sha "$ISHA" --body "t1 after fail" --send
 
 case_end integrate
+fi
+
+if has_case board; then
+case_start
+echo "-- board: plan-path record, board, status --brief, dispatch --phase run-lead"
+# A private state dir: the board lists every recorded plan of the state dir, so no plan of another case may show up.
+BD_OLD_STATE="$RPG_FACTORY_STATE_DIR"; export RPG_FACTORY_STATE_DIR="$TMP/bd-state"
+BDP="$RPG_FACTORY_STATE_DIR/pipeline"
+bchk() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); echo "PASS  $n"; else fail=$((fail + 1)); echo "FAIL  $n"; fi; }
+# bd_run <args...>: BDRC, BDOUT (stdout only) and BDERR (stderr only) of `factory-pipeline.py <args>`
+bd_run() { python3 -B "$P" "$@" >"$TMP/bd.out" 2>"$TMP/bd.err"; BDRC=$?; BDOUT=$(<"$TMP/bd.out"); BDERR=$(<"$TMP/bd.err"); }
+# bd_out <name> <rc> <ere> <args...>: exit code, and an ERE that one stdout line matches ('-' = no pattern)
+bd_out() {
+  local n="$1" want="$2" pat="$3"; shift 3; bd_run "$@"
+  if [ "$BDRC" = "$want" ] && { [ "$pat" = - ] || has_ere "$BDOUT" "$pat"; }; then pass=$((pass + 1)); echo "PASS  $n"
+  else fail=$((fail + 1)); echo "FAIL  $n (rc=$BDRC, want $want, pattern '$pat')"; sed 's/^/      /' <<<"$BDOUT" | head -20; sed 's/^/      err: /' <<<"$BDERR" | head -10; fi
+}
+# bd_err <name> <rc> <ere> <args...>: exit code, and an ERE that one stderr line matches; stdout must stay empty
+bd_err() {
+  local n="$1" want="$2" pat="$3"; shift 3; bd_run "$@"
+  if [ "$BDRC" = "$want" ] && [ -z "$BDOUT" ] && has_ere "$BDERR" "$pat"; then pass=$((pass + 1)); echo "PASS  $n"
+  else fail=$((fail + 1)); echo "FAIL  $n (rc=$BDRC, want $want, pattern '$pat', stdout '${BDOUT:0:80}')"; sed 's/^/      err: /' <<<"$BDERR" | head -10; fi
+}
+# bd_no <name> <ere>: the last bd_run's stdout has no line matching the ERE
+bd_no() { if has_ere "$BDOUT" "$2"; then fail=$((fail + 1)); echo "FAIL  $1 (found '$2')"; sed 's/^/      /' <<<"$BDOUT" | head -20; else pass=$((pass + 1)); echo "PASS  $1"; fi; }
+# bd_json <name> <jq filter> [jq args]: the filter holds (jq -e) on the stdout of the last bd_run
+bd_json() {
+  local n="$1" f="$2"; shift 2
+  if jq -e "$@" "$f" "$TMP/bd.out" >/dev/null 2>&1; then pass=$((pass + 1)); echo "PASS  $n"
+  else fail=$((fail + 1)); echo "FAIL  $n"; head -c 600 "$TMP/bd.out" | sed 's/^/      /'; fi
+}
+# bd_repo <name> [topic]: a repo on main with one commit; with a topic, the topic is checked out in it
+bd_repo() {
+  git init -q -b main "$TMP/$1"; echo base > "$TMP/$1/README.md"; gi "$TMP/$1" add -A; gi "$TMP/$1" commit -qm base
+  [ -z "${2:-}" ] || gi "$TMP/$1" checkout -qb "$2"
+}
+# bd_plan <id> <repo name> [extra task json]: the plan file $TMP/<id>.json, topic feat/<id>, task t1 (owns own/)
+bd_plan() {
+  printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"$1\",\"title\":\"Board\",\"topic\":\"feat/$1\",\"repos\":{\"srv\":{\"path\":\"$TMP/$2\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}${3:+,$3}]}" > "$TMP/$1.json"
+}
+# bd_files: every file of the state dir with size and mtime (a board run must leave it unchanged)
+bd_files() { find "$RPG_FACTORY_STATE_DIR" -type f -printf '%p %s %T@\n' 2>/dev/null | sort; }
+
+# the plans: bd-done (its topic is merged into main and deleted: nothing left), bd-live (two tasks, topic checked out),
+# bd-nock (never started: no topic or task branch or report), bd-nock2 (topic exists but is checked out nowhere), bd-gone and bd-bad
+bd_repo bd-done feat/bd-done; echo x > "$TMP/bd-done/x"; gi "$TMP/bd-done" add -A; gi "$TMP/bd-done" commit -qm x
+gi "$TMP/bd-done" checkout -q main; gi "$TMP/bd-done" merge -q --ff-only feat/bd-done; gi "$TMP/bd-done" branch -q -d feat/bd-done
+bd_repo bd-live feat/bd-live; bd_repo bd-nock; bd_repo bd-nock2; git -C "$TMP/bd-nock2" branch feat/bd-nock2
+bd_plan bd-done bd-done
+bd_plan bd-live bd-live '{"id":"t2","repo":"srv","objective":"o","paths":["own2/"],"acceptance":["a"],"deps":["t1"]}'
+bd_plan bd-nock bd-nock; bd_plan bd-nock2 bd-nock2; bd_plan bd-gone bd-nock; bd_plan bd-bad bd-nock
+
+# nothing is recorded yet: the board is empty, and neither board nor status records a plan path
+bd_out "board: no recorded plan is an empty board" 0 '^Board: 0 plan\(s\)$' board
+bd_run board --json
+bd_json "board --json: no plan is {schema, plans [], hidden 0, skipped_paths 0}" '.schema == "rpg-factory.pipeline-board/1" and .plans == [] and .hidden == 0 and .skipped_paths == 0'
+bd_run status "$TMP/bd-live.json"
+bchk "status records no plan path" [ ! -e "$BDP/bd-live/plan-path" ]
+
+# status --brief: one line per task, then the Context line, nothing else
+bd_run status "$TMP/bd-live.json" --brief; BDBRIEF="$BDOUT"
+bchk "status --brief: exit 0" [ "$BDRC" = 0 ]
+bchk "status --brief: a startable task is '<id> <phase> <next owner> <next action>'" has_ere "$BDBRIEF" '^t1 pending run lead dispatch --task t1 --phase lead$'
+bchk "status --brief: a waiting task with no next keeps its task lead owner" has_ere "$BDBRIEF" '^t2 pending task lead wait$'
+bchk "status --brief: the Context line closes the output" has_ere "$(tail -n 1 <<<"$BDBRIEF")" '^Context: '
+bchk "status --brief: two tasks and the Context line are exactly three lines" [ "$(wc -l <<<"$BDBRIEF" | tr -d ' ')" = 3 ]
+bd_no "status --brief: no model, note, next or plan header line" '^(model:|Pipeline |  |Next:|Ready wave:|Workers:)'
+bd_err "status --brief with --json is a usage error" 2 'mutually exclusive' status "$TMP/bd-live.json" --brief --json
+bd_run status "$TMP/bd-live.json" --json
+bd_json "status --json is unchanged by --brief: the same plan and tasks, no brief line" '.plan == "bd-live" and (.tasks | length) == 2 and .tasks[0].id == "t1"'
+jq '.schema = "invalid"' "$TMP/bd-live.json" > "$TMP/bd-invalid.json"
+bd_out "status --brief: INVALID includes its first error" 1 '^INVALID .+' status "$TMP/bd-invalid.json" --brief
+bchk "status --brief: INVALID is followed only by Context" bash -c '[ "$(wc -l < "$1")" -eq 2 ] && tail -n 1 "$1" | grep -q "^Context: "' _ "$TMP/bd.out"
+
+# Direct cases cover every owner, including chained XS QA and commands with misleading path/argument words.
+cat > "$TMP/bd-helpers.py" <<'PY'
+import json, os, sys
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.join(sys.argv[1], 'scripts', 'lib'))
+import pipeline_board as b
+
+prefix = 'python3 -B "some path/factory-pipeline.py" --registry none '
+cases = [
+    (prefix + 'verdict p --task t1 --phase qa --note "tier XS: lead ran task suites"', 'run lead', 'verdict --task t1 --phase qa'),
+    ('cd "a path" && tests/run-all.sh --affected && ' + prefix + 'verdict p --task t1 --phase qa --note "tier XS: lead ran task suites"', 'run lead', 'verdict --task t1 --phase qa'),
+    (prefix + 'validate p && ' + prefix + 'cleanup p', 'run lead', 'cleanup'),
+    ('git -C "merge path" branch feat/topic main', 'run lead', 'branch'),
+    ('git -C repo merge --no-ff feat/task', 'run lead', 'merge feat/task'),
+    ('git -C repo merge feat/dep', 'task lead', 'merge feat/dep'),
+    (prefix + 'verdict p --task t1 --phase review', 'task lead', 'verdict --task t1 --phase review'),
+    (prefix + 'verdict p --task integration:srv --phase qa', 'integrator', 'verdict --task integration:srv --phase qa'),
+    (prefix + 'report p --task run-lead', 'run lead', 'report --task run-lead'),
+    (prefix + 'report p --task integration:srv', 'integrator', 'report --task integration:srv'),
+    (prefix + 'report p --task t1', 'task lead', 'report --task t1'),
+    (prefix + 'sync p --task t1', 'task lead', 'sync --task t1'),
+    (prefix + 'cleanup p', 'run lead', 'cleanup'),
+    (prefix + 'validate p', 'run lead', 'validate'),
+    (prefix + 'gate p', 'integrator', 'gate'),
+    (prefix + 'dispatch p --task t1 --phase verify', 'task lead', 'dispatch --task t1 --phase verify'),
+    (prefix + 'dispatch p --task t1 --phase lead', 'run lead', 'dispatch --task t1 --phase lead'),
+    (prefix + 'recover "integrate" --task t1', 'run lead', 'recover --task t1'),
+    ('helper recover --task t1', 'run lead', 'recover --task t1'),
+    ('orca orchestration worker-release --dispatch ctx1', 'run lead', 'worker-release'),
+]
+for command, owner, action in cases:
+    actual = b.next_action({'phase': 'pending', 'next': command})
+    assert actual == (owner, action), (command, actual, (owner, action))
+actual = b.next_action({'phase': 'candidate', 'next': prefix + 'dispatch p --task t1 --phase review'})
+assert actual == ('run lead', 'dispatch --task t1 --phase review'), actual
+assert b.next_action({'notes': ['waits for t1']}) == ('task lead', 'wait')
+assert b.next_action({'notes': ['BLOCKED: needs owner action']}) == ('owner', 'wait')
+
+# A spec/output failure must preserve the owner; the emitters themselves still see the old owner on success.
+folder = os.path.join(sys.argv[2], 'bd-helper-state')
+os.makedirs(folder)
+address_path = os.path.join(folder, 'report-to.json')
+initial = {'owner': 'OLD', 'run_lead': 'RL', 'tasks': {'t1': 'RL'}}
+with open(address_path, 'w', encoding='utf-8') as f:
+    json.dump(initial, f)
+plan = {'id': 'helper/plan', 'topic': 'feat/helper', '_path': os.path.join(sys.argv[2], 'bd-live.json'),
+        'tasks': [{'repo': 'srv'}]}
+h = SimpleNamespace(
+    verdict_dir=lambda p: folder,
+    repo_info=lambda *args: {'path': sys.argv[2], 'worktrees': False},
+    dispatch_route=lambda *args, **kw: {'agent': 'claude'},
+    session_model=lambda *args: None,
+    pipeline_argv=lambda *args: ['python3', '-B', 'factory-pipeline.py'],
+    with_session_lines=lambda a, prompt, reg: prompt,
+)
+def old_owner():
+    with open(address_path, encoding='utf-8') as f:
+        assert json.load(f) == initial
+def fail(*args):
+    old_owner()
+    raise OSError('injected handoff failure')
+def emitted(*args):
+    old_owner()
+def args(runner):
+    return SimpleNamespace(task=None, subplan=None, subtask=None, sha=None, paths=None, placement=None,
+                           report_to='run:NEW', resume=False, runner=runner)
+for stage in ('spec', 'orca-output', 'print-output'):
+    h.orca_prompt = fail if stage == 'spec' else lambda a, prompt, plan: prompt
+    h.emit_lead_handoff = fail if stage == 'orca-output' else emitted
+    h.emit = fail if stage == 'print-output' else emitted
+    try:
+        b.dispatch_run_lead(args('print' if stage == 'print-output' else 'orca'), {}, plan, {}, h)
+    except OSError:
+        old_owner()
+    else:
+        raise AssertionError('injected failure did not propagate: ' + stage)
+h.emit_lead_handoff = emitted
+b.dispatch_run_lead(args('orca'), {}, plan, {}, h)
+with open(address_path, encoding='utf-8') as f:
+    assert json.load(f) == dict(initial, owner='NEW')
+b.record_plan_path(plan, h)
+with open(os.path.join(folder, 'plan-path'), encoding='utf-8') as f:
+    assert f.read() == os.path.abspath(plan['_path']) + '\n'
+print('21 command owner cases; waits keep owners; spec/output failures preserve owner; successful emit records owner; shared verdict directory')
+PY
+bchk "board helpers: explicit owners, XS chained QA, missing-topic branch, unknown verbs and atomic handoff ownership" python3 -B "$TMP/bd-helpers.py" "$ROOT" "$TMP"
+
+# the plan-path record: every dispatch of a valid plan, any phase and runner, records the absolute path
+bd_run dispatch "$TMP/bd-live.json" --task t1 --phase lead --runner print --report-to RL7
+bd_run dispatch "$TMP/bd-done.json" --task t1 --phase lead --runner print
+pathrec() { python3 -c 'import os, sys
+v = open(sys.argv[1], encoding="utf-8").read(); p = v[:-1]
+assert v.endswith("\n") and "\n" not in p and os.path.isabs(p) and os.path.isfile(p) and os.path.samefile(p, sys.argv[2]), v' "$1" "$2"; }
+bchk "plan-path: dispatch records the plan file's absolute path, one newline-terminated line, for bd-live" pathrec "$BDP/bd-live/plan-path" "$TMP/bd-live.json"
+bchk "plan-path: dispatch records it for bd-done too" pathrec "$BDP/bd-done/plan-path" "$TMP/bd-done.json"
+BDBEFORE=$(<"$BDP/bd-live/plan-path")
+bd_run dispatch "$TMP/bd-live.json" --task t1 --phase lead --runner print
+bchk "plan-path: a second dispatch rewrites the same content" [ "$(<"$BDP/bd-live/plan-path")" = "$BDBEFORE" ]
+bd_err "run-lead dispatch without an integration checkout still records the plan path (exit 1, before anything is emitted)" 1 'run-lead phase: no worktree' dispatch "$TMP/bd-nock.json" --phase run-lead --runner print
+bchk "plan-path: recorded by the refused run-lead dispatch" pathrec "$BDP/bd-nock/plan-path" "$TMP/bd-nock.json"
+bd_run validate "$TMP/bd-gone.json"
+bchk "plan-path: validate records none" [ ! -e "$BDP/bd-gone/plan-path" ]
+
+# A completed plan keeps its report after its merged topic branch is deleted.
+BD_DONE_SHA=$(git -C "$TMP/bd-done" rev-parse main)
+bd_run report "$TMP/bd-done.json" --task t1 --sha "$BD_DONE_SHA" --body "task completed before cleanup"
+bchk "board fixture: the done plan has a task report" [ "$BDRC" = 0 ]
+
+# board, stage 1: three recorded plans: bd-live and never-started bd-nock visible, bd-done hidden
+bd_out "board: the completed plan with nothing left is hidden, and the header counts it" 0 '^Board: 2 plan\(s\) \(1 done hidden; --all shows them\)$' board
+bd_no "board: the done plan has no line without --all" '^bd-done '
+bd_out "board: a never-started plan stays visible without --all even when cleanup is CLEAN" 0 \
+  '^bd-nock  run -  pending 1  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age -$' board
+bd_run board --json
+bd_json "board --json: the never-started plan is CLEAN but visible without reports" '.plans[] | select(.plan == "bd-nock") | .cleanup == "CLEAN" and .newest_report_at == null and .age_seconds == null'
+bd_out "board: a plan with nothing started: run lead run, pending count, run-lead owner dispatching the first task, no blockers, no report, no age" 0 \
+  '^bd-live  run RL7  pending 2  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age -$' board
+bd_out "board --all: also lists the done plan, and the header drops the hidden count" 0 '^Board: 3 plan\(s\)$' board --all
+bd_out "board --all: the done plan has no run lead run but retains its report age" 0 '^bd-done  run -  pending 1  next: run lead: dispatch --task t1 --phase lead  blockers 0  -  age [0-9]+[smhd]$' board --all
+
+# board, stage 2: bd-live in flight: t1 reviewed with a FAIL, a lead report, an integration report, a run-lead report
+git -C "$TMP/bd-live" worktree add -q -b feat/bd-live-t1 "$TMP/bd-live-t1" feat/bd-live
+mkdir -p "$TMP/bd-live-t1/own"; echo 1 > "$TMP/bd-live-t1/own/a"; gi "$TMP/bd-live-t1" add -A; gi "$TMP/bd-live-t1" commit -qm "feat: t1"
+BDSHA=$(git -C "$TMP/bd-live-t1" rev-parse HEAD)
+python3 -B "$P" report "$TMP/bd-live.json" --task t1 --sha "$BDSHA" --body "t1 done" >/dev/null
+python3 -B "$P" verdict "$TMP/bd-live.json" --task t1 --phase review --sha "$BDSHA" --by codex --state FAIL >/dev/null
+printf 'https://github.com/example/project/pull/12, CI green\n\nDetails follow.\n' > "$TMP/bd-ir.md"
+python3 -B "$P" report "$TMP/bd-live.json" --task integration:srv --sha "$BDSHA" --body-file "$TMP/bd-ir.md" --state PASS >/dev/null
+bd_out "board: an in-flight plan: phase counts in phase order, next owner and action, blockers, the PR/CI line and the report age" 0 \
+  '^bd-live  run RL7  pending 1 reviewed 1  next: task lead: dispatch --task t1 --phase lead  blockers [1-9][0-9]*  integration PASS https://github.com/example/project/pull/12, CI green  age [0-9]+[smhd]$' board
+bd_run status "$TMP/bd-live.json" --brief
+bchk "status --brief: a reviewed task's next belongs to its task lead" has_ere "$BDOUT" '^t1 reviewed task lead dispatch --task t1 --phase lead$'
+bchk "status --brief: a pending task's lead dispatch belongs to the run lead" has_ere "$BDOUT" '^t2 pending run lead dispatch --task t2 --phase lead$'
+
+# board --json: the schema fields
+bd_run board --json
+bd_json "board --json: schema, hidden and skipped_paths" '.schema == "rpg-factory.pipeline-board/1" and .hidden == 1 and .skipped_paths == 0 and (.plans | length) == 2'
+bd_json "board --json: plan, path, topic, run_lead, validity" '.plans[0] | .plan == "bd-live" and .topic == "feat/bd-live" and .run_lead == "RL7" and .valid == true and .error == null and (.path | endswith("bd-live.json"))'
+bd_json "board --json: phases holds a count for every phase" '.plans[0].phases == {"pending": 1, "implementing": 0, "candidate": 0, "reviewed": 1, "integrated": 0, "qa": 0}'
+bd_json "board --json: next has owner, action and the full command" '.plans[0].next | .owner == "task lead" and .action == "dispatch --task t1 --phase lead" and (.command | contains("--task t1 --phase lead"))'
+bd_json "board --json: blockers counts the FAIL notes" '.plans[0].blockers >= 1'
+bd_json "board --json: integration is the newest integration report record" '.plans[0].integration | .state == "PASS" and .sha == $s and (.summary | startswith("https://github.com/example/project/pull/12"))' --arg s "$BDSHA"
+bd_json "board --json: newest_report_at is an ISO time and age_seconds a small number" '.plans[0] | (.newest_report_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) and (.age_seconds | type) == "number" and .age_seconds >= 0 and .age_seconds < 3600'
+bd_json "board --json: cleanup is LEFTOVER while the plan has its worktrees" '.plans[0].cleanup == "LEFTOVER"'
+bd_run board --json --all
+bd_json "board --json --all: shows the done plan, cleanup CLEAN, saved report age, no run lead, hidden 0" '.hidden == 0 and (.plans | length) == 3 and (.plans[] | select(.plan == "bd-done") | .cleanup == "CLEAN" and .valid == true and (.newest_report_at | type) == "string" and (.age_seconds | type) == "number" and .age_seconds >= 0 and .integration == null and .phases.pending == 1 and (.run_lead == "-" or .run_lead == null))'
+
+# the board is read-only: no write into the state dir, no repo change, no network git command
+bd_files > "$TMP/bd-files.before"; BDGIT=$(git -C "$TMP/bd-live" status --porcelain; git -C "$TMP/bd-live-t1" status --porcelain)
+rm -f "$TMP/bd-git.trace"; GIT_TRACE="$TMP/bd-git.trace" bd_run board --all
+bd_files > "$TMP/bd-files.after"
+bchk "board: leaves every file of the state dir as it was" cmp -s "$TMP/bd-files.before" "$TMP/bd-files.after"
+bchk "board: leaves the repos clean" [ "$BDGIT" = "$(git -C "$TMP/bd-live" status --porcelain; git -C "$TMP/bd-live-t1" status --porcelain)" ]
+bchk "board: ran git (the trace is not empty)" [ -s "$TMP/bd-git.trace" ]
+bchk "board: runs no fetch, ls-remote, pull, push or clone" bash -c '! grep -qE "git( -C [^ ]+)?( -c [^ ]+)* (fetch|ls-remote|pull|push|clone)( |$)" "$1"' _ "$TMP/bd-git.trace"
+
+# a plan file that is gone is skipped (a note on stderr), an unreadable plan is one INVALID line, neither fails the board
+bd_run dispatch "$TMP/bd-gone.json" --task t1 --phase lead --runner print
+bd_run dispatch "$TMP/bd-bad.json" --task t1 --phase lead --runner print
+rm -f "$TMP/bd-gone.json"; printf '{ not json' > "$TMP/bd-bad.json"
+bd_out "board: a plan whose file is gone is skipped, one unreadable plan is one INVALID line, the board exits 0" 0 '^bd-bad  INVALID  .+$' board
+bchk "board: the skipped path is reported on stderr" has_ere "$BDERR" '^skipped 1 plan path\(s\) no longer on disk$'
+bchk "board: the header counts the INVALID plan and the hidden done plan" has_ere "$BDOUT" '^Board: 3 plan\(s\) \(1 done hidden; --all shows them\)$'
+bchk "board: the other plan keeps its line" has_ere "$BDOUT" '^bd-live  run RL7  '
+bd_no "board: the missing plan has no line" '^bd-gone '
+bd_run board --json
+bd_json "board --json: skipped_paths 1 and the bad plan is an entry with valid false and an error" '.skipped_paths == 1 and (.plans | length) == 3 and (.plans[] | select(.plan == "bd-bad") | .valid == false and (.error | length) > 0 and .next.owner == "-")'
+
+# dispatch --phase run-lead: a launch in the integration checkout
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print
+bchk "run-lead: exit 0" [ "$BDRC" = 0 ]
+bchk "run-lead: the launch is in the existing integration checkout, no new worktree" has_ere "$BDOUT" '^# agent: .*worktree: path:.*bd-live .*\(the integration checkout\)$'
+bchk "run-lead: the spec names the plan, its title, the topic and the integration checkout" has_ere "$BDOUT" '^Run lead for plan bd-live \(Board\), branch feat/bd-live, integration checkout .*bd-live\.$'
+bchk "run-lead: the spec points at delivery.md and pipeline-cli.md" has_ere "$BDOUT" 'skills/delivery/references/delivery\.md.*docs/pipeline-cli\.md'
+bchk "run-lead: the spec polls status --brief" has_ere "$BDOUT" 'Poll `.*factory-pipeline\.py.* status .*bd-live\.json.* --brief`'
+bchk "run-lead: the spec polls board" has_ere "$BDOUT" '`.*factory-pipeline\.py.* board`'
+bchk "run-lead: the spec waits with orca-wait.sh --brief" has_ere "$BDOUT" 'scripts/orca-wait\.sh --run <your run> --brief'
+bchk "run-lead: the spec names the plan file" has_ere "$BDOUT" '^Plan file: .*bd-live\.json\.$'
+bchk "run-lead: the spec reports with report --task run-lead --send" has_ere "$BDOUT" 'report .*bd-live\.json.* --task run-lead --sha .* --body-file .* --send`'
+bd_no "run-lead: no owner address without --report-to" ' --send --to '
+bchk "run-lead: --resume is not set, so no last report is shown" bash -c '! grep -q "Last run-lead report" "$1"' _ "$TMP/bd.out"
+bchk "run-lead: the route is the lead step (model line on stderr)" has_ere "$BDERR" '^model: run-lead lead -> '
+
+# --report-to: the owner's run in the spec and in report-to.json, the other keys kept
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --report-to OWN9
+bchk "run-lead --report-to: the report command sends to the owner's run" has_ere "$BDOUT" 'report .*--task run-lead .* --send --to OWN9`'
+bchk "run-lead --report-to: report-to.json holds the owner and keeps run_lead and tasks" \
+  jq -e '.owner == "OWN9" and .run_lead == "RL7" and .tasks.t1 == "RL7"' "$BDP/bd-live/report-to.json"
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --report-to run:OWN8
+bchk "run-lead --report-to run:<id>: the run: prefix is not stored" jq -e '.owner == "OWN8"' "$BDP/bd-live/report-to.json"
+bd_out "board: the run lead run stays the one of report-to.json's run_lead, not the owner" 0 '^bd-live  run RL7  ' board
+
+# --resume: the last run-lead report, or the note that there is none
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --resume
+bchk "run-lead --resume: without a report it says so" has_ere "$BDOUT" '^no run-lead report recorded$'
+python3 -B "$P" report "$TMP/bd-live.json" --task run-lead --sha "$BDSHA" --body "run lead note" >/dev/null
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print --resume
+bchk "run-lead --resume: the last run-lead report is in the spec" has_ere "$BDOUT" '^Last run-lead report:$'
+bchk "run-lead --resume: with its summary and sha" bash -c 'grep -q "\"summary\": \"run lead note\"" "$1" && grep -q "\"sha\": \"$2\"" "$1"' _ "$TMP/bd.out" "$BDSHA"
+cp "$BDP/bd-live/report-to.json" "$TMP/bd-addresses.json"
+jq 'del(.run_lead)' "$TMP/bd-addresses.json" > "$BDP/bd-live/report-to.json"
+jq '.sender = "run:REPORT7"' "$BDP/bd-live/run-lead__lead-report.json" > "$TMP/bd-run-report.json"
+cp "$TMP/bd-run-report.json" "$BDP/bd-live/run-lead__lead-report.json"
+bd_out "board: no run_lead address falls back to the run-lead report sender" 0 '^bd-live  run REPORT7  ' board
+cp "$TMP/bd-addresses.json" "$BDP/bd-live/report-to.json"
+bd_out "board: report-to run_lead takes precedence over a report sender" 0 '^bd-live  run RL7  ' board
+jq 'del(.run_lead)' "$TMP/bd-addresses.json" > "$BDP/bd-live/report-to.json"
+jq 'del(.sender)' "$TMP/bd-run-report.json" > "$BDP/bd-live/run-lead__lead-report.json"
+bd_out "board: no Run in either record stays unknown despite an owner address" 0 '^bd-live  run -  ' board
+cp "$TMP/bd-addresses.json" "$BDP/bd-live/report-to.json"
+bd_run dispatch "$TMP/bd-live.json" --phase run-lead --runner print
+bchk "run-lead: without --resume the report is not in the spec" bash -c '! grep -q "Last run-lead report" "$1"' _ "$TMP/bd.out"
+
+# --runner orca: the launch command in the checkout, the spec in a persisted file
+bd_out "run-lead --runner orca: orca agent launch in the integration checkout" 0 \
+  "^orca agent launch --agent [a-z]+ --worktree path:.*bd-live --prompt 'Read your task spec at .*\.md and follow it\.'.* --json\$" dispatch "$TMP/bd-live.json" --phase run-lead --runner orca
+BDSPEC=$(read_spec "$BDOUT")
+bchk "run-lead --runner orca: the persisted spec is the run lead's" has_ere "$BDSPEC" '^Run lead for plan bd-live \(Board\), branch feat/bd-live, integration checkout '
+bchk "run-lead --runner orca: the persisted spec waits with --brief" has_ere "$BDSPEC" 'orca-wait\.sh --run <your run> --brief'
+
+# usage errors
+for BDARG in '--task t1' '--subtask s1' '--sha abc' '--placement child' '--subplan x.json'; do
+  bd_err "run-lead with $BDARG is a usage error" 2 '^factory-pipeline: --phase run-lead takes no --task/--subplan/--subtask/--sha/--paths/--placement$' dispatch "$TMP/bd-live.json" --phase run-lead --runner print $BDARG
+done
+bd_err "run-lead with --paths is a usage error" 2 '--paths' dispatch "$TMP/bd-live.json" --phase run-lead --runner print --paths own/
+bd_err "--resume goes only with --phase lead or run-lead" 2 '--resume goes only with --phase lead or run-lead' dispatch "$TMP/bd-live.json" --task t1 --phase implement --runner print --resume
+
+# no integration checkout: exit 1, the git worktree add command on stderr, nothing on stdout, no spec written
+bd_err "run-lead without an integration checkout: exit 1, names the checkout and the branch" 1 'run-lead phase: no worktree of .*bd-nock has the integration branch feat/bd-nock checked out\. Create it: ' dispatch "$TMP/bd-nock.json" --phase run-lead --runner print
+bchk "run-lead without an integration checkout: the remedy is git worktree add --no-track -b <topic> <path> <base>" has_ere "$BDERR" 'git -C .*bd-nock.* worktree add --no-track -b feat/bd-nock .*feat-bd-nock.* main'
+bchk "run-lead without an integration checkout: no spec file is written" [ ! -e "$BDP/bd-nock/specs" ]
+bd_err "run-lead with --runner orca without a checkout: same refusal, nothing on stdout" 1 'run-lead phase: no worktree of ' dispatch "$TMP/bd-nock.json" --phase run-lead --runner orca
+bd_err "run-lead when the topic branch exists but is checked out nowhere: worktree add <path> <topic>, without -b" 1 'worktree add .*feat-bd-nock2.* feat/bd-nock2$' dispatch "$TMP/bd-nock2.json" --phase run-lead --runner print
+bchk "run-lead with an existing topic branch: no --no-track -b in the remedy" bash -c '! grep -q -- "--no-track -b" "$1"' _ "$TMP/bd.err"
+
+# Exercise the derived next commands through the public brief and board views as well as the helper cases above.
+bd_repo bd-xs feat/bd-xs; bd_plan bd-xs bd-xs
+jq '.tier = "XS" | .tasks[0].paths = ["docs/note.md"]' "$TMP/bd-xs.json" > "$TMP/bd-xs-edit.json"
+mv "$TMP/bd-xs-edit.json" "$TMP/bd-xs.json"
+mkdir -p "$TMP/bd-xs/docs"; echo note > "$TMP/bd-xs/docs/note.md"
+gi "$TMP/bd-xs" add docs/note.md; gi "$TMP/bd-xs" commit -qm "docs: note"
+BDXS_SHA=$(git -C "$TMP/bd-xs" rev-parse HEAD)
+bd_out "status --brief: tier XS candidate review dispatch belongs to the run lead" 0 \
+  '^t1 candidate run lead dispatch --task t1 --phase review$' status "$TMP/bd-xs.json" --brief
+bd_run verdict "$TMP/bd-xs.json" --task t1 --phase review --sha "$BDXS_SHA" --by codex --state PASS
+bd_out "status --brief: tier XS QA belongs to the run lead and names verdict" 0 \
+  '^t1 integrated run lead verdict --task t1 --phase qa$' status "$TMP/bd-xs.json" --brief
+bd_run dispatch "$TMP/bd-xs.json" --phase run-lead --runner print
+bd_out "board: tier XS QA belongs to the run lead and names verdict" 0 \
+  '^bd-xs .*next: run lead: verdict --task t1 --phase qa ' board
+git -C "$TMP/bd-nock" worktree add -q -b feat/bd-nock-t1 "$TMP/bd-nock-t1" main
+mkdir -p "$TMP/bd-nock-t1/own"; echo change > "$TMP/bd-nock-t1/own/a"
+gi "$TMP/bd-nock-t1" add own/a; gi "$TMP/bd-nock-t1" commit -qm "feat: task"
+BDNOCK_SHA=$(git -C "$TMP/bd-nock-t1" rev-parse HEAD)
+bd_run verdict "$TMP/bd-nock.json" --task t1 --phase review --sha "$BDNOCK_SHA" --by claude --state PASS
+bd_out "status --brief: missing topic branch belongs to the run lead and names branch" 0 \
+  '^t1 reviewed run lead branch$' status "$TMP/bd-nock.json" --brief
+bd_out "board: missing topic branch belongs to the run lead and names branch" 0 \
+  '^bd-nock .*next: run lead: branch ' board
+
+export RPG_FACTORY_STATE_DIR="$BD_OLD_STATE"
+case_end board
 fi
 [ "$reused" = 0 ] || echo "capture once: $reused assertion(s) reused the output of the identical command before them"
 total=$((pass + fail)); echo "pipeline tests: $total run, $pass passed, $fail failed"
