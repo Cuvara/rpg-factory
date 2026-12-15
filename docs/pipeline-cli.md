@@ -341,6 +341,65 @@ factory-pipeline.py sync plan.json --task <id> [--send]
   `git merge <dependency branch>` (never a rebase), resolving conflicts only inside its owned paths.
 - Exit 0, 1 when a send failed, 2 usage (`--task integration:<repo>` included).
 
+## integrate
+
+```
+factory-pipeline.py integrate plan.json --task <id> [--dry-run] [--no-wait] [--timeout SECONDS] [--send]
+factory-pipeline.py integrate plan.json --lock-only --repo <key> [--holder NAME] [--no-wait] [--timeout SECONDS] -- <command ...>
+```
+
+- The task lead runs the first form after its verify PASS and its `report`. It merges the task branch into the plan
+  topic in the integration checkout, so the run lead no longer merges task branches itself. `--task` and `--lock-only`
+  are mutually exclusive and exactly one is required.
+- Exit 0 merged, no-op (tier XS task, repo without task worktrees), already integrated, or dry run OK; 1 precondition
+  blockers (nothing merged); 2 usage error or protected topic; 3 merge conflict (merge aborted, topic unchanged); 4 lock
+  busy (`--no-wait`, or `--timeout` expired).
+- A topic that is `develop`, `main`, `master`, `staging` or `release-*` is refused with exit 2, before every other
+  check (tier XS and no-worktree repos included). A tier XS task and a no-worktree repo are already on the topic: the
+  verb prints a no-op line and exits 0. A task branch already contained in the topic prints
+  `integrate: <task> @<sha10> is already in <topic>` and exits 0.
+- Preconditions: every failure is printed as `BLOCKER <text>` and the verb ends with
+  `integrate: <task> NOT integrated (<n> blocker(s))` and exit 1. The checks reuse the `gate` and `status` logic, they
+  do not copy it:
+  - the task branch exists;
+  - a current review PASS and QA PASS (the verify verdict) at the task HEAD, and no subtask failure at that HEAD;
+  - a current lead report (`report` record) at the task HEAD;
+  - every dependency is already integrated into the topic (phase `integrated` or `qa`), the dependency order the gate
+    applies;
+  - the task worktree, when it exists, is clean;
+  - the integration checkout (the worktree of the repo that has the topic checked out) exists and is clean.
+- `--dry-run` checks the preconditions and inspects the lock without taking it, prints
+  `integrate: dry run: <task> @<sha10> can be merged into <topic> (no merge made)` and merges nothing. A busy lock exits
+  4, a stale lock is reported as one that would be taken over.
+- Lock: the directory `<state dir>/pipeline/<plan dir>/integrate-<repo>.lock` (the plan's persistent verdict directory,
+  resolved through `scripts/lib/fstate.py`), created with `mkdir` (atomic). It holds `holder.txt` with the lines
+  `task=<task or holder name>`, `pid=<pid>` and `start=<UTC ISO time>`. The lock is released in a `finally` block, and
+  only when `holder.txt` still names the releasing process.
+  - Busy: with `--no-wait` the verb prints `integrate: lock busy: held by <task> pid <pid> since <start> (<dir>)` and
+    exits 4. Without it the verb prints `integrate: lock held by <task> pid <pid>: waiting up to <timeout>s` once, polls
+    every second, and on expiry prints the busy line and exits 4. `--timeout` defaults to 600.
+  - Stale: a lock whose holder PID is gone (or whose `holder.txt` is unreadable and older than 60 s) is taken over:
+    `integrate: stale lock <dir> (holder <task> pid <pid> is gone): taking it over`. An unknown PID state counts as
+    alive. Takers of one stale lock are serialized by an OS file lock on the sibling file `integrate-<repo>.lock.recovery`
+    (it stays in the state directory on purpose; it never guards a merge): the stale directory is renamed away, then
+    removed, and `mkdir` decides the next owner.
+- Merge, under the lock: `git -C <integration checkout> merge --no-ff --no-edit -m 'Merge task <id> into <topic>' <task branch>`.
+  The verb re-checks that the integration checkout is clean before the merge.
+- Conflict: the verb runs `git merge --abort`, releases the lock and prints
+  `integrate: CONFLICT merging <branch> into <topic>: merge aborted, <topic> unchanged`, one `  conflict: <file>` line
+  per file and the remedy: merge the topic into the task branch in the task worktree (never rebase), resolve inside the
+  owned paths, run a delta verify, then integrate again. Exit 3.
+- Success: the verb writes the record `<task>__integrated.json` in the plan state directory (`plan`, `task`, `repo`,
+  `branch`, `topic`, `task_sha`, `merge_sha`, `at`), runs the `sync` logic for stacked dependents (it prints the lines
+  and sends nothing unless `--send` is given; a failed send is printed and does not change the exit code), releases the
+  lock and prints `integrated <task> @<sha10> into <topic> as <merge sha10>`.
+- `--lock-only` is for the run lead's own commits on the integration checkout. It takes the same lock for the repo
+  `--repo <key>` (holder name `--holder`, default `run-lead`), runs the command after `--` (argv, no shell) with the
+  integration checkout as working directory, releases the lock and exits with the command's exit code (busy lock: 4).
+  Example: `factory-pipeline.py integrate plan.json --lock-only --repo plugin -- git commit -m 'docs: update plan'`.
+  Python callers use the context manager `pipeline_integrate.integration_lock(lock_dir, holder, timeout=600,
+  no_wait=False, out=print)`, which raises `LockBusy` (with `.holder`) when the lock is busy.
+
 ## nudge
 
 ```
@@ -618,6 +677,7 @@ Both are read-only and dispatch nothing. The policy sources are those of "Model 
   each leftover child ("child of <task>") with its merge state. A lineage-only child must have a branch belonging
   to the plan topic or start with `<topic>-` (also after an Orca prefix); foreign and detached worktrees are
   excluded. Named child branches still match the `<parent branch>--` rule.
+- `integrated` is derived from git (the task branch is contained in the topic). The `<task>__integrated.json` record that `integrate` writes is informational: `status` never reads it.
 - `stuck?: session <handle> still shows its start prompt after a nudge at <time>: relaunch the session` on a task row:
   the latest `nudge` record still shows the unsubmitted prompt and the task made no progress since (`nudge`).
 - `lead report: <at> @<sha10> <summary>` on a task row comes from the task's `report` record, with
