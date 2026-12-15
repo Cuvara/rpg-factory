@@ -1,0 +1,7 @@
+### Added
+
+- **Pipeline.** `factory-pipeline.py board [--json] [--all]` is a read-only overview of every plan `dispatch` recorded: one line per plan with the run lead's Run, phase counts, the next action and its owner (task lead, run lead, integrator, owner), blocker count, the integration PR/CI line and the age of the newest report. Plans merged into the base and clean are hidden unless `--all`; an invalid plan prints an `INVALID` line and never fails the board. It runs no network command.
+- **Pipeline.** Every `dispatch` records the absolute plan file path in `<state dir>/pipeline/<plan id>/plan-path` (atomic write; an error is only a warning), which `board` reads.
+- **Pipeline.** `status <plan> --brief` prints one line per task (`<id> <phase> <next owner> <next action>`) plus the `Context:` line; `--brief --json` is a usage error and `--json` is unchanged.
+- **Pipeline.** `dispatch <plan> --phase run-lead [--resume] [--report-to <owner run id>]` launches a fresh run lead session in the plan's existing integration checkout (exit 1 with the `git worktree add` command when none exists). The spec points at delivery.md, `status --brief`, `board` and the plan; `--resume` adds the last run-lead report and `--report-to` stores the owner run in `report-to.json`.
+- **Pipeline.** `scripts/orca-wait.sh --brief` prints one line per delivered message (`<type>  <sender>  <subject>  <message id>`) instead of the bodies; the run lead waits with it.
