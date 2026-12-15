@@ -4,6 +4,7 @@ Python callers use ``lock_dir_for(plan, home, h)`` and ``integration_lock(..., c
 ``integrate plan.json --lock-only --repo KEY -- <command ...>``; the command runs without a shell.
 Readiness and dependency state come from the pipeline helpers passed to run(), never a second gate.
 Exit codes: 0 success, 1 blockers, 2 usage/protected, 3 conflict, 4 busy lock, 5 merge failed without a conflict.
+Rejected merge hooks with no unmerged files are failures; abort any pending merge before returning exit 5.
 Lock cleanup errors warn without replacing the operation's result.
 """
 import contextlib
@@ -333,6 +334,8 @@ def _merge(a, plan, reg, task, info, branch, head, home, h):
         merge = subprocess.run(["git", "-c", "core.quotePath=false", "-C", home, "merge", "--no-ff", "--no-edit",
                                 "-m", f"Merge task {tid} into {topic}", branch], capture_output=True, text=True,
                                encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        # Clear the git helper's memo after the subprocess merge changes refs and merge state.
+        h.git(home, "update-index", "-q", "--refresh")
         merge_rc = merge.returncode
         if merge_rc:
             merging = h.git(home, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0]
@@ -344,6 +347,14 @@ def _merge(a, plan, reg, task, info, branch, head, home, h):
             conflicts = (h.git(home, "diff", "--name-only", "--diff-filter=U")[0] or "").splitlines()
             _, abort_rc = h.git(home, "merge", "--abort")
             merging = h.git(home, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0]
+            if not conflicts:
+                if abort_rc:
+                    print(f"integrate: merge --abort failed in {home}; resolve the merge before retrying")
+                    return 3
+                errors = [line.strip() for line in merge.stderr.splitlines() if line.strip()]
+                error = errors[-1] if errors else f"git merge exited {merge_rc}"
+                print(f"integrate: merge failed: {error} ({topic} unchanged)")
+                return 5
         else:
             merge_sha, rc = h.git(home, "rev-parse", "--verify", "HEAD")
             if rc or not merge_sha:
