@@ -5591,12 +5591,17 @@ assert "--task b --phase lead" in r["b"]["next"] and "integration:" not in json.
 then pass=$((pass + 1)); echo "PASS  status: after the first alias task's QA only the next task lead is offered (no integration QA)"
 else fail=$((fail + 1)); echo "FAIL  status alias integration QA beside a task lead"; python3 -B "$P" status "$X" 2>&1 | head -20; fi
 expect "dispatch warns an alias's integration QA while a task of the checkout has no QA PASS" 0 "u1 takes one task at a time: task b has no QA PASS yet" dispatch "$X" --task integration:u1 --phase qa --sha "$UA" --runner print
+expect "integrator: an alias waits for every task of its checkout to pass QA" 2 "u1 takes one task at a time: task b has no QA PASS yet; start the integrator after it" dispatch "$X" --task integration:u1 --phase integrate --runner print
+refute "integrator: an alias waiting for a task prints no session spec" "^Integrator for plan" dispatch "$X" --task integration:u1 --phase integrate --runner print
 echo b > "$C/Assets/B/al.cs"; gi "$C" add Assets/B; gi "$C" commit -qm "feat: alias b"; UB=$(git -C "$C" rev-parse HEAD)
 python3 -B "$P" verdict "$X" --task b --phase review --sha "$UB" --by codex --state PASS >/dev/null
 python3 -B "$P" verdict "$X" --task b --phase qa --sha "$UB" --by codex --state PASS >/dev/null
+expect "integrator: current QA for every alias task allows the first alias" 0 "^Integrator for plan alias3 .*repo u1," dispatch "$X" --task integration:u1 --phase integrate --runner print
+expect "integrator: the second alias waits for the first alias's integration QA" 2 "u2 takes one task at a time: integration QA of u1 runs first in this checkout; wait for its verdict" dispatch "$X" --task integration:u2 --phase integrate --runner print
 # dispatch reads the per-task QA like status: a PASS recorded for an older version of task a is STALE, not PASS
 python3 -c 'import json,sys; p=json.load(open(sys.argv[1],encoding="utf-8")); p["tasks"][0]["objective"]="changed"; json.dump(p,open(sys.argv[2],"w",encoding="utf-8"))' "$X" "$TMP/alias3-stale.json"
 expect "dispatch: a STALE per-task QA PASS leaves the alias's integration QA open" 0 "u1 takes one task at a time: task a has no QA PASS yet" dispatch "$TMP/alias3-stale.json" --task integration:u1 --phase qa --sha "$UB" --runner print
+expect "integrator: a STALE per-task QA PASS blocks the alias's integrator" 2 "^integrate phase: a is candidate, not integrated" dispatch "$TMP/alias3-stale.json" --task integration:u1 --phase integrate --runner print
 expect "dispatch: a STALE QA PASS of the serial predecessor still warns the next task lead" 0 "takes one task at a time: task a has no QA PASS yet" dispatch "$TMP/alias3-stale.json" --task b --phase lead --runner print
 refute "dispatch: a current QA PASS of every alias task: no warning" "takes one task at a time" dispatch "$X" --task integration:u1 --phase qa --sha "$UB" --runner print
 if python3 -B "$P" status --json "$X" 2>/dev/null | python3 -c 'import json,sys; o=json.load(sys.stdin); r={t["id"]:t for t in o["tasks"]}
@@ -5605,6 +5610,7 @@ assert r["b"]["next"] is None and any("integration QA of u1 runs first" in n for
 then pass=$((pass + 1)); echo "PASS  status: integration QAs of two aliases of one Unity checkout run one at a time"
 else fail=$((fail + 1)); echo "FAIL  status alias integration QA order"; python3 -B "$P" status "$X" 2>&1 | head -20; fi
 python3 -B "$P" verdict "$X" --task integration:u1 --phase qa --sha "$UB" --by codex --state PASS >/dev/null
+expect "integrator: the second alias follows the first alias's integration QA PASS" 0 "^Integrator for plan alias3 .*repo u2," dispatch "$X" --task integration:u2 --phase integrate --runner print
 if python3 -B "$P" status --json "$X" 2>/dev/null | python3 -c 'import json,sys; o=json.load(sys.stdin); r={t["id"]:t for t in o["tasks"]}
 assert r["a"]["phase"]=="qa" and r["a"]["next"] is None, r["a"]
 assert "--task integration:u2 --phase integrate" in r["b"]["next"], r["b"]'
@@ -8109,7 +8115,7 @@ int_fix ip
 mkdir -p "$IR/tests"; echo 'exit 0' > "$IR/tests/run-all.sh"; gi "$IR" add -A; gi "$IR" commit -qm "test: run-all"
 printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-ip\",\"title\":\"Integrate\",\"topic\":\"feat/ig-ip\",\"deliver\":\"pr\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-ip\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}]}" > "$IPL"
 IPN="$TMP/ig-ip-nopr.json"; sed 's/,"deliver":"pr"//' "$IPL" > "$IPN"
-IWT=$(git -C "$IR" worktree list)
+IWT=$(git -C "$IR" worktree list --porcelain | grep '^worktree ')
 
 # refused before the task is integrated (exit 2, one line per missing task), and the usage errors
 expect "integrator: --phase integrate before the task is integrated is refused and names the task" 2 "^integrate phase: t1 is candidate, not integrated \(run integrate --task t1\)$" dispatch "$IPL" --phase integrate --runner print
@@ -8119,12 +8125,13 @@ expect "integrator: a repo without tasks is a usage error" 2 "no task of the pla
 git init -q -b main "$TMP/ig-ip-lib"; echo l > "$TMP/ig-ip-lib/README.md"; gi "$TMP/ig-ip-lib" add -A; gi "$TMP/ig-ip-lib" commit -qm base
 printf '%s\n' "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ig-ip2\",\"title\":\"Integrate\",\"topic\":\"feat/ig-ip\",\"repos\":{\"srv\":{\"path\":\"$TMP/ig-ip\",\"base\":\"main\"},\"lib\":{\"path\":\"$TMP/ig-ip-lib\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t1\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]},{\"id\":\"t2\",\"repo\":\"lib\",\"objective\":\"o\",\"paths\":[\"lib/\"],\"acceptance\":[\"a\"]}]}" > "$TMP/ig-ip2.json"
 expect "integrator: without --task and with two repos it is a usage error naming the repo keys" 2 "--phase integrate needs --task integration:<repo>; repo keys: lib, srv" dispatch "$TMP/ig-ip2.json" --phase integrate --runner print
-ichk "integrator: a refusal creates no worktree" [ "$(git -C "$IR" worktree list)" = "$IWT" ]
+ichk "integrator: a refusal creates no worktree" [ "$(git -C "$IR" worktree list --porcelain | grep '^worktree ')" = "$IWT" ]
 ichk_json "status --json: no integration report and no run lead report yet" '.integration_reports == {} and .run_lead_report == null'
 
 # the task lead spec: report --send, integrate after the verify PASS, the decision boundary, no raw orca send of the report
 expect "lead spec: the report is recorded and sent with report --send" 0 "<pipeline> report <plan> --task t1 --sha <HEAD> --body-file <file> --send" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
 expect "lead spec: --report-to names the run the one-line status goes to" 0 "sends the one-line status to the run lead at run:R3\)" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
+expect "lead spec: the task lead integrates and the run lead owns the integrator phase and cleanup" 0 "you integrate it with .integrate.; the run lead owns the plan, the integrator phase and cleanup" dispatch "$IPL" --task t1 --phase lead --runner print
 expect "lead spec: integrate runs after the verify PASS and the report, with the conflict remedy" 0 "After verify PASS and the report, run .<pipeline> integrate <plan> --task t1.\. Exit 3 \(conflict\): merge the topic into the task branch \(never rebase\)" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
 expect "lead spec: INTEGRATED is reported with report --send" 0 "report <plan> --task t1 --sha <HEAD> --body-file <file> --state INTEGRATED --send" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
 expect "lead spec: the decision boundary" 0 "^Decide everything inside the owned paths yourself \(technical and artistic\)\. Ask the run lead \(.orca orchestration send --type question.\) only for a scope or owned-path change or a plan edit, a shared exclusive resource, a human gate, or a BLOCKED third FAIL\.$" dispatch "$IPL" --task t1 --phase lead --report-to R3 --runner print
@@ -8157,6 +8164,7 @@ expect "integrator: the spec requires an outcome line before a BLOCKED report is
 expect "integrator: never merge the PR, tag, force-push or remove a worktree" 0 "^Never merge the PR, tag, force-push or remove a worktree\. Write everything in English\.$" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the spec carries the language line" 0 "^Language: write everything in English " dispatch "$IPL" --phase integrate --runner print --report-to run:R7
 expect "integrator: the spec carries the test environment line" 0 "^Test environment: set RPG_FACTORY_WORKSPACE=" dispatch "$IPL" --phase integrate --runner print --report-to run:R7
+expect "integrator: the QA subagent rule applies to the session" 0 "^Subagents: none in this session \(never: QA runs the checks itself and grades the evidence\)\.$" dispatch "$IPL" --phase integrate --runner print
 ichk "integrator: --report-to run:R7 sets run_lead and keeps the task's address" \
   jq -e '.run_lead == "R7" and .tasks.t1 == "R3" and .owner == null' "$IGSTATE/ig-ip/report-to.json"
 IQ1=$(python3 -B "$P" dispatch "$IPL" --phase integrate --runner print 2>&1 | tr -d '\r' | grep -E '^tests/run-all\.sh --workspace-only')
@@ -8167,11 +8175,11 @@ expect "integrator: without deliver pr the push, PR and CI watch are skipped and
 refute "integrator: without deliver pr no push or PR command is printed" "git push|gh pr " dispatch "$IPN" --phase integrate --runner print
 expect "integrator: --placement child is an Orca child of the integration checkout at its HEAD" 0 "worktree: new-child +base: $IHEAD +\(Orca child of .*ig-ip\)$" dispatch "$IPL" --phase integrate --placement child --runner print
 expect "integrator: the run lead removes an integrator child after the report" 0 "The run lead removes the integrator's child worktree after the report \(status lists it\); the integrator never removes it" dispatch "$IPL" --phase integrate --placement child --runner print
-ichk "integrator: dispatch (shared and child, print) creates no worktree" [ "$(git -C "$IR" worktree list)" = "$IWT" ]
+ichk "integrator: dispatch (shared and child, print) creates no worktree" [ "$(git -C "$IR" worktree list --porcelain | grep '^worktree ')" = "$IWT" ]
 gi "$IR" checkout -q main
 expect "integrator: the topic checked out nowhere is exit 1 and creates nothing" 1 "integrate phase: no worktree of .* has the integration branch feat/ig-ip checked out" dispatch "$IPL" --phase integrate --runner print
 gi "$IR" checkout -q "$ITOPIC"
-ichk "integrator: that refusal created no worktree either" [ "$(git -C "$IR" worktree list)" = "$IWT" ]
+ichk "integrator: that refusal created no worktree either" [ "$(git -C "$IR" worktree list --porcelain | grep '^worktree ')" = "$IWT" ]
 
 # report --send: record first, then send one line of at most 200 characters (contract section 4)
 H10="${ISHA:0:10}"; IBASE=$(git -C "$IR" rev-parse main)
