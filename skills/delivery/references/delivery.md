@@ -11,17 +11,19 @@ Prefer many short, focused parallel sessions over one long session; every spec s
 
 ## 1. Roles
 
-**Lead/Integrator (run lead)** - the main session, always. It:
-1. owns the run scope and splits it into plan tasks with disjoint file ownership;
-2. records each task's base commit and integration target;
-3. writes the task spec for every task (section 3);
-4. gives each task one worktree and starts ONE task-lead session in it (section 4, section 10 step 3);
-5. answers the task leads' questions and follows their progress (`factory-pipeline.py status`);
-6. assigns shared exclusive resources, one task at a time;
-7. reads every task's result and verify report (section 6);
-8. decides when a contribution is ready and integrates it (section 7), then runs integration QA (section 6);
-9. writes the final report with the parallel-work ledger and cleans up (section 8).
-It does not start a task's sub-sessions (policy below).
+<!-- policy:one-run-lead-per-plan -->
+A session leads at most one plan: the owner's workspace session starts each plan's run lead with `dispatch <plan> --phase run-lead` and follows every plan with the read-only `factory-pipeline.py board`, never receiving task messages.
+
+**Run lead** - the main session of one plan. It keeps only decisions and state. It:
+1. owns the run scope and splits it into plan tasks with disjoint file ownership, records each task's base commit
+   and integration target, and writes the task spec for every task (section 3);
+2. gives each task one worktree and starts ONE task-lead session in it (section 4, section 10 step 3);
+3. decides the escalations of the task leads and assigns shared exclusive resources, one task at a time;
+4. polls `factory-pipeline.py status <plan> --brief` (section 8, "Session lifecycle");
+5. once status shows every task integrated, dispatches the integrator session (section 10 steps 6-8);
+6. cleans up (section 8) and writes the final report.
+It does not start a task's sub-sessions, does not re-read task diffs (the verify session reviewed them), does not
+merge task branches and does not run integration QA, the PR or the CI watch (policy below).
 
 <!-- policy:run-lead-never-implements -->
 The run lead never edits task files, except in a tier XS task (section 10 step 1); an S-tier task is a one-task plan with its own task lead.
@@ -35,9 +37,20 @@ The run lead never edits task files, except in a tier XS task (section 10 step 1
 4. with every subtask committed, starts ONE fresh verify session on that HEAD in the same worktree (sections 6 and
    10 step 4; tier S or prose-only: "QA tiers");
 5. releases every session as soon as it reports (section 8, "Session lifecycle");
-6. records the verify verdict (`verdict --phase verify`) and its report (`factory-pipeline.py report`), then sends the status message to the run lead (section 3).
+6. records the verify verdict (`verdict --phase verify`), then its report with `factory-pipeline.py report ... --send`,
+   which tells the run lead in one line (section 3);
+7. after the verify PASS and the report, integrates its own branch with `factory-pipeline.py integrate` (section 7).
 In a worktree repo it runs `sync --send` after each new candidate (`docs/pipeline-cli.md`, "sync").
-It never pushes, merges, tags or removes its worktree.
+
+<!-- policy:task-lead-integrates -->
+After its verify PASS and its report, the task lead integrates its own branch with `factory-pipeline.py integrate`; it never pushes, merges into a protected branch, tags or removes its worktree, and on a conflict it merges the topic into its task branch (never a rebase), runs a delta verify and integrates again.
+
+**Decision boundary.**
+
+<!-- policy:task-lead-decides -->
+The task lead decides everything inside its owned paths, technical and artistic; it asks the run lead (`--type question`) only for a scope, owned-path or plan change, a shared exclusive resource, a human gate, or a BLOCKED third FAIL.
+
+It states the choice it made in its report; the run lead does not review it.
 
 <!-- policy:task-lead-claude -->
 The task lead is a Claude session (registry pipeline.lead_agent), whatever the task's implementer, and Codex only when Claude is unavailable; implementation, review and QA sessions keep the cross-model pairing.
@@ -53,7 +66,11 @@ safety rules, conventions, acceptance, test coverage, edge and failure cases), t
 **QA worker** and **Review worker** - the same checks as two read-only sessions, when only one is needed
 (integration QA, a review without tests); a reviewer runs no suites, only a repro test when a finding needs one.
 
-Task leads and their sessions never redefine the plan's scope, merge, or declare the run done. A session reports
+**Integrator session** - one fresh session per plan and repo, started once every task is integrated (section 10
+steps 6-8). It is read-write only on the integration checkout, never edits a task's files and is released after its
+report.
+
+Task leads and their sessions never redefine the plan's scope or declare the run done. A session reports
 out-of-scope work to its task lead, and the task lead to the run lead.
 
 ## 2. Before delegating
@@ -77,6 +94,13 @@ follows the project's report language (snapshot `Language:` line; unset: the use
 A sub-session reports changed paths; each check with exact counts and log path (or NOT_RUN with command and reason);
 limitations; out-of-scope findings. The task lead's report adds outcome, worktree path, branch, base and HEAD SHA,
 each subtask with its commit, and the verify verdict (state, SHA, model).
+
+<!-- policy:one-line-messages -->
+A task lead reports with `factory-pipeline.py report ... --send`, which sends one line `<plan>/<task> <STATE> @<sha10>: <summary> (details: status)`; bodies stay in the durable report, and the run lead's waiter runs with `--brief`.
+
+The task lead writes the full report to a file and records it with
+`factory-pipeline.py report <plan> --task <id> --sha <HEAD> --body-file <f> --send`; it sends no raw
+`orca orchestration send --body <report>`.
 
 ## 4. Worktrees
 
@@ -116,7 +140,7 @@ Either level may place a session in an Orca child worktree (a task worktree is n
 | child | parallel subtasks that both run full suites or write generated or build output; risky or experimental work; QA that needs a clean frozen checkout while others still edit | `orca orchestration worker-start --worktree new-child` (a session) or `orca worktree create --parent-worktree <selector>` (a worktree); `placement: "child"` + `reason` |
 
 - **Run lead.** `dispatch --phase lead` creates, registers and launches the task worktree ("Orca visibility").
-  Integration QA (`--placement child`) or a quick fix may run in a child of the integration checkout.
+  The integrator session (`--placement child`) or a quick fix may run in a child of the integration checkout.
 - **Task lead.** Each subplan subtask records `placement` (`shared` or `child` + `reason`); `dispatch --subtask`
   prints the matching `--worktree` (`docs/pipeline-cli.md`, "dispatch").
 - A child session commits on its own child branch (`<task branch>--<subtask or phase>`) with explicit paths. Review
@@ -177,32 +201,39 @@ review of the earlier task at the integration HEAD, whose verdict note names the
   (`orca orchestration worker-start --worktree path:<task worktree>`), or in a child at that SHA when the placement
   table (section 4) says child; never in any other new worktree. It first checks that `git rev-parse HEAD` is that
   SHA; a result from a changing tree or another HEAD is reported as not independent.
-- Integration QA is the run lead's: in the existing checkout of the integration branch, or a child of it at the
-  integration HEAD (section 4), never in a task worktree; with no such checkout the dispatch is an error and no
-  worktree is created.
+- Integration QA belongs to the integrator session (section 10 steps 6-8): in the existing checkout of the integration
+  branch, or a child of it at the integration HEAD (section 4), never in a task worktree; with no such checkout the
+  dispatch is an error and no worktree is created.
 - **Time-box the tier run.** The signal is the run's last result line (a runner progress file where the repo has one:
   parallel-work.md) against the expected time the spec states. With no new result for 30 minutes, or past twice the
   expected time, the verify session stops the run by its own PID, frees its slot and reports QA NOT_RUN with the
   last output line, the PID and the wait time (a run once stalled 11 h holding a slot).
 - A fix redoes only the old SHA's findings and results.
 - Verdicts: PASS, FAIL, NOT_RUN or BLOCKED; NOT_RUN is never a pass.
-- The leads read the verify report and do not re-run its checks; the run lead keeps only the integration QA on the
-  integrated tree, with the suite the spec names (a registered workspace: also `run-checks.py --repo <key> --paths
-  <files> --status`).
+- The leads read the verify report and do not re-run its checks; only the integrator session runs the integration QA
+  on the integrated tree, with the suite the spec names (a registered workspace: also `run-checks.py --repo <key>
+  --paths <files> --status`).
 
-## 7. Integration checklist (the run lead, per contribution)
+## 7. Integrate preconditions (`factory-pipeline.py integrate`)
 
-- [ ] The task lead reported (section 3) and the task's review PASS is recorded on its HEAD.
-- [ ] Diff reviewed by the lead: only the task's scope, the recorded base and target; required checks and QA
-      passed; no open blocking finding.
-- [ ] No baseline or user files touched; shared-package impact named; file ownership clear.
-- [ ] Integrate in dependency order (the gate blocks the other order) with `git merge --no-ff` (section 10 step 5),
-      then run the checks on the result.
-- [ ] On a conflict or regression: stop that contribution, diagnose it and dispatch a scoped fix. Never discard
-      work or take one side blindly.
+The task lead runs `integrate <plan> --task <id>` after its verify PASS and report (section 10 step 5). The verb checks:
 
-The run lead decides merges of task branches into the integration branch; merging into a protected or shared branch
-(develop, main, staging, release-*) and pushing stay on the user's request.
+- [ ] A current verify PASS (review and QA) and a lead report are recorded at the task's HEAD.
+- [ ] Every dependency is already integrated: tasks integrate in dependency order.
+- [ ] The task worktree is clean.
+- [ ] The integration checkout exists, has the topic checked out and is clean.
+- [ ] The topic is not protected: develop, main, master, staging and release-* are refused.
+- [ ] It holds the integrate lock of the repo (one per repo, mkdir-atomic). A stale holder is taken over; a busy lock
+      waits, or `--no-wait` exits 4.
+- [ ] It merges with `git merge --no-ff <task branch>`; a fast-forward or squash leaves earlier reviews STALE.
+
+On a conflict the verb aborts the merge and exits 3. The task lead merges the topic into its task branch (never a
+rebase), resolves inside its owned paths, runs a delta verify and integrates again. A tier XS task and a no-worktree
+repo are already on the topic: integrate is a no-op.
+
+The run lead does not re-read task diffs: the verify session reviewed them. Merging into a protected or shared branch
+(develop, main, staging, release-*) and pushing stay on the user's request, except the integrator's PR push with
+`deliver: pr` (section 10 step 8).
 
 ## 8. Cleanup (mandatory when a task is done)
 
@@ -216,7 +247,8 @@ A task is done when integrated with its review and QA recorded; the run, when th
    integration checkout before its PR is open, another coordinator's worktree, or one in use.
 2. **Task branches.** A task branch whose commits are in the integration branch goes with its worktree
    (`git branch -d`, never `-D`); the integration branch stays until its PR is merged.
-3. **Agent sessions.** Released per "Session lifecycle" below; the run lead ends each task-lead session.
+3. **Agent sessions.** Released per "Session lifecycle" below; the run lead ends each task-lead session, and the
+   integrator session is released after its report.
 4. **Check.** `cleanup plan.json` must report CLEAN before the final report (`docs/pipeline-cli.md`, "status and
    cleanup"); the report's Cleanup column names what was removed or kept.
 5. **After the integration PR is merged into main**, the run lead removes the integration checkout, deletes the
@@ -225,8 +257,9 @@ A task is done when integrated with its review and QA recorded; the run, when th
 
 ### Run report and plan edits
 
-- **Run report.** At integration the run lead commits `docs/plans/<plan>/report.md`: sessions per task (role, model,
-  Orca Run), verdicts (phase, SHA, model, result), checks with exact counts, limitations. Verdicts stay per machine.
+- **Run report.** At integration the integrator session commits `docs/plans/<plan>/report.md` under the integrate
+  lock: sessions per task (role, model, Orca Run), verdicts (phase, SHA, model, result), checks with exact counts,
+  limitations. Verdicts stay per machine.
 - **Cost ledger.** The report's "Cost" table holds the `cost <plan>` rows (section 10 "Model choice"), else the
   runtime's figures, else `NOT_AVAILABLE`; never an estimate.
 - **Learning loop.** In the integration commit, the report's limitations and follow-ups go to the project's backlog
@@ -246,9 +279,10 @@ A task is done when integrated with its review and QA recorded; the run, when th
   to the user. A leftover `codex` CLI keeps the directory busy (`orca worktree rm`: "Delete failed"): remove it only
   with no unreleased worker in the Run, no Orca terminal on the worktree and every released CLI exited.
 - **Few sessions:** memory pressure kills background shells and test runs; a lead keeps only its state.
-- **The run lead polls, never trusts messages alone:** on each wake and timer it reads `factory-pipeline.py status <plan>`
-  (per task: last lead report, READY_FOR_PR); a stalled new session gets `nudge` (section 5). Extra notes for a
-  session go through `dispatch --note` or `--note-file`, never appended to `--prompt`.
+- **The run lead polls, never trusts messages alone:** on each wake and timer it reads
+  `factory-pipeline.py status <plan> --brief` (per task: last lead report, integrated, READY_FOR_PR) and runs
+  `factory-pipeline.py context`; its Orca waiter runs with `--brief`. A stalled new session gets `nudge` (section 5).
+  Extra notes for a session go through `dispatch --note` or `--note-file`, never appended to `--prompt`.
 - **Replacement lead resume.** A task lead records each subtask report as it goes:
   `factory-pipeline.py report <plan> --task <id> --subtask <sid> --sha <HEAD> --body-file <f>`, and a `report` after
   each verdict. When its terminal dies, the run lead starts the replacement with
@@ -258,8 +292,9 @@ A task is done when integrated with its review and QA recorded; the run, when th
   implementation session.
 - **Task leads save context.** A task lead hands the reading of long diffs, logs and test output to workers or
   read-only scouts and keeps only their conclusions (leads reached the 200k handoff within hours).
-- **Handoff.** After a wave, or at HANDOFF in its `Context:` line, the run lead ends its session with the wave settled;
-  the next resumes from `status plan.json` (task leads: section 10).
+- **Handoff.** At HANDOFF in its `Context:` line, the run lead records `report --task run-lead` with its state and is
+  relaunched with `dispatch <plan> --phase run-lead --resume`; the next session resumes from that report and
+  `status plan.json` (task leads: section 10).
 
 ### In-session subagents
 
@@ -347,17 +382,27 @@ One verify session reviews the whole task diff: a prose subtask written by the v
    `--placement child` (or a `child` subtask) the session commits on its own child branch only. A fallback verify's
    `SAME_MODEL` line ("Which model") is recorded for the SHA and accepted by the gate (`docs/pipeline-cli.md`,
    "Fallback reviews"). Then the report (section 3).
-5. **Integrate** (section 7) in wave order into the `topic` branch with `git merge --no-ff <task branch>`; a
-   fast-forward or squash leaves earlier reviews STALE (`docs/pipeline-cli.md`, "gate").
-6. **QA.** Once per repo on the integration HEAD
-   (`dispatch ... --task integration:<repo> --phase qa --sha <head>`, "QA tiers" below); a no-worktree repo also per
-   task. The worker fills `${CLAUDE_PLUGIN_ROOT}/templates/pipeline/qa-report.md`; the lead records the verdict.
-7. **READY_FOR_PR.** `gate plan.json` is a read-only report (`docs/pipeline-cli.md`, "gate"); fix each blocker and
-   re-run only the affected verify, review or QA. A person's signed approval commit (shape: factory-core
-   parallel-work.md) is the gate's own step: no task review goes STALE, its files are not stray; integration QA reruns.
-8. **PR.** With plan `deliver: "pr"` and READY_FOR_PR, the run lead pushes the integration branch
-   and opens the PR with the gate's commands, body = the final report (an exception to "push only on
-   request"); merging stays with the user.
+5. **Integrate.** The task lead runs `factory-pipeline.py integrate` after its verify PASS and report (section 7);
+   the verb merges with `git merge --no-ff` into the `topic` branch in dependency order.
+Steps 6-8 belong to the integrator session, in this order:
+
+<!-- policy:integrator-session -->
+Once status shows every task integrated, the run lead dispatches ONE fresh integrator session (`dispatch <plan> --phase integrate`) in the integration checkout; it runs integration QA, the gate, the run report commit, the PR and the CI watch, records `report --task integration:<repo> --send` and is released.
+
+The session is a child of the integration checkout (`--placement child`) when the placement table (section 4) says so.
+
+6. **QA.** Once per repo on the integration HEAD, with the tier command of "QA tiers" below (a no-worktree repo also
+   per task). The integrator fills `${CLAUDE_PLUGIN_ROOT}/templates/pipeline/qa-report.md` and records the verdict
+   (`dispatch ... --task integration:<repo> --phase qa --sha <head>` prints the form).
+7. **READY_FOR_PR.** The integrator runs `gate plan.json`, a read-only report (`docs/pipeline-cli.md`, "gate"). A
+   person's signed approval commit (shape: factory-core parallel-work.md) is the gate's own step: no task review goes
+   STALE, its files are not stray; integration QA reruns. It then commits `docs/plans/<plan>/report.md` under the
+   integrate lock (section 8, "Run report").
+8. **PR.** With plan `deliver: "pr"` and READY_FOR_PR, the integrator pushes the topic, opens the PR with the gate's
+   commands, body = the final report (an exception to "push only on request"), and watches
+   `gh pr checks <pr> --watch`; merging stays with the user. It records `report --task integration:<repo> --send` and
+   is released. On any FAIL it stops and reports the failing suite or blocker; the run lead dispatches a scoped fix
+   (a fresh task lead or fix session), then a fresh integrator.
 9. **Cleanup.** Section 8.
 
 **QA tiers.** No tree is tested twice and no task runs the whole suite: each role runs the one command
@@ -373,7 +418,7 @@ run-checks fast tier). Re-verify flags: `docs/pipeline-cli.md`, "verdict".
 | Re-verify after a FAIL | review of the fix delta only; then only the failed suites recorded with `verdict --phase verify --state FAIL --failed-at qa --failed-suites`, plus `--affected --base <previous FAIL candidate>` with the same `--within` scope; a review-only FAIL (`--failed-at review`) ran no test, so the original base and checks stay | one fresh verify session on the fix candidate | as verify |
 | Tier S or prose-only task (every owned path a .md file, under changelog.d/ or a skills/ directory) | the task tier command, after the review PASS; no QA session | the task lead: `verdict --phase qa --state PASS --by <lead> --note 'tier S: lead ran task suites'`; a task lead's own QA verdict counts for tier S only | as verify |
 | Tier XS (step 1) | the task tier command, after the cross-model review PASS; no QA session; replaces integration QA only in a one-task plan | the run lead: `verdict --phase qa --state PASS --by <lead model> --note 'tier XS: lead ran task suites'` | as verify |
-| Integration QA, once per batch before the PR | `tests/run-all.sh --workspace-only --base <plan base>` (what CI cannot run: only the live-workspace suites and checks the change reaches; all of them without a base and in `--release`; suite reuse; exit 6, nothing the change reaches, is NOT_RUN, never a pass: then rerun it without `--base` and grade that run); after the PR opens, `gh pr checks <pr> --watch`: CI green (ci-ok) is the merge gate (pipeline settings `qa_tiers` integration `ci+workspace`) | the run lead's integration QA session | CI in the background; the next task starts |
+| Integration QA, once per batch before the PR | `tests/run-all.sh --workspace-only --base <plan base>` (what CI cannot run: only the live-workspace suites and checks the change reaches; all of them without a base and in `--release`; suite reuse; exit 6, nothing the change reaches, is NOT_RUN, never a pass: then rerun it without `--base` and grade that run); after the PR opens, `gh pr checks <pr> --watch`: CI green (ci-ok) is the merge gate (pipeline settings `qa_tiers` integration `ci+workspace`) | the integrator session (section 10 steps 6-8) | CI in the background; the next task starts |
 | Release | `tests/run-all.sh --release` and `tests/dogfood.sh --installed` | the release session | release only |
 
 - **Test-run slots.** A targeted run waits for one of a few machine-wide slots; a full run keeps its own lock
