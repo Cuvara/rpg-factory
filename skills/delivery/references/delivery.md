@@ -1,10 +1,10 @@
 # Delivery policy: lead, workers, worktrees, Orca
 
-The single copy of the generic policy for splitting a task across agents in any repository; other files point here. It adds no gate, prompt, tripwire, latch or
-confirmation step: what is missing is reported and other work continues. The pipeline (section 10) runs it; its
-settings are the registry `pipeline` block in a registered workspace, else `skills/delivery/pipeline-defaults.json`. A
-workspace with its own rules (RPG: factory-core `references/parallel-work.md`) keeps only its additions and points
-here.
+The single copy of the generic policy for splitting a task across agents in any repository; other files point here. It
+adds no gate, prompt, tripwire, latch or confirmation step: what is missing is reported and other work continues. The
+pipeline (section 10) runs it; its settings are the registry `pipeline` block in a registered workspace, else
+`skills/delivery/pipeline-defaults.json`. A workspace with its own rules (RPG: factory-core
+`references/parallel-work.md`) keeps only its additions and points here.
 
 <!-- policy:speed-rule -->
 Prefer many short, focused parallel sessions over one long session; every spec stays short: objective, owned paths, checks, report format.
@@ -103,6 +103,7 @@ A task lead reports with `factory-pipeline.py report ... --send`, which sends on
   plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict.
 - **Shared exclusive resources** (settings `exclusive_resources`: an editor or test runner, a container stack, a test
   lab, fixed ports) go to one task at a time; a task without one reports the check `NOT_RUN`.
+- **Full test runs are shared:** one per machine (section 10 "QA tiers"); create no worktree or branch while one runs.
 - **Orca visibility: a plain git worktree has no Orca lineage.** Create a task worktree with
   `git worktree add --no-track -b <branch> <path> <base>`, never `orca worktree create` (it writes
   `branch.<name>.base` into the shared `.git/config`). Unregistered it is hidden in Orca, so before
@@ -236,6 +237,7 @@ A task is done when integrated with its review and QA recorded; the run, when th
 - **One task, one task lead; one subtask, one fresh session.** Every dispatch starts a new session, never reused for
   another task, subtask, phase, wave or candidate SHA: a fix is a new implementation session, a resumed task lead a
   fresh `--phase lead` session. Verify, review and QA never run in an implementation or lead session.
+- **Few sessions:** memory pressure kills background shells and test runs; a lead keeps only its state.
 - **Release each session as soon as it reports** (its `worker_done`, final report or verdict) with
   `orca orchestration worker-release`, or by stopping the agent; the worktree stays. A session with a superseded
   candidate is released at once.
@@ -387,7 +389,7 @@ resolves each step; forms: `docs/pipeline-cli.md` "Model flags and runners", "ro
   Personal files (an override, a routing file) only narrow it or replace routes; never committed.
 - **Grades.** `light`, `standard` or `heavy` per task or subtask, else the tier's, by `models.rubric`.
 - **Fix rounds.** Implement runs `fix-1` after a task's first FAIL, `fix-2` after the second; a third FAIL is BLOCKED
-  and goes to the run lead.
+  and goes to the run lead (`--fix-round` continues).
 - **Lead handoff.** A task lead runs `factory-pipeline.py context` after each subtask commit and verdict; at HANDOFF
   (`models.lead.handoff_at`) it records its handoff state with `report` and asks the run lead for a fresh lead.
 - **Cost.** `cost <plan>` sums tokens per task and model, priced by `prices`, else weighted by `token_weights`.
