@@ -29,6 +29,8 @@ def _default_workspace() -> Path:
 
 SERVER_MODES = ("docker", "native")
 STACK_MODES = ("local", "external")
+# TCP services of the external stack that can be forwarded to 127.0.0.1 (game KCP/UDP cannot: SSH has no UDP).
+FORWARD_SERVICES = ("gateway", "nakama")
 
 
 @dataclass
@@ -86,26 +88,7 @@ class LabConfig:
         if self.stack_mode not in STACK_MODES:
             raise ValueError(f"stack_mode '{self.stack_mode}' unknown (want {' or '.join(STACK_MODES)})")
         if self.stack_mode == "external":
-            env = os.environ
-            for name, var in (("stack_ssh", "TESTLAB_STACK_SSH"), ("stack_ssh_key", "TESTLAB_STACK_SSH_KEY"),
-                              ("stack_remote_dir", "TESTLAB_STACK_REMOTE_DIR"), ("stack_public_host", "TESTLAB_STACK_PUBLIC_HOST")):
-                if name not in self.explicit and getattr(self, name) is None and env.get(var):
-                    setattr(self, name, env[var])
-            if not self.stack_ssh:
-                raise ValueError("stack_ssh is required (set --stack-ssh or TESTLAB_STACK_SSH)")
-            if not self.stack_remote_dir:
-                raise ValueError("stack_remote_dir is required (set --stack-remote-dir or TESTLAB_STACK_REMOTE_DIR)")
-            if self.server_mode == "native":
-                raise ValueError("server_mode native cannot be used with external stack")
-            if not self.stack_public_host:
-                self.stack_public_host = self.stack_ssh.rsplit("@", 1)[-1]
-            forwards = {x.strip() for x in self.stack_forward.split(",") if x.strip()}
-            if not forwards <= {"gateway", "nakama"}:
-                raise ValueError("stack_forward must contain only gateway,nakama")
-            if "gateway_host" not in self.explicit:
-                self.gateway_host = "127.0.0.1" if "gateway" in forwards else self.stack_public_host
-            if "nakama_host" not in self.explicit:
-                self.nakama_host = "127.0.0.1" if "nakama" in forwards else self.stack_public_host
+            self._resolve_external()
         if self.native_build not in ("auto", "aot", "r2r"):
             raise ValueError(f"native_build '{self.native_build}' unknown (want auto, aot or r2r)")
         self.workspace = Path(self.workspace)
@@ -130,6 +113,36 @@ class LabConfig:
                     self.player_exe = cand
                     break
 
+    def _resolve_external(self) -> None:
+        """Fill the external-stack settings from the environment, validate them, derive the player hosts.
+
+        Messages name the flag or variable, never a value."""
+        for name, var in (("stack_ssh", "TESTLAB_STACK_SSH"), ("stack_ssh_key", "TESTLAB_STACK_SSH_KEY"),
+                          ("stack_remote_dir", "TESTLAB_STACK_REMOTE_DIR"),
+                          ("stack_public_host", "TESTLAB_STACK_PUBLIC_HOST")):
+            if name not in self.explicit and getattr(self, name) is None and os.environ.get(var):
+                setattr(self, name, os.environ[var])
+        if not self.stack_ssh:
+            raise ValueError("stack_ssh is required for an external stack (set --stack-ssh or TESTLAB_STACK_SSH)")
+        if not self.stack_remote_dir:
+            raise ValueError("stack_remote_dir is required for an external stack "
+                             "(set --stack-remote-dir or TESTLAB_STACK_REMOTE_DIR)")
+        if not self.stack_remote_dir.startswith("/"):
+            raise ValueError("stack_remote_dir must be an absolute POSIX path (starting with /)")
+        if self.server_mode == "native":
+            raise ValueError("server_mode native cannot be used with an external stack "
+                             "(a native game server is a local Windows process)")
+        # apply() re-runs this: a host derived from an earlier stack_ssh follows a later stack_ssh.
+        derived = getattr(self, "_derived_public_host", None)
+        if not self.stack_public_host or self.stack_public_host == derived:
+            self.stack_public_host = self._derived_public_host = self.stack_ssh.rsplit("@", 1)[-1]
+        if not set(self.stack_forwards) <= set(FORWARD_SERVICES):
+            raise ValueError(f"stack_forward must list only {' and '.join(FORWARD_SERVICES)}")
+        if "gateway_host" not in self.explicit:
+            self.gateway_host = "127.0.0.1" if "gateway" in self.stack_forwards else self.stack_public_host
+        if "nakama_host" not in self.explicit:
+            self.nakama_host = "127.0.0.1" if "nakama" in self.stack_forwards else self.stack_public_host
+
     @property
     def deploy_dir(self) -> Path:
         return self.server_repo / "backend" / "deploy"
@@ -140,7 +153,13 @@ class LabConfig:
 
     @property
     def external(self) -> bool:
+        """True when the scratch stack runs on a remote host reached over SSH."""
         return self.stack_mode == "external"
+
+    @property
+    def stack_forwards(self) -> list[str]:
+        """The TCP services the players reach through SSH local forwards (subset of FORWARD_SERVICES)."""
+        return [part.strip() for part in self.stack_forward.split(",") if part.strip()]
 
     @property
     def status_host(self) -> str:

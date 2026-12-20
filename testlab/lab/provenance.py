@@ -22,7 +22,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import scenarios, util, remote
+from . import remote, scenarios, util
 
 SCHEMA = "rpg.testlab.provenance.v1"
 
