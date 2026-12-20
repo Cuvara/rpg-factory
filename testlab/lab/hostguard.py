@@ -1225,7 +1225,7 @@ def _orca_workers() -> dict | None:
             evidence = {"run": run_id, "count": 0, "scope_pages": []}
             run_evidence.append(evidence)
             rows, scopes = read_pages([*command, "orchestration", "worker-list", "--run", run_id,
-                                       "--limit", "100", "--json"], "workers", "worker-list",
+                                       "--limit", "100", "--json", "--full"], "workers", "worker-list",
                                       expected_scope=run_id, evidence=evidence)
             if any(not isinstance(worker, dict) or worker.get("runId") != run_id for worker in rows):
                 raise ValueError(f"worker-list returned a worker outside requested run {run_id}")
