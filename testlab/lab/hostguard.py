@@ -129,22 +129,87 @@ def classify_cmdline(cmdline: str | None) -> str:
     return "other"
 
 
-def anydesk_processes() -> list[dict]:
+def anydesk_processes(*, strict: bool = False) -> list[dict] | None:
     """AnyDesk.exe processes now: pid, ppid, cmdline, role. One filtered Win32_Process query, read-only."""
     if not util.IS_WINDOWS:
         return []
     cmd = ["powershell", "-NoProfile", "-Command",
-           "Get-CimInstance -ClassName Win32_Process -Filter \"Name='AnyDesk.exe'\" | "
+           "$ErrorActionPreference = 'Stop'; Get-CimInstance -ClassName Win32_Process -Filter \"Name='AnyDesk.exe'\" | "
            "Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress"]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout.strip()
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        if strict and result.returncode:
+            return None
+        out = result.stdout.strip()
         rows = json.loads(out) if out else []
     except (OSError, subprocess.SubprocessError, ValueError):
-        return []
+        return None if strict else []
     if isinstance(rows, dict):
         rows = [rows]
+    if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+        return None if strict else []
     return [{"pid": r.get("ProcessId"), "ppid": r.get("ParentProcessId"), "cmdline": r.get("CommandLine"),
              "role": classify_cmdline(r.get("CommandLine"))} for r in rows]
+
+
+def anydesk_services() -> list[str] | None:
+    """Read AnyDesk service names; an unsuccessful query is unknown, never absence."""
+    cmd = ["powershell", "-NoProfile", "-Command",
+           "$ErrorActionPreference = 'Stop'; Get-CimInstance -ClassName Win32_Service | "
+           "Where-Object { $_.Name -like '*AnyDesk*' -or $_.DisplayName -like '*AnyDesk*' -or "
+           "$_.PathName -like '*AnyDesk*' } | Select-Object Name | ConvertTo-Json -Compress"]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        if result.returncode:
+            return None
+        rows = json.loads(result.stdout) if result.stdout.strip() else []
+        rows = [rows] if isinstance(rows, dict) else rows
+        if not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("Name"), str)
+                                             or not r["Name"].strip() for r in rows):
+            return None
+        return [r["Name"] for r in rows]
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def anydesk_presence(env=None, processes=anydesk_processes, services=anydesk_services, paths=None) -> dict:
+    """Verify the operator's absence attestation with independent process, service and path checks."""
+    evidence = {"absent": False, "processes": [], "services": [], "paths": [], "errors": []}
+    if not util.IS_WINDOWS:
+        evidence["errors"].append("AnyDesk absence check needs Windows")
+        return evidence
+    env = os.environ if env is None else env
+    try:
+        rows = processes(strict=True) if processes is anydesk_processes else processes()
+        if not isinstance(rows, list) or any(not isinstance(r, dict) or type(r.get("pid")) is not int for r in rows):
+            evidence["errors"].append("AnyDesk process query unavailable or malformed")
+        else:
+            evidence["processes"] = [r["pid"] for r in rows]
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        evidence["errors"].append(f"AnyDesk process query: {exc}")
+    try:
+        names = services()
+        if not isinstance(names, list) or any(not isinstance(n, str) or not n.strip() for n in names):
+            evidence["errors"].append("AnyDesk service query unavailable or malformed")
+        else:
+            evidence["services"] = names
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        evidence["errors"].append(f"AnyDesk service query: {exc}")
+    try:
+        paths = paths or AnyDeskPaths.discover(env)
+        candidates = [Path(env[k]) / "AnyDesk" for k in
+                      ("ProgramFiles", "ProgramFiles(x86)", "PROGRAMDATA", "APPDATA", "LOCALAPPDATA") if env.get(k)]
+        candidates.extend(p for p in (paths.ad_trace, paths.connection_trace) if p is not None)
+        for p in dict.fromkeys(candidates):
+            try:
+                p.stat()
+            except FileNotFoundError:
+                continue
+            evidence["paths"].append(str(p))
+    except (OSError, ValueError, TypeError) as exc:
+        evidence["errors"].append(f"AnyDesk path check: {exc}")
+    evidence["absent"] = not any(evidence[k] for k in ("processes", "services", "paths", "errors"))
+    return evidence
 
 
 class AnyDeskPaths:
@@ -442,13 +507,16 @@ def g3_baseline(preflight: dict | None) -> dict | None:
 
 def evaluate(samples: list[dict], events: list[dict], window: tuple[float, float] | None, *,
              baseline_pids=(), interval_s: float = INTERVAL_S, preflight_pids=(),
-             ad_baseline: dict | None = None) -> dict:
+             ad_baseline: dict | None = None, no_anydesk: str | None = None) -> dict:
     """Guards G1-G5 against the window. `samples` are the guard's rows (epoch, ad[], ad_cpu, groups),
     `events` the AnyDesk log events and connection entries. Returns {"fired": [...], "stats": {...}}.
     Pure: no I/O. `baseline_pids` / `preflight_pids` are AnyDesk pids that existed before the run."""
     fired: list[dict] = []
+    not_applicable = ([{"id": "G5", "part": "anydesk_log", "attested": True, "reason": no_anydesk}]
+                      if no_anydesk is not None else [])
     if window is None:
-        return {"fired": fired, "window": None, "stats": {"samples": len(samples), "note": "no measurement window"}}
+        return {"fired": fired, "window": None, "stats": {"samples": len(samples), "note": "no measurement window"},
+                "not_applicable": not_applicable}
     rows = sorted((s for s in samples if s.get("epoch") is not None), key=lambda s: s["epoch"])
     inside = [s for s in rows if _in(s["epoch"], window)]
     pre = [s for s in rows if s["epoch"] < window[0]]
@@ -517,7 +585,7 @@ def evaluate(samples: list[dict], events: list[dict], window: tuple[float, float
     if gaps:
         fired.append({"id": "G5", "rule": RULES["G5"], "count": len(gaps), "evidence": gaps[:12]})
     blind_logs = [e for e in events if e.get("type") == "log_blind" and _in(e.get("epoch"), window)]
-    if blind_logs:
+    if blind_logs and no_anydesk is None:
         fired.append({"id": "G5", "rule": RULES["G5"], "count": len(blind_logs),
                       "evidence": [f"AnyDesk log identity unavailable at {e['ts']}" for e in blind_logs[:12]]})
 
@@ -530,7 +598,8 @@ def evaluate(samples: list[dict], events: list[dict], window: tuple[float, float
              "host_cpu_pct": {"mean": round(sum(cpu) / len(cpu), 2) if cpu else None, "max": max(cpu) if cpu else None},
              "guard_own_cpu_pct": {"mean": round(sum(own) / len(own), 4) if own else None, "max": max(own) if own else None},
              "new_processes_per_interval_max": max([s.get("newproc") or 0 for s in inside[1:]] or [0])}
-    return {"fired": fired, "window": [iso_utc(window[0]), iso_utc(window[1])], "stats": stats}
+    return {"fired": fired, "window": [iso_utc(window[0]), iso_utc(window[1])], "stats": stats,
+            "not_applicable": not_applicable}
 
 
 def evaluate_clock_rate(status_rows: list[dict]) -> dict:
@@ -658,10 +727,12 @@ class HostGuard:
     per interval, plus the harness `mono` clock), `<out>/anydesk-events.ndjson` and `guard-summary.json`
     (the guard's own CPU). `stop()` is safe to call twice and never raises."""
 
-    def __init__(self, out_dir: Path, *, interval_s: float = INTERVAL_S, paths: AnyDeskPaths | None = None):
+    def __init__(self, out_dir: Path, *, interval_s: float = INTERVAL_S, paths: AnyDeskPaths | None = None,
+                 no_anydesk: str | None = None):
         self.out = Path(out_dir)
         self.interval_s = interval_s
         self.paths = paths or AnyDeskPaths.discover()
+        self.no_anydesk = no_anydesk
         self.proc: subprocess.Popen | None = None
         self._threads: list[threading.Thread] = []
         self._stop = threading.Event()
@@ -741,6 +812,14 @@ class HostGuard:
 
     def _poll_ad(self, holder: dict) -> None:
         p = self.paths.ad_trace
+        if self.no_anydesk is not None and p is None:
+            # An installation or portable session appearing during the run contradicts the attestation.
+            self.paths = AnyDeskPaths.discover()
+            p = self.paths.ad_trace
+        if self.no_anydesk is not None and (p is None or not p.exists()):
+            holder["identity"] = None
+            holder["off"] = None
+            return
         identity = _ad_file_identity(p) if p is not None else None
         if identity is None:
             now = time.time()
@@ -865,6 +944,7 @@ class HostGuard:
         ncpu = os.cpu_count() or 1
         py_pct = round(self.py_cpu_s / elapsed * 100.0 / ncpu, 4) if elapsed else None
         return {"schema": SCHEMA, "interval_s": self.interval_s, "samples": self.samples, "events": self.events,
+                "no_anydesk": self.no_anydesk,
                 "errors": self.errors[:10], "paths": self.paths.as_dict(), "baseline_pids": self.baseline_pids,
                 "sampler_cpu_pct_of_host": {"mean": round(sum(own) / len(own), 4) if own else None, "max": max(own) if own else None},
                 "python_threads_cpu_pct_of_host": py_pct,
@@ -1159,6 +1239,54 @@ def _orca_ps() -> dict | None:
         return None
 
 
+def _orca_terminals() -> dict:
+    try:
+        command = _orca_command()
+        if not command:
+            return {"ok": False, "error": "Orca command unavailable"}
+        result = subprocess.run([*command, "terminal", "list", "--json"], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=60)
+        if result.returncode:
+            return {"ok": False, "error": f"terminal list exited {result.returncode}"}
+        return json.loads(result.stdout or "")
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def terminal_inventory(data) -> dict:
+    """Validate completeness before using absence from the inventory as evidence."""
+    record = {"complete": False, "error": None, "handles": {}, "size": None, "checked_at": iso_utc(time.time())}
+    result = data.get("result") if isinstance(data, dict) else None
+    error = None
+    if not isinstance(data, dict) or data.get("ok") is False:
+        error = f"terminal list unavailable: {data.get('error') if isinstance(data, dict) else 'no response'}"
+    elif not isinstance(result, dict) or not isinstance(result.get("terminals"), list):
+        error = "terminal list missing terminals"
+    else:
+        terminals = result["terminals"]
+        record["size"] = len(terminals)
+        scope = result.get("hostScope")
+        if result.get("truncated") is not False:
+            error = "terminal list truncated or completeness unknown"
+        elif type(result.get("totalCount")) is not int or result["totalCount"] != len(terminals):
+            error = "terminal list totalCount missing or mismatched"
+        elif not isinstance(scope, dict) or scope.get("omittedHostIds") != []:
+            error = "terminal list hostScope missing or hosts omitted"
+        else:
+            for row in terminals:
+                handle = row.get("handle") if isinstance(row, dict) else None
+                if not isinstance(handle, str) or not handle.strip():
+                    error = "terminal list row missing or malformed handle"
+                    break
+                if handle in record["handles"]:
+                    error = f"terminal list duplicate handle: {handle}"
+                    break
+                verdict = row.get("verdict")
+                record["handles"][handle] = verdict if isinstance(verdict, str) else None
+    record.update(complete=error is None, error=error)
+    return record
+
+
 def _orca_workers() -> dict | None:
     all_workers = []
     run_evidence = []
@@ -1238,7 +1366,8 @@ def _orca_workers() -> dict | None:
                 "result": {"workers": all_workers, "runCoverage": run_evidence}}
 
 
-def _live_supervised_workers(data: dict | None, allow: dict[int, str], ps: dict | None, allow_entries=()) -> list[dict]:
+def _live_supervised_workers(data: dict | None, allow: dict[int, str], ps: dict | None, allow_entries=(), *,
+                             inventory: dict | None = None) -> list[dict]:
     result = data.get("result") if isinstance(data, dict) else None
     if not isinstance(data, dict) or data.get("ok") is False or not isinstance(result, dict) or not isinstance(result.get("workers"), list):
         return []
@@ -1306,6 +1435,51 @@ def _live_supervised_workers(data: dict | None, allow: dict[int, str], ps: dict 
             not known_liveness or not safe_settled_liveness)
         if invalid_workspace_identity:
             is_settled = False
+        retained_unverifiable = (worker_state in ("abandoned", "failed") and terminal_state == "retained" and
+                                 liveness_verdict == "unverifiable" and
+                                 isinstance(dispatch_status, str) and dispatch_status in SETTLED_DISPATCH_STATUSES and
+                                 not invalid_dispatch_identity)
+        inventory_evidence = None
+        retained_reason = None
+        if retained_unverifiable:
+            inventory = inventory if inventory is not None else terminal_inventory(None)
+            handle = worker.get("agentTerminalHandle")
+            resource_handle = resource.get("terminalHandle")
+            valid_handle = ((worker.get("resource") is None or isinstance(worker.get("resource"), dict)) and
+                            isinstance(handle, str) and bool(handle.strip()) and
+                            (resource_handle is None or (isinstance(resource_handle, str) and
+                             bool(resource_handle.strip()) and resource_handle == handle)))
+            valid_path = (not invalid_workspace_identity and bool(normalized) and _absolute_path(path) and
+                          (projection.get("workspace") is None or isinstance(projection.get("workspace"), dict)))
+            worktree_live = (any(_normal_path(w.get("path")) == normalized and
+                             (type(w.get("liveTerminalCount")) is not int or w["liveTerminalCount"] > 0 or
+                              w.get("terminalVerdict") == "live" or
+                              any(isinstance(a, dict) and a.get("state") == "working" for a in
+                                  (w.get("agents") if isinstance(w.get("agents"), list) else [])))
+                             for w in worktrees) if valid_path and _ps_available(ps) else None)
+            present = handle in inventory["handles"] if valid_handle and inventory["complete"] else None
+            inventory_evidence = {"handle": handle if isinstance(handle, str) else None,
+                                  "inventory_size": inventory["size"], "inventory_complete": inventory["complete"],
+                                  "present": present, "present_verdict": inventory["handles"].get(handle) if valid_handle else None,
+                                  "worktree_live_in_ps": worktree_live, "checked_at": inventory["checked_at"],
+                                  "error": inventory["error"]}
+            if not inventory["complete"]:
+                retained_reason = "terminal inventory unavailable or incomplete; fail closed: " + str(inventory["error"])
+            elif not valid_handle:
+                retained_reason = "missing or malformed agentTerminalHandle; fail closed"
+            elif not valid_path:
+                retained_reason = "missing or malformed workspace identity; fail closed"
+            elif present:
+                retained_reason = f"agentTerminalHandle present in the live terminal inventory (verdict={inventory['handles'][handle]})"
+            elif worktree_live is None:
+                retained_reason = "orca ps unavailable; fail closed"
+            elif worktree_live:
+                retained_reason = "worktree has a live process in orca ps"
+            else:
+                retained_reason = "retained-unverifiable SETTLED by terminal inventory"
+            unverified_live = retained_reason != "retained-unverifiable SETTLED by terminal inventory"
+            is_settled = not unverified_live
+            retained_reason += f"; handle={handle!r}"
         path_parts = [p for p in normalized.split("/") if p]
         inferred_repo = path_parts[-2] if len(path_parts) > 1 else "unknown-repo"
         out.append({"repo": inferred_repo, "displayName": path_parts[-1] if path_parts else "unknown-name",
@@ -1317,7 +1491,8 @@ def _live_supervised_workers(data: dict | None, allow: dict[int, str], ps: dict 
                     "livenessVerdict": liveness_verdict if isinstance(liveness_verdict, str) else "unverifiable",
                     "prompt": "", "state": worker_state,
                     "activity": "ACTIVE-UNVERIFIED" if unverified_live else "SETTLED" if is_settled else "ACTIVE",
-                    "reason": ("invalid or missing dispatchId; fail closed" if invalid_dispatch_identity else
+                    "reason": (retained_reason if retained_reason else
+                               "invalid or missing dispatchId; fail closed" if invalid_dispatch_identity else
                                "invalid workspace identity type; fail closed" if invalid_workspace_identity else
                                "missing, malformed, or unsafe liveness verdict; fail closed" if unverified_live else
                                f"settled workerState={worker_state}; dispatchStatus={dispatch_status}" if is_settled else
@@ -1333,6 +1508,9 @@ def _live_supervised_workers(data: dict | None, allow: dict[int, str], ps: dict 
                                             "retainedReason": resource.get("retainedReason")}],
                     "workerState": worker_state, "dispatchStatus": dispatch_status,
                     "terminalState": terminal_state, "retainedReason": resource.get("retainedReason")})
+        if inventory_evidence is not None:
+            out[-1]["terminalInventory"] = inventory_evidence
+            out[-1]["supervisedWorkers"][0]["terminalInventory"] = dict(inventory_evidence)
     return out
 
 
@@ -1381,8 +1559,9 @@ def sample_host(seconds: float) -> list[dict]:
 def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_s: float = PRE_SAMPLE_S,
               allow_agents=(), allow_dispatches=(), paths: AnyDeskPaths | None = None, now: float | None = None,
               sampler=sample_host, processes=anydesk_processes, orca_ps=_orca_ps, orca_workers=_orca_workers,
+              orca_terminals=_orca_terminals, anydesk_presence=anydesk_presence,
               wsl_uptime=_wsl_uptime, stack_mode: str = "local", stack_uptime=None,
-              client_host_unmanaged: str | None = None,
+              client_host_unmanaged: str | None = None, client_host_no_anydesk: str | None = None,
               include_p7: bool = True) -> dict:
     """P1-P6 over a `sample_s` sample (and P7 when `include_p7`). Every input is injectable. The result
     is {"ok": bool, "rows": [...], "failed": [ids], "anydesk_pids": [...]}; the runner refuses to start
@@ -1397,6 +1576,10 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
     neither PASS nor NOT_APPLICABLE fails the preflight."""
     if stack_mode not in ("local", "external"):
         raise ValueError(f"stack_mode '{stack_mode}' unknown (want local or external)")
+    if client_host_no_anydesk is not None:
+        if not str(client_host_no_anydesk).strip():
+            raise ValueError("--client-host-no-anydesk needs a reason")
+        client_host_no_anydesk = str(client_host_no_anydesk).strip()
     if client_host_unmanaged is not None:
         if stack_mode != "external":
             raise ValueError("--client-host-unmanaged is only valid with --stack-mode external")
@@ -1440,11 +1623,25 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
                      f"over {len(body)} samples" if ad_mean is not None else "no sample (sampler unavailable)", {"mean_pct": None if ad_mean is None else round(ad_mean, 3),
                                                               "max_pct": max(ad) if ad else None}))
 
+    absence = None
+    if client_host_no_anydesk is not None:
+        absence = {**anydesk_presence(paths=paths), "reason": client_host_no_anydesk, "attested": True}
+        for row in rows:
+            row["measured_detail"] = row["detail"]
+            if absence.get("absent") is True and not any(absence.get(k) for k in ("processes", "services", "paths", "errors")):
+                row.update(status=NOT_APPLICABLE, attested=True, reason=client_host_no_anydesk,
+                           detail="not applicable: AnyDesk is not installed on the client host (no process, service or install path), "
+                                  f"attested by the operator: {client_host_no_anydesk}")
+            else:
+                absence["absent"] = False
+                row.update(status=FAIL, detail=f"--client-host-no-anydesk refused: AnyDesk found: {absence}")
+
     # P3: no other ACTIVE agent.
     ps = orca_ps()
     worker_data = orca_workers()
     ps_available = _ps_available(ps)
     worker_available = _workers_available(worker_data)
+    inventory = terminal_inventory(orca_terminals() if worker_available else None)
     worker_error = (worker_data.get("error") if isinstance(worker_data, dict) else None)
     worker_rows = (worker_data.get("result") or {}).get("workers", []) if worker_available else []
     dispatch_matches = {}
@@ -1454,7 +1651,7 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
         dispatch_matches[value] = hits
     supervised = []
     if not ps_available:
-        entries = _live_supervised_workers(worker_data if worker_available else None, {}, None)
+        entries = _live_supervised_workers(worker_data if worker_available else None, {}, None, inventory=inventory)
         allow_record = {"entries": [{"entry": str(a), "matched": [], "error": "worktree inventory unavailable"}
                                                       for a in allow_agents], "errors": ["orca worktree ps unavailable"]}
         for dispatch in allow_dispatches:
@@ -1482,7 +1679,7 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
             allow_record["entries"].append({"entry": str(dispatch), "matched": [], "error": None})
         supervised_allow, _ = _allow_matches(_worktrees(ps), allow_agents)
         dispatch_allow = {value for value, hits in dispatch_matches.items() if isinstance(value, str) and value and len(hits) == 1}
-        supervised = _live_supervised_workers(worker_data, supervised_allow, ps, allow_agents)
+        supervised = _live_supervised_workers(worker_data, supervised_allow, ps, allow_agents, inventory=inventory)
         for worker in supervised:
             wid_dispatch = worker.get("dispatchId")
             worker["allowEntry"] = next((value for value in dispatch_allow if value == wid_dispatch), worker.get("allowEntry"))
@@ -1558,6 +1755,10 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
         if settled_counts:
             details.append("SETTLED counts=" + ",".join(f"{state}/{dispatch}/{terminal}:{count}"
                             for (state, dispatch, terminal), count in sorted(settled_counts.items())))
+        retained_settled = sum(e["activity"] == "SETTLED" and "terminalInventory" in e for e in entries)
+        if retained_settled:
+            details.append(f"retained-unverifiable SETTLED by terminal inventory: {retained_settled} "
+                           f"(inventory {inventory['size']} terminals at {inventory['checked_at']})")
         details.extend(errors)
         p3_detail = "; ".join(details) if details else "no active or stale agents found"
         ok_p3 = not blockers and not errors and worker_available
@@ -1574,7 +1775,8 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
                "supervised_worker_count": sum(len(e.get("supervisedWorkers", [])) if e.get("supervisedWorkers")
                                                else len(e.get("dispatchIds", [])) + int(bool(e.get("dispatchId")))
                                                for e in entries),
-               "run_coverage": (worker_result or {}).get("runCoverage", [])})
+               "run_coverage": (worker_result or {}).get("runCoverage", []),
+               "terminal_inventory": {k: inventory[k] for k in ("complete", "size", "checked_at", "error")}})
     if client_host_unmanaged is not None and not ok_p3 and not (ps_available and worker_available):
         # The operator attests that this client host runs no Orca: the inventory that P3 needs does not exist, so the
         # check does not apply. The measured evidence (what was unavailable) stays in the row.
@@ -1620,6 +1822,7 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
             "stack_mode": stack_mode, "rows": rows, "window_min": window_min,
             "sample_s": sample_s, "samples": len(samples), "anydesk_pids": [p["pid"] for p in procs if p["pid"]],
             "anydesk_baseline": ad_base,
+            **({"anydesk_absence": absence} if absence is not None else {}),
             "paths": paths.as_dict(), "checked_epoch": now}
 
 
