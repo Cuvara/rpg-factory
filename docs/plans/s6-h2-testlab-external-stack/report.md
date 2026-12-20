@@ -1,4 +1,4 @@
-PASS: PR and CI pending (filled after CI settles)
+PASS: https://github.com/Cuvara/rpg-factory/pull/174, CI green (ci-ok pass, 104 of 104 checks pass at 50d9cd86)
 
 # Run report - s6-h2-testlab-external-stack / factory (integration)
 
@@ -25,7 +25,7 @@ Tree: integration checkout of the factory repo (`int-testlab-external-stack`), b
 | extra | testlab unit tests pass | PASS | 7 files, 653 tests, 0 failures (counts above plus test_external 177) |
 | extra | new fake-SSH tests for each remote operation | PASS | testlab/tests/test_external.py: 177 tests OK in 2.98 s (FakeRemote / FakeProc doubles) |
 | extra | live S01 with stack on the VM | PASS (lead evidence, verified from the run dir) | run 20261220T092436Z-S01-4cgc at factory head 66895281 (tree-identical to candidate): results.json outcome PASS, 13 PASS + 2 INFO; run.json stack_host.mode external. Not re-run here (VM, human-gated local stack) |
-| extra | CI green on the PR | NOT_RUN at QA time | runs after the PR opens (integrator step 4) |
+| extra | CI green on the PR | PASS | PR #174 run 50614979294: 104 checks pass, 0 fail, ci-ok pass |
 
 ## Regressions
 - Suites outside the owned paths that ran: the 24 workspace checks above; 21 PASS (incl. netcode headless tests 720/720, registry paths, orca commands).
@@ -60,7 +60,7 @@ Command: `factory-pipeline.py gate s6-h2-testlab-external-stack.plan.json`   Res
 - Commands the gate printed: `git push -u origin feat/testlab/external-stack`; `gh pr create --base origin/main --head feat/testlab/external-stack ...` (run with `--base main`); `gh pr checks <pr> --watch`.
 
 ## PR
-- URL: pending
+- URL: https://github.com/Cuvara/rpg-factory/pull/174
 - Title: rpg-factory testlab: external stack mode (players local, server stack on a remote host over SSH)
 - Base: main   Head: feat/testlab/external-stack
 
@@ -68,9 +68,13 @@ Command: `factory-pipeline.py gate s6-h2-testlab-external-stack.plan.json`   Res
 Command: `gh pr checks <pr> --watch`
 | Check | State | Link |
 |---|---|---|
-| pending | pending | - |
+| ci-ok | pass | https://github.com/Cuvara/rpg-factory/actions/runs/50614979294/job/156181032427 |
+| suite tests/parallel-policy.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/50614979294/job/156179671730 |
+| other 102 checks (plan, inline checks ubuntu/windows, every affected suite incl. all testlab suites) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/50614979294 |
 
-Final state: pending
+First run 50613432125 (head 9b5e197a) was red: tests/parallel-policy.test.sh failed "docs/plans portable paths" because this report carried the integration checkout's absolute path; fixed in 50d9cd86 (path removed), rerun green.
+
+Final state: green (at 50d9cd86)
 
 ## Cost
 - Sessions: task lead 1, implementer sub-sessions 8 (remote-core, remote-core-2, wiring, docs, fix-1, ports-all, ports-all-2, redact-results), verify sessions 2 (7575ca2d, 66895281), integrator 1
