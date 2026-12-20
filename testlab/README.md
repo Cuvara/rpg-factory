@@ -341,6 +341,96 @@ What the lab does, and nothing else (`lab/native.py`, `lab/stack.py::ensure_nati
 - TCP ports 7379 (Redis), 6433 (Postgres game DB) and 8350 (Nakama) published by the scratch stack and reachable on `127.0.0.1` from Windows (WSL2 localhost forwarding, TCP). UDP 9300 and TCP 9501 must be free on the host: the server binds `127.0.0.1:9300` (KCP) and the status port, so there is no firewall prompt and nothing is exposed.
 - No admin rights and no change to the WSL clock configuration. Only the process the lab started is ever stopped.
 
+## External stack (`--stack-mode external`)
+
+The scratch stack can run on a remote Linux host instead of in local WSL. The rendered players, the orchestrator, the analysis and the host guard stay on this PC; only the server stack (Redis, Postgres, Nakama, gateway, game server, all in the scratch compose project) moves. The default is `--stack-mode local`, which behaves exactly as before. Use external mode when this PC cannot host the stack (no WSL, a busy or clock-skewed VM) or when the server must run on its own machine.
+
+```
+export TESTLAB_STACK_SSH=<ssh destination or ssh-config alias>
+export TESTLAB_STACK_REMOTE_DIR=<absolute path of the rpg-mmo-server checkout on the stack host>
+python3 testlab/testlab.py run S01 --stack-mode external
+python3 testlab/testlab.py run S01 --stack-mode external --stack-forward gateway,nakama
+python3 testlab/testlab.py preflight-soak --stack-mode external --client-host-unmanaged "<reason>"
+```
+
+**Flags and environment variables** (global flags, so they go before the subcommand or after it for `run`, `suite`, `sweep` and `stack`; a flag wins over its variable; `--stack-mode` and the other keys can also be set in `testlab.config.json`):
+
+| Flag | Variable | Meaning |
+|---|---|---|
+| `--stack-mode {local,external}` | | where the stack runs; `local` is the default |
+| `--stack-ssh` | `TESTLAB_STACK_SSH` | ssh destination (`user@host` or an alias); required for external |
+| `--stack-ssh-key` | `TESTLAB_STACK_SSH_KEY` | identity file for ssh and scp; optional |
+| `--stack-remote-dir` | `TESTLAB_STACK_REMOTE_DIR` | absolute POSIX path of the `rpg-mmo-server` checkout on the stack host; required |
+| `--stack-public-host` | `TESTLAB_STACK_PUBLIC_HOST` | the address the players dial for the gateway, Nakama and the game server; defaults to the host part of `--stack-ssh` |
+| `--stack-forward` | | comma list of `gateway`, `nakama`: reach those TCP services through SSH local forwards on `127.0.0.1` instead of the public address |
+| `--client-host-unmanaged REASON` | | `run`, `suite`, `sweep` and `preflight-soak`; external only; see P3 below |
+
+The checkout named by `--stack-remote-dir` is the server under test: its `backend/deploy/stack.sh` runs the stack, `--build-server` builds there, and provenance reads its HEAD, branch and dirty state over SSH. This PC's `--server-repo` is not what runs. SSH is non-interactive (`BatchMode`): key or agent login must already work. Every ssh and scp call goes through `lab/remote.py`.
+
+**Git Bash on Windows.** MSYS can convert the remote POSIX path passed in `--stack-remote-dir` or `TESTLAB_STACK_REMOTE_DIR` to a Windows path before Python receives it. For the flag, set `MSYS_NO_PATHCONV=1` when launching Python; for the environment variable, set `MSYS2_ENV_CONV_EXCL=TESTLAB_STACK_REMOTE_DIR`. Keep the remote path in POSIX form; a converted Windows path is rejected with a hint to these settings.
+
+**What runs where.**
+
+| Part | Host |
+|---|---|
+| Players, orchestrator, scenario clock, analysis, reports, run directory | this PC |
+| Host guard, host load, preflight P1-P5 and P7 | this PC |
+| Scratch containers (`stack.sh --scratch`), game server, gateway, Nakama, Redis, Postgres | stack host |
+| `/status`, `/metrics`, `/debug/entities`, `/debug/kill`, container CPU and memory, Redis keys (`session:*`, `servers:*`), server restart, health probes, preflight P6 | stack host, run over SSH (`docker exec`, `curl` and `redis-cli` there) |
+| Snapshot trace (`--snapshot-trace`) | `docker cp` on the stack host, then scp to `server/snapshot-trace.csv` |
+
+The probe samplers read the stack host over SSH or through the forwarded status port, so `server/*.ndjson` has the same files and formats as a local run.
+
+**SSH forwards and ports.** The lab opens one owned `ssh -N` process with local forwards (`127.0.0.1:p` to `127.0.0.1:p` on the stack host) for the status port and the gateway metrics port, and for the gateway and Nakama ports named by `--stack-forward`. It refuses to start when a forwarded local port is already taken (a local scratch stack, a native server or another forward) and stops only that process at teardown. Game traffic is KCP/UDP and cannot be carried by SSH, so it is never forwarded. The operator must therefore open on the stack host's firewall and network, toward the players:
+- the game server UDP port (default 9300);
+- the gateway TCP port (default 9000) and the Nakama TCP port (default 8350), unless those are forwarded with `--stack-forward`.
+
+The status port (9501) and the gateway metrics port (9502) need no opening: they are reached through the forward. The stack publishes the game server's address as `--stack-public-host`, so that name must be reachable from this PC over UDP. External preflight reads the literal `echo "NAME_PORT=N"` assignments from the remote `stack.sh` scratch block over SSH, so changes to its defaults and new port assignments are followed. If none are parsed, it uses the following fallback list. Overrides are applied after discovery. Each port gets its own row with `host: server`; a listener conflicts unless an `rpgs-*` scratch container publishes that same port and protocol. A listener using the other protocol is not a conflict. On this PC, the forward ports must be free.
+
+| Scratch setting | Default | Protocol | `--stack-port` allowed |
+|---|---:|---|---|
+| `POSTGRES_PORT` | 6432 | TCP | yes |
+| `POSTGRES_GAME_PORT` | 6433 | TCP | yes |
+| `REDIS_PORT` | 7379 | TCP | yes |
+| `NAKAMA_GRPC_PORT` | 8349 | TCP | yes |
+| `NAKAMA_HTTP_PORT` | 8350 | TCP | no |
+| `NAKAMA_CONSOLE_PORT` | 8351 | TCP | yes |
+| `NAKAMA_METRICS_PORT` | 9500 | TCP | yes |
+| `GATEWAY_CONTAINER_PORT` | 9000 | TCP | no |
+| `GAMESERVER_CONTAINER_PORT` | 9300 | UDP | no |
+| `GATEWAY_METRICS_PORT` | 9502 | TCP | no |
+| `GAMESERVER_METRICS_PORT` | 9501 | TCP | no |
+| `LOKI_PORT` | 4100 | TCP | yes |
+
+Loki is published only with the monitoring profile; preflight conservatively checks its scratch assignment too. These are host port bindings, not a list of ports to expose through the firewall.
+
+**Sharing a stack host.** Move services the external lab never dials with repeatable `--stack-port NAME=PORT` flags, before or after the subcommand. For example, with the connection settings already supplied through `TESTLAB_STACK_*`:
+
+```bash
+python3 -B testlab/testlab.py --stack-mode external --stack-port REDIS_PORT=7399 stack up --stack-port POSTGRES_PORT=6442
+```
+
+The equivalent config key is `"stack_ports": {"REDIS_PORT": 7399, "POSTGRES_PORT": 6442}`. Only the seven names marked yes are allowed, and every value must be an integer from 1024 to 65535. Both forms are refused in local mode. CLI values merge with the config object and win for the same name; the last repeated flag wins. Supply the same overrides on each invocation that uses this stack. The lab appends them to the extra env file passed as `STACK_SCRATCH_EXTRA_ENV`, which `stack.sh` appends last, so they win over the scratch defaults and scenario settings. Overrides are included in the env hash: changing one forces `up` instead of reusing the previous settings. `stack.json` records them under `stack_ports`, and `run.json` under `config.stack_ports`, as numbers. Keep connection settings in environment variables or SSH config; the example config contains only port numbers.
+
+**Preflight P1-P7 in external mode** (`preflight-soak`, and the automatic preflight of a `requires_clean_host` scenario or `--require-clean-host`). Every row states the host it ran on (`client` or `server`, in the console line and in `host/preflight.json`):
+- P1, P2, P4, P5, P7 run on this PC, the client host, as in local mode: the players render here.
+- P3 (no active agent) also runs on the client host. If the Orca inventory is unavailable there, the row fails, unless the operator passes `--client-host-unmanaged REASON`. The row is then recorded as NOT_APPLICABLE with `attested: true` and the reason, never PASS; it does not fail the preflight, `host/preflight.json` lists it under `not_applicable`, and the report shows it as attested by the operator and not measured. The flag is refused without `--stack-mode external` and without a reason. When the Orca inventory is available, P3 is measured and graded as usual.
+- P6 (stack warm) runs on the stack host (`host: server`) instead of the WSL uptime: the scratch game server and gateway containers must exist, be `running`, not restarting, not unhealthy and up for at least 600 s (the same bound as the WSL uptime). The probe only reads container state and never starts anything.
+
+**Run record and host attribution.** `run.json` and `results.json` carry `stack_host` (`mode`, and words, never an address) and `attribution`, which says per kind of evidence which host it came from: the host guard, host load, players and P1-P5, P7 are `client`; server `/status`, `/metrics` and stats, Redis, the snapshot trace, the stack containers and P6 are `server`. The report states that the server stack ran on the stack host over SSH and that the host guard and host load are this PC's. The server SHA and dirty flag in provenance are those of the remote checkout. Local runs record `mode: local` and attribute everything to `client`.
+
+**Teardown.** `stack down`, and the end of a `run`, `suite` or `sweep` without `--keep-stack`, stop the forwards, run `stack.sh --scratch down` on the stack host and remove the lab's env file there (it holds only lab-generated scratch secrets, written readable by the owner only). Only the scratch compose project and the one ssh process are touched.
+
+**No host, address or key in run records, reports or error messages.** These replace the ssh destination, its host part, the public host and the key path with `<stack host>` and `<key>`. `results.json` and `report.md` never hold the address: the analysis redacts every non-loopback address it copies out of player logs or other evidence (for example the `one_server` assertion's `assigned to <addr>` value, written as `<stack host>:9300`) after it has compared the raw values, and `analyze <run_dir>` re-run offline does the same without needing the host, because `run.json` holds none. Player logs (`players/*/player.log`) are raw evidence and always hold the game server address (KCP/UDP cannot be forwarded) and the gateway address, unless `--stack-forward gateway` is used, which makes the players dial the gateway on loopback (`nakama` likewise for Nakama). SSH forward diagnostics go to a lab-owned `runs_root/stack/forwards-stderr-*.log` file to keep SSH responsive during a restart; the lab reads and redacts it after SSH exits. Keep the connection values in environment variables or your ssh config, not in `testlab.config.json`, scenario files or commits.
+
+**Limitations.**
+- No native server: `--server-mode native` is refused with an external stack (the native server is a Windows process on this PC).
+- No netem: S18 is refused, because `tc netem` shapes the container namespace inside local WSL. Run S18 on the local stack.
+- The soak input check of S09 (`soakinputs.py`: `--expect-server-sha`, the named server checkout) still reads the local `--server-repo`, not the checkout on the stack host. In external mode the SHA it checks is this PC's checkout; read the remote checkout's commit from `run.json` provenance instead.
+- The scenario clock is this PC's wall clock; the server clock is the stack host's. Nothing compares them as wall time (Decision 4), but tick-rate numbers are those of the stack host's clock.
+- The link between the players and the stack host is a real network, not loopback: latency and loss of that path are part of every number and are not measured separately.
+- The stack host must be a Linux host with Docker, passwordless SSH from this PC and the `stack.sh` of the scratch flow (`STACK_SCRATCH_EXTRA_ENV`, LF line endings); the preflight refuses one without.
+
 ## Clean-host soak (S09, host guard)
 
 A freeze in a rendered player is evidence about the game only if nothing else on the host caused it. An AnyDesk session start does: in the F19 study, 2 of the 4 session starts that fell inside soaks with a process sampler froze the players for about 5 s (`20261023T040945Z-S09-e26z`, `20261023T071851Z-S09-i9fl`), and the other 2 did not. So the rule is about sessions, not about the program being installed. **AnyDesk stays running; the harness never stops, kills or starts anything on the host.** Every read is passive and read-only, with no elevation.

@@ -249,6 +249,75 @@ def _window(ev: dict) -> tuple[float, float]:
     return 0.0, float(ev["scenario"].get("duration_s", 0))
 
 
+# --------------------------------------------------------------------------- stack host redaction
+# An external stack (run.json stack_host.mode == "external") must leave no host, address or key in results.json
+# and report.md. run.json holds no address, so an offline `analyze <run_dir>` cannot look the host up: every
+# non-loopback address it copies out of evidence is redacted, the addresses the player logs name are learned from the
+# logs themselves, and a run in progress also passes the configured values (remote.redact). Local runs are untouched.
+
+STACK_HOST_LABEL = "<stack host>"
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0"}
+_IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\w)")
+_HOST_PORT = re.compile(r"(\[[^\]]+\]|[^:\s]+)(:\d+)?")
+
+
+def is_external(ev: dict) -> bool:
+    return ((ev.get("meta") or {}).get("stack_host") or {}).get("mode") == "external"
+
+
+def redact_addr(ev: dict, value):
+    """`host[:port]` as it may be written: in an external run a non-loopback host becomes '<stack host>' (port kept);
+    local runs, loopback and non-strings are returned unchanged."""
+    if value is None or not isinstance(value, str) or not is_external(ev):
+        return value
+    m = _HOST_PORT.fullmatch(value)
+    if m is None:
+        return scrub_text(ev, value)
+    if m.group(1).lower() in _LOOPBACK_HOSTS:
+        return value
+    return STACK_HOST_LABEL + (m.group(2) or "")
+
+
+def _learn_stack_hosts(ev: dict) -> None:
+    """Remember the hosts the player logs name, so every other copy of them is redacted too."""
+    hosts = set()
+    for v in _assigned_addrs(ev).values():
+        m = _HOST_PORT.fullmatch(v or "")
+        if m and m.group(1).lower() not in _LOOPBACK_HOSTS:
+            hosts.add(m.group(1))
+    ev["_stack_hosts"] = hosts
+
+
+def scrub_text(ev: dict, text):
+    """`text` with the stack host removed (external runs only; anything else is returned as is)."""
+    if not isinstance(text, str) or not is_external(ev):
+        return text
+    known = ev.get("_redact")
+    if known is not None:
+        text = known(text)
+    for host in sorted(ev.get("_stack_hosts") or (), key=lambda h: -len(h)):
+        text = re.sub(rf"(?<![\w-]){re.escape(host)}(?![\w-])", STACK_HOST_LABEL, text)
+
+    def one(m):
+        octets = [int(p) for p in m.group(0).split(".")]
+        return m.group(0) if m.group(0) in _LOOPBACK_HOSTS or max(octets) > 255 else STACK_HOST_LABEL
+
+    return _IPV4.sub(one, text)
+
+
+def scrub(ev: dict, obj):
+    """Deep copy of `obj` with scrub_text applied to every string (external runs); `obj` itself otherwise."""
+    if not is_external(ev):
+        return obj
+    if isinstance(obj, str):
+        return scrub_text(ev, obj)
+    if isinstance(obj, dict):
+        return {(scrub_text(ev, k) if isinstance(k, str) else k): scrub(ev, v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [scrub(ev, v) for v in obj]
+    return obj
+
+
 def _result(status, measured=None, threshold=None, *, source, sampling, rationale="", detail=None, artifacts=None):
     return {"status": status, "measured": measured, "threshold": threshold, "source": source,
             "sampling": sampling, "rationale": rationale, "detail": detail or {}, "artifacts": artifacts or []}
@@ -393,19 +462,26 @@ def check_distinct_user_ids(ev, a):
                    detail={"user_ids": ids})
 
 
-def check_same_game_server(ev, a):
+def _assigned_addrs(ev) -> dict:
+    """Raw 'assigned to <addr>' value (last one) of each client's player logs, or None."""
     addrs = {}
     for c in ev["clients"]:
         text = "\n".join(c["logs"].values())
         m = re.findall(r"assigned to (\S+)", text)
         addrs[c["index"]] = m[-1] if m else None
+    return addrs
+
+
+def check_same_game_server(ev, a):
+    addrs = _assigned_addrs(ev)
     known = {v for v in addrs.values() if v}
     if len(known) == 0 or None in addrs.values():
         return _inconclusive("no 'assigned to <addr>' line in some player log", source="player.log (GatewayClient)")
-    return _result(PASS if len(known) == 1 else FAIL, sorted(known), "1 address",
+    # The comparison runs on the raw values; only what is written is redacted (external stack: no address in files).
+    return _result(PASS if len(known) == 1 else FAIL, [redact_addr(ev, v) for v in sorted(known)], "1 address",
                    source="player.log 'assigned to' (GatewayClient)", sampling="per client",
                    rationale="ADR-2: one live server per map; clients on different servers never see each other",
-                   detail={"by_client": addrs})
+                   detail={"by_client": {i: redact_addr(ev, v) for i, v in addrs.items()}})
 
 
 def check_players_online(ev, a):
@@ -1864,6 +1940,8 @@ def check_host_guard(ev, a):
     detail = {"fired": res["fired"], "window_utc": res["window"], "stats": res["stats"],
               "clock_rate": clock["stats"], "guard_cost": hg.get("summary"),
               "preflight_failed": (hg.get("preflight") or {}).get("failed"),
+              # Rows that did not apply (an attested P3) are neither failed nor passed: kept apart, never PASS.
+              "preflight_not_applicable": (hg.get("preflight") or {}).get("not_applicable"),
               "anydesk_outgoing_sessions": _outgoing_sessions_report(ev, (float(window[0]), float(window[1])))}
     if hg.get("procs"):
         # Evidence only (INFO): which processes were busy in the seconds a 5 s guard sample cannot resolve.
@@ -1914,7 +1992,17 @@ ALWAYS = (("provenance", "run provenance (commits, image, player, scenario, evid
           ("host_guard", "host guard (AnyDesk session, foreign load, guard blind, clock-rate step)"))
 
 
-def evaluate(ev: dict) -> list[dict]:
+def evaluate(ev: dict, redact=None) -> list[dict]:
+    """Grade every assertion. `redact` (optional): text -> text removing the configured stack host, passed by a live
+    run; an offline analysis learns the host from the player logs instead (see "stack host redaction")."""
+    if is_external(ev):
+        ev["_redact"] = redact
+        _learn_stack_hosts(ev)
+        return scrub(ev, _evaluate(ev))
+    return _evaluate(ev)
+
+
+def _evaluate(ev: dict) -> list[dict]:
     out = []
     for a in ev["scenario"].get("assertions", []):
         fn = CHECKS.get(a.get("check"))
@@ -1984,6 +2072,11 @@ def qualifications(results: list[dict], meta: dict | None = None) -> list[dict]:
         if failed:
             out.append({"kind": "invalid", "id": "kept_failures",
                         "text": "checks that are FAIL in the table are kept as evidence, not as a verdict: " + ", ".join(map(str, failed))})
+    pre = (((meta or {}).get("host_guard") or {}).get("preflight")) or {}
+    for att in pre.get("attestations") or []:
+        out.append({"kind": "host", "id": att.get("id"),
+                    "text": f"host preflight {att.get('id')} is NOT_APPLICABLE: attested by the operator ({att.get('reason')}), "
+                            "not measured; it is not a PASS"})
     host = next((r for r in results if r.get("check") == "host_quiet"), None)
     m = (host or {}).get("measured") or {}
     if m.get("host_stalls"):

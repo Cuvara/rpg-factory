@@ -18,6 +18,10 @@
 run, suite and sweep stop the scratch stack when they finish (also on failure and Ctrl-C) unless
 --keep-stack is given.
 
+External stack: --stack-mode external runs the scratch stack on a remote Linux host over SSH while the players stay
+on this PC (--stack-ssh, --stack-ssh-key, --stack-remote-dir, --stack-public-host, --stack-forward; env
+TESTLAB_STACK_SSH, TESTLAB_STACK_SSH_KEY, TESTLAB_STACK_REMOTE_DIR, TESTLAB_STACK_PUBLIC_HOST). The default is local.
+
 Exit codes: 0 PASS, 1 FAIL, 2 INCONCLUSIVE or INVALID (the host guard fired: not a verdict on the
 candidate), 3 harness/usage error, 4 PASS_WITH_WARNINGS (an informational assertion would have failed). Docs: testlab/README.md.
 """
@@ -32,7 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from lab import analyze, clients, config, delivery, hostguard, leakcheck, predtrace, report, runner, native, scenarios, soakinputs, stack, thresholds, util  # noqa: E402
+from lab import analyze, clients, config, delivery, hostguard, leakcheck, predtrace, remote, report, runner, native, scenarios, soakinputs, stack, thresholds, util  # noqa: E402
 
 SUITES_FILE = Path(__file__).resolve().parent / "suites.json"
 THRESHOLDS_DOC = Path(__file__).resolve().parent / "docs" / "THRESHOLDS.md"
@@ -48,15 +52,37 @@ def _path(arg: str) -> Path:
     return Path(arg)
 
 
+STACK_ARGS = ("stack_mode", "stack_ssh", "stack_ssh_key", "stack_remote_dir", "stack_public_host", "stack_forward")
+
+
+def _load_config(config_path: Path | None, overrides: dict) -> config.LabConfig:
+    """config.load, with the config file and the command line merged BEFORE the first apply.
+
+    config.load applies the file first and the overrides second. A file with `stack_mode: external` whose ssh target
+    comes only from --stack-ssh (or the environment) would fail validation on that first apply, before the command
+    line is read. Here both are one apply, the command line winning, exactly as in config.load otherwise."""
+    cfg = config.LabConfig()
+    path = config_path or (cfg.runs_root / "testlab.config.json")
+    data = util.read_json(path, default=None) if path and Path(path).exists() else None
+    merged = {**(data or {}), **{k: v for k, v in (overrides or {}).items() if v is not None}}
+    if overrides and overrides.get("stack_ports") is not None:
+        merged["stack_ports"] = {**config.validate_stack_ports((data or {}).get("stack_ports", {})),
+                                 **overrides["stack_ports"]}
+    return cfg.apply(merged) if merged else cfg
+
+
 def _cfg(args) -> config.LabConfig:
     overrides = {key: (_path(v) if v else None) for key, v in (
         ("server_repo", getattr(args, "server_repo", None)),
         ("player_exe", getattr(args, "player", None)),
         ("client_project", getattr(args, "project", None)),
         ("runs_root", getattr(args, "runs_root", None)))}
-    for key in ("server_mode", "native_build"):
+    for key in ("server_mode", "native_build") + STACK_ARGS:
         overrides[key] = getattr(args, key, None)      # plain strings, not paths
-    return config.load(_path(args.config) if getattr(args, "config", None) else None, overrides)
+    port_args = (getattr(args, "stack_port", None) or []) + (getattr(args, "stack_port_sub", None) or [])
+    if port_args:
+        overrides["stack_ports"] = dict(config.parse_stack_port(value) for value in port_args)
+    return _load_config(_path(args.config) if getattr(args, "config", None) else None, overrides)
 
 
 def _worst(outcomes: list[str]) -> int:
@@ -95,10 +121,13 @@ def _with_stack_teardown(cfg: config.LabConfig, args, body):
     """Run `body()` and stop the scratch stack afterwards - on success, failure, harness error and
     Ctrl-C - unless --keep-stack. Only the scratch project is stopped (stack.down). A teardown that fails
     (a native game server that cannot be stopped) never hides the run's own outcome, but a run that
-    would exit 0 or 4 exits 3 instead and the failure is kept in <runs>/stack/teardown-failure.json."""
+    would exit 0 or 4 exits 3 instead and the failure is kept in <runs>/stack/teardown-failure.json.
+
+    External stack: there is no WSL distro to keep alive. The SSH forwards are processes of this invocation and
+    always end with it, also with --keep-stack (the remote stack stays up, the next invocation opens its own)."""
     failure = None
     # The WSL distro (dockerd and the scratch stack) stops when no wsl.exe session is open: hold one for the invocation.
-    stack.KEEPALIVE = stack.WslKeepAlive(cfg.wsl_distro).start()
+    stack.KEEPALIVE = None if cfg.external else stack.WslKeepAlive(cfg.wsl_distro).start()
     try:
         code = body()
     finally:
@@ -111,8 +140,12 @@ def _with_stack_teardown(cfg: config.LabConfig, args, body):
                     util.eprint(f"testlab: stopping the scratch stack failed: {failure}")
                     util.write_json(cfg.runs_root / "stack" / "teardown-failure.json", {"error": failure})
         finally:
-            stack.KEEPALIVE.stop()
-            stack.KEEPALIVE = None
+            try:
+                if stack.KEEPALIVE is not None:
+                    stack.KEEPALIVE.stop()
+            finally:
+                stack.KEEPALIVE = None
+                remote.FORWARDS.stop()
     if failure and code in (0, 4):
         return 3
     return code
@@ -132,11 +165,27 @@ def _refuse_stale_soak_inputs(cfg, names, args) -> int | None:
     return None
 
 
+def _client_host_unmanaged(cfg: config.LabConfig, args) -> str | None:
+    """The reason given with --client-host-unmanaged, or None. A usage error (ValueError, exit 3) unless the stack is
+    external: only then is the client host a different machine from the one the stack runs on, and only then can it
+    have no Orca to inventory."""
+    reason = getattr(args, "client_host_unmanaged", None)
+    if reason is None:
+        return None
+    if not cfg.external:
+        raise ValueError("--client-host-unmanaged is only valid with --stack-mode external")
+    if not str(reason).strip():
+        raise ValueError("--client-host-unmanaged needs a reason")
+    return str(reason).strip()
+
+
 def cmd_run(args) -> int:
     cfg = _cfg(args)
+    unmanaged = _client_host_unmanaged(cfg, args)
     refused = _refuse_stale_soak_inputs(cfg, args.scenarios, args)
     if refused is not None:
         return refused
+    extra = {} if unmanaged is None else {"client_host_unmanaged": unmanaged}
 
     def body():
         outcomes = []
@@ -147,7 +196,7 @@ def cmd_run(args) -> int:
                              allow_agents=tuple(getattr(args, "allow_agent", None) or ()),
                              allow_dispatches=tuple(getattr(args, "allow_dispatch", None) or ()),
                              expect_player_sha=getattr(args, "expect_player_sha", None),
-                             expect_server_sha=getattr(args, "expect_server_sha", None))
+                             expect_server_sha=getattr(args, "expect_server_sha", None), **extra)
             outcomes.append(res["outcome"])
             args.build_server = False  # build once per invocation
         return _worst(outcomes)
@@ -158,18 +207,25 @@ def cmd_preflight_soak(args) -> int:
     """Host preflight P1-P7 for a clean-host soak (lab/hostguard.py): a 2 min passive sample plus the
     AnyDesk, Orca and WSL state. Read-only; prints one PASS/FAIL row each and writes nothing unless
     --out is given. Exit 0 when every row passes, 2 otherwise."""
+    cfg = _cfg(args)
+    unmanaged = _client_host_unmanaged(cfg, args)
+    external = {}
+    if cfg.external:
+        # P6 reads the remote scratch stack over SSH (the stack host), the other rows the client host.
+        external = {"stack_mode": "external", "stack_uptime": lambda: runner.stack_uptime(cfg),
+                    "client_host_unmanaged": unmanaged}
     result = hostguard.preflight(window_min=args.window_min, announced=args.window_announced,
                                  sample_s=args.sample_s, allow_agents=tuple(args.allow_agent or ()),
-                                 allow_dispatches=tuple(args.allow_dispatch or ()))
+                                 allow_dispatches=tuple(args.allow_dispatch or ()), **external)
     if args.out:
         util.write_json(_path(args.out), result)
     if args.json:
         print(json.dumps(result, indent=2))
     else:
         for row in result["rows"]:
-            note = f" [{row['note']}]" if row.get("note") else ""
-            print(f"{row['id']} {row['status']}: {row['detail']}{note}")
-        print(f"preflight-soak: {'OK' if result['ok'] else 'FAILED ' + ', '.join(result['failed'])} "
+            print(hostguard.format_row(row))
+        na = f"; not applicable: {', '.join(result['not_applicable'])}" if result.get("not_applicable") else ""
+        print(f"preflight-soak: {'OK' if result['ok'] else 'FAILED ' + ', '.join(result['failed'])}{na} "
               f"({result['samples']} samples over {result['sample_s']:.0f} s)")
     return 0 if result["ok"] else 2
 
@@ -389,17 +445,21 @@ def cmd_build_loadtest(args) -> int:
 
 def cmd_stack(args) -> int:
     cfg = _cfg(args)
-    if args.action == "status":
-        print(json.dumps({"preflight": stack.preflight(cfg), "health": stack.health(cfg)}, indent=2))
+    try:
+        if args.action == "status":
+            print(json.dumps({"preflight": stack.preflight(cfg), "health": stack.health(cfg)}, indent=2))
+            return 0
+        if args.action == "down":
+            print(stack.down(cfg))
+            return 0
+        sc = {"map": "map_01", "seed": 1}
+        rec = stack.ensure(cfg, stack.env_for(sc, cfg), build=args.build_server,
+                           log_path=cfg.runs_root / "logs" / "stack-up.log", force_restart_gameserver=False)
+        print(json.dumps(rec, indent=2))
         return 0
-    if args.action == "down":
-        print(stack.down(cfg))
-        return 0
-    sc = {"map": "map_01", "seed": 1}
-    rec = stack.ensure(cfg, stack.env_for(sc, cfg), build=args.build_server,
-                       log_path=cfg.runs_root / "logs" / "stack-up.log", force_restart_gameserver=False)
-    print(json.dumps(rec, indent=2))
-    return 0
+    finally:
+        # The SSH forwards that `up` opened are a process of this invocation: they end with it (the remote stack stays).
+        remote.FORWARDS.stop()
 
 
 def cmd_clean(args) -> int:
@@ -417,6 +477,37 @@ def _server_mode_args(sp) -> None:
                     help="native server build: auto (AOT if the MSVC linker exists, else ReadyToRun JIT), aot, r2r")
 
 
+def _stack_host_args(sp, *, sub: bool) -> None:
+    """The external-stack flags. On the top-level parser they have normal defaults; on a subcommand they have none
+    (argparse.SUPPRESS), so the same flag works before and after the subcommand and a subcommand that does not get it
+    leaves the top-level value alone."""
+    default = argparse.SUPPRESS if sub else None
+    sp.add_argument("--stack-mode", choices=config.STACK_MODES, dest="stack_mode", default=default,
+                    help="where the scratch stack runs: local (WSL on this PC, default) or external (a remote Linux host "
+                         "over SSH; the players stay on this PC)")
+    sp.add_argument("--stack-ssh", dest="stack_ssh", default=default,
+                    help="external: ssh destination (user@host or an ssh-config alias); env TESTLAB_STACK_SSH")
+    sp.add_argument("--stack-ssh-key", dest="stack_ssh_key", default=default,
+                    help="external: ssh identity file; env TESTLAB_STACK_SSH_KEY")
+    sp.add_argument("--stack-remote-dir", dest="stack_remote_dir", default=default,
+                    help="external: absolute path of the rpg-mmo-server checkout on the stack host; env TESTLAB_STACK_REMOTE_DIR")
+    sp.add_argument("--stack-public-host", dest="stack_public_host", default=default,
+                    help="external: the address the players dial for the gateway and the game server (default: the host "
+                         "of --stack-ssh); env TESTLAB_STACK_PUBLIC_HOST")
+    sp.add_argument("--stack-forward", dest="stack_forward", default=default,
+                    help="external: comma list of gateway,nakama to reach through SSH local forwards (127.0.0.1) instead of "
+                         "the public address; game KCP/UDP is never forwarded")
+    sp.add_argument("--stack-port", dest="stack_port_sub" if sub else "stack_port", action="append", default=default,
+                    metavar="NAME=PORT", help="external: move an undialled scratch service port (repeatable; "
+                    "1024-65535); allowed names: " + ", ".join(config.STACK_PORT_NAMES))
+
+
+def _unmanaged_arg(sp) -> None:
+    sp.add_argument("--client-host-unmanaged", metavar="REASON", dest="client_host_unmanaged", default=argparse.SUPPRESS,
+                    help="external stack only: attest that this client host has no Orca; preflight row P3 is then recorded as "
+                         "NOT_APPLICABLE with this reason (never PASS) when the Orca inventory is unavailable")
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config")
@@ -424,6 +515,7 @@ def main(argv=None) -> int:
     p.add_argument("--player")
     p.add_argument("--project")
     p.add_argument("--runs-root")
+    _stack_host_args(p, sub=False)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list").set_defaults(fn=cmd_list)
     r = sub.add_parser("run")
@@ -440,9 +532,11 @@ def main(argv=None) -> int:
         sp.add_argument("--clients", type=int)
         sp.add_argument("--keep-stack", action="store_true", help="leave the scratch stack running afterwards")
         _server_mode_args(sp)
+        _stack_host_args(sp, sub=True)
         sp.add_argument("--snapshot-trace", action="store_true",
                         help="record the server snapshot trace (GAMESERVER_SNAPSHOT_TRACE) into server/")
     for sp in (r, s):
+        _unmanaged_arg(sp)
         sp.add_argument("--keep-clients", action="store_true")
         sp.add_argument("--require-clean-host", action="store_true",
                         help="run the host preflight (P1-P6) and refuse to start on a FAIL; always on for scenarios "
@@ -490,6 +584,8 @@ def main(argv=None) -> int:
     pf.add_argument("--allow-agent", action="append",
                     help="P3 exception by normalized absolute path, worktreeId, or unique displayName; ambiguous names fail")
     pf.add_argument("--allow-dispatch", action="append", help="P3 exception for this exact supervised dispatch id (repeatable)")
+    _stack_host_args(pf, sub=True)
+    _unmanaged_arg(pf)
     pf.add_argument("--out", help="also write the result JSON here")
     pf.add_argument("--json", action="store_true")
     pf.set_defaults(fn=cmd_preflight_soak)
@@ -497,6 +593,7 @@ def main(argv=None) -> int:
     st.add_argument("action", choices=["up", "down", "status"])
     st.add_argument("--build-server", action="store_true")
     _server_mode_args(st)
+    _stack_host_args(st, sub=True)
     st.set_defaults(fn=cmd_stack)
     sub.add_parser("clean").set_defaults(fn=cmd_clean)
     args = p.parse_args(argv)

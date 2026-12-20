@@ -8,13 +8,16 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import re
+import shlex
 import subprocess
 import threading
 import time
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analyze, clients, hostguard, native, netem, provenance, rawprobe, report, scenarios, soakinputs, stack, util
+from . import analyze, clients, hostguard, native, netem, provenance, rawprobe, remote, report, scenarios, soakinputs, stack, util
 from .config import LabConfig
 from .probe import ServerProbe
 
@@ -40,6 +43,84 @@ def _host_load() -> dict | None:
         return None
 
 
+def _server_repo(cfg: LabConfig) -> dict:
+    """The server checkout the run is graded against. Local: `server_repo` on this PC. External: the checkout on the
+    stack host (the one whose stack.sh runs the scratch stack), read over SSH; this PC's `server_repo` is not what runs."""
+    if not cfg.external:
+        return {"path": str(cfg.server_repo), "head": _git(cfg.server_repo, "rev-parse", "HEAD"),
+                "branch": _git(cfg.server_repo, "rev-parse", "--abbrev-ref", "HEAD"),
+                "dirty": bool(_git(cfg.server_repo, "status", "--porcelain"))}
+    base = f"git -C {shlex.quote(cfg.stack_remote_dir)}"
+    head = branch = dirty = None
+    try:
+        head = stack.server_head(cfg)
+        res = remote.shell(cfg, f"{base} rev-parse --abbrev-ref HEAD", timeout=30)
+        branch = res.stdout.strip() or None if res.returncode == 0 else None
+        res = remote.shell(cfg, f"{base} status --porcelain", timeout=60)
+        dirty = res.returncode == 0 and bool(res.stdout.strip())
+    except remote.RemoteError:
+        pass       # the record says "unknown" (None) rather than failing the run before it starts
+    return {"path": cfg.stack_remote_dir, "host": "server", "head": head, "branch": branch, "dirty": bool(dirty)}
+
+
+def attribution(cfg: LabConfig) -> dict:
+    """Which host each kind of evidence of a run comes from. "client" is the PC that runs the players (and, in
+    local mode, the WSL stack on it); "server" is the stack host of an external stack. The host guard, the host
+    load and the players' own files are always the client host."""
+    server = "server" if cfg.external else "client"
+    return {"mode": "external" if cfg.external else "local",
+            "host_guard": "client", "host_load": "client", "players": "client",
+            "host_preflight": {"P1-P5, P7": "client", "P6": server},
+            "server_stats": server, "server_status": server, "server_metrics": server,
+            "redis": server, "snapshot_trace": server, "stack_containers": server}
+
+
+def stack_uptime(cfg: LabConfig) -> list[dict] | None:
+    """Per-container state of the scratch game server and gateway on the stack host, for P6 of an external stack
+    (`hostguard.evaluate_stack_uptime`). `docker inspect` is read once; the uptime is computed with the stack host's
+    own clock. None when the host cannot be read."""
+    names = [cfg.gameserver_container, f"{cfg.container_prefix}gateway"]
+    for name in names:
+        stack.assert_scratch_name(cfg, name)
+    fmt = ("{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|"
+           "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.RestartCount}}")
+    command = f"date -u +%s; docker inspect --format '{fmt}' {' '.join(names)} 2>/dev/null; true"
+    try:
+        res = remote.shell(cfg, command, timeout=60)
+    except remote.RemoteError:
+        return None
+    if res.returncode != 0:
+        return None
+    lines = res.stdout.splitlines()
+    try:
+        now = float(lines[0])
+    except (IndexError, ValueError):
+        return None
+    found = {}
+    for line in lines[1:]:
+        parts = line.strip().split("|")
+        if len(parts) != 5:
+            continue
+        name = parts[0].lstrip("/")
+        started = _parse_docker_time(parts[2])
+        try:
+            restarts = int(parts[4])
+        except ValueError:
+            restarts = None
+        found[name] = {"name": name, "found": True, "status": parts[1], "health": parts[3],
+                       "restart_count": restarts, "uptime_s": None if started is None else max(0.0, now - started)}
+    return [found.get(name) or {"name": name, "found": False, "status": None, "health": None,
+                                "restart_count": None, "uptime_s": None} for name in names]
+
+
+def _parse_docker_time(text: str) -> float | None:
+    """Epoch seconds of a docker timestamp (RFC 3339 UTC with nanoseconds), None when unreadable or unset."""
+    match = re.match(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z$", text.strip())
+    if not match or text.startswith("0001-"):
+        return None
+    return datetime.strptime(match.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+
+
 def _player_fingerprint(cfg: LabConfig) -> dict:
     exe = cfg.player_exe
     managed = exe.parent / (exe.stem + "_Data") / "Managed"
@@ -57,7 +138,7 @@ def _player_fingerprint(cfg: LabConfig) -> dict:
 def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, build_server: bool = False,
         keep_clients: bool = False, run_id: str | None = None, quiet: bool = False,
         require_clean_host: bool = False, allow_agents=(), allow_dispatches=(), expect_player_sha: str | None = None,
-        expect_server_sha: str | None = None) -> dict:
+        expect_server_sha: str | None = None, client_host_unmanaged: str | None = None) -> dict:
     sc = scenarios.load(scenario_name, overrides)
     # H6: a soak-class run never starts on a default player or server checkout; raises before a run directory exists.
     soak_inputs = soakinputs.check(cfg, sc, expect_player_sha=expect_player_sha, expect_server_sha=expect_server_sha)
@@ -81,9 +162,7 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         "repos": {
             "factory": {"path": str(Path(__file__).resolve().parents[2]), "head": _git(Path(__file__).resolve().parents[2], "rev-parse", "HEAD"),
                         "dirty": bool(_git(Path(__file__).resolve().parents[2], "status", "--porcelain"))},
-            "server": {"path": str(cfg.server_repo), "head": _git(cfg.server_repo, "rev-parse", "HEAD"),
-                       "branch": _git(cfg.server_repo, "rev-parse", "--abbrev-ref", "HEAD"),
-                       "dirty": bool(_git(cfg.server_repo, "status", "--porcelain"))},
+            "server": _server_repo(cfg),
             "client": {"path": str(cfg.client_project), "head": _git(cfg.client_project, "rev-parse", "HEAD"),
                        "branch": _git(cfg.client_project, "rev-parse", "--abbrev-ref", "HEAD"),
                        "dirty": bool(_git(cfg.client_project, "status", "--porcelain"))},
@@ -91,6 +170,10 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         "player": _player_fingerprint(cfg),
         "soak_inputs": soak_inputs,
         "host_load_at_start": _host_load(),
+        # Where the stack ran (no address) and which host each kind of evidence comes from (external stack: the
+        # server stats, /status, /metrics, Redis and the snapshot trace come from the stack host).
+        "stack_host": remote.describe(cfg),
+        "attribution": attribution(cfg),
         # What the player under test was BUILT from (testlab-build.json written by build-client);
         # repos.client above is only the configured project checkout, which may have moved on.
         "config": cfg.as_dict(),
@@ -126,21 +209,36 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         required = bool(sc.get("requires_clean_host") or require_clean_host)
         meta["host_guard"] = {"required": required}
         if required:
-            log("host preflight: sampling the host (P1-P6)")
+            log("host preflight: sampling the client host (P1-P6)" if not cfg.external else
+                "host preflight: sampling the client host (P1-P5) and reading the stack host (P6)")
+            external_args = {}
+            if cfg.external or client_host_unmanaged is not None:
+                external_args = {"stack_mode": "external" if cfg.external else "local",
+                                 "stack_uptime": (lambda: stack_uptime(cfg)) if cfg.external else None,
+                                 "client_host_unmanaged": client_host_unmanaged}
             pf = hostguard.preflight(window_min=float(sc["duration_s"]) / 60.0 + 30.0, allow_agents=allow_agents,
                                      allow_dispatches=allow_dispatches,
-                                     include_p7=False)
+                                     include_p7=False, **external_args)
             util.write_json(run_dir / "host" / "preflight.json", pf)
             p3 = next((row for row in pf.get("rows", []) if row.get("id") == "P3"), {})
             meta["host_guard"]["preflight"] = {"ok": pf["ok"], "failed": pf["failed"],
                                                 "allow_list": (p3.get("measured") or {}).get("allow_list")}
+            if pf.get("not_applicable"):
+                # Rows that did not apply are never PASS: the ids and the operator's reason stay in the record.
+                meta["host_guard"]["preflight"]["not_applicable"] = pf["not_applicable"]
+                meta["host_guard"]["preflight"]["attestations"] = [
+                    {"id": row["id"], "reason": row.get("reason"), "attested": bool(row.get("attested"))}
+                    for row in pf["rows"] if row.get("status") == hostguard.NOT_APPLICABLE]
             for row in pf["rows"]:
-                log(f"host preflight {row['id']} {row['status']}: {row['detail']}")
+                log("host preflight " + hostguard.format_row(row))
             hostguard.enforce(pf)
         for note in clients.clean_orphans(cfg):
             log(note)
         pre = stack.preflight(cfg)
         meta["preflight"] = pre
+        for check in pre.get("checks") or []:
+            log(f"stack preflight {check['id']} {'ok' if check.get('ok') else 'FAIL'} [{check.get('host', 'client')}]: "
+                f"{check.get('detail')}")
         if pre["conflicts"]:
             raise RuntimeError("port conflict: " + "; ".join(pre["conflicts"]))
 
@@ -179,10 +277,14 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
                                      force_restart_gameserver=bool(sc["fresh_server"] or sc.get("snapshot_trace")))
         for action in meta["stack"]["actions"]:
             log("stack: " + action)
-        keep = stack.KEEPALIVE
-        meta["wsl_keepalive"] = {"held": bool(keep and keep.held), "error": keep.error if keep else "not started"}
-        if not meta["wsl_keepalive"]["held"]:
-            log("stack: WSL keep-alive is NOT held; the distro (and the scratch stack) can stop mid-run")
+        if cfg.external:
+            # No WSL distro carries this stack: there is no keep-alive to hold.
+            meta["wsl_keepalive"] = {"held": False, "error": None, "not_applicable": "external stack"}
+        else:
+            keep = stack.KEEPALIVE
+            meta["wsl_keepalive"] = {"held": bool(keep and keep.held), "error": keep.error if keep else "not started"}
+            if not meta["wsl_keepalive"]["held"]:
+                log("stack: WSL keep-alive is NOT held; the distro (and the scratch stack) can stop mid-run")
         # A fresh world has no sessions: the scratch Redis outlives runs, and the sessions of a gateway that was
         # stopped under a client stay for SessionTTL (1 h). Without this the S01 `redis` count includes them.
         meta["stale_session_keys_cleared"] = stack.clear_session_keys(cfg)
@@ -371,7 +473,8 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         util.write_json(run_dir / "run.json", meta)
 
     ev = analyze.load_evidence(run_dir)
-    results = analyze.evaluate(ev)
+    # An external stack's configured host is also redacted from everything the analysis writes (remote.redact).
+    results = analyze.evaluate(ev, redact=(lambda text: remote.redact(cfg, text)) if cfg.external else None)
     outcome = analyze.overall(results, harness_error)
     result = report.write(run_dir, ev, results, outcome, harness_error)
     log(f"RESULT {outcome}: {sum(r['status'] == 'PASS' for r in results)} pass, "

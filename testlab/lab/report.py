@@ -35,6 +35,9 @@ def write(run_dir: Path, ev: dict, results: list[dict], outcome: str, harness_er
         "repos": meta.get("repos"),
         "player": meta.get("player"),
         "stack": meta.get("stack"),
+        # Where the stack ran (no address) and which host each kind of evidence comes from (runner.attribution).
+        "stack_host": meta.get("stack_host"),
+        "attribution": meta.get("attribution"),
         # Where the game server ran: "docker" (scratch container) or "windows-native" (lab/native.py), with the
         # binary it ran. The runtime decides how its clock reads against the players' (F23, F24B).
         "server_runtime": _server_runtime(meta),
@@ -50,13 +53,20 @@ def write(run_dir: Path, ev: dict, results: list[dict], outcome: str, harness_er
             for c in ev["clients"]
         ],
     }
+    pre = (meta.get("host_guard") or {}).get("preflight") or {}
+    if pre.get("not_applicable"):
+        # A preflight row that did not apply was attested by the operator, never measured: the report says so.
+        doc["host_preflight"] = {"not_applicable": pre["not_applicable"], "attestations": pre.get("attestations") or []}
     frame_gc = framegc.summarize(ev)
     if frame_gc:
         doc["frame_gc"] = {str(k): v for k, v in frame_gc.items()}
+    # External stack: no host or address in results.json or report.md (the checks redact what they copy; this is the
+    # last line for everything else). A local run is returned unchanged.
+    doc = analyze.scrub(ev, doc)
     out_dir.mkdir(parents=True, exist_ok=True)
     util.write_json(out_dir / "results.json", doc)
     with open(out_dir / "report.md", "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(_markdown(doc, ev))
+        fh.write(analyze.scrub_text(ev, _markdown(doc, ev)))
     # Derived triage of a run that is not a clean PASS; written last, reads results, never changes them.
     failsum.write(run_dir, ev, results, outcome, harness_error, out_dir)
     return doc
@@ -106,6 +116,9 @@ def _markdown(doc: dict, ev: dict) -> str:
                   "so its Stopwatch is the Windows QPC the players use; Redis, Postgres, Nakama and the gateway ran in the "
                   "scratch stack. A native JIT/ReadyToRun build is not the NativeAOT image: compare with docker-mode "
                   "runs per runtime, not across them.", ""]
+    elif (doc.get("stack_host") or {}).get("mode") == "external":
+        lines += ["Server runtime: docker (scratch container on the stack host, reached over SSH; its clock is the stack "
+                  "host's, the players' clock is this PC's).", ""]
     else:
         lines += ["Server runtime: docker (scratch container; its clock is the WSL VM's).", ""]
     if doc["qualifications"]:
@@ -139,6 +152,12 @@ def _markdown(doc: dict, ev: dict) -> str:
             lines.append(f"| embedded package | {pkg.get('name')} {pkg.get('version')} (sources {pkg.get('cs_sha256')}) - overrides the manifest pin |")
     for action in (doc.get("stack") or {}).get("actions", []):
         lines.append(f"| stack | {action} |")
+    if (doc.get("stack_host") or {}).get("mode") == "external":
+        lines.append("| stack host | external: the server stack ran on the stack host over SSH; the players, the host guard "
+                     "and the host load are this PC's (run.json `attribution`) |")
+    for att in (doc.get("host_preflight") or {}).get("attestations") or []:
+        lines.append(f"| host preflight {att.get('id')} | NOT_APPLICABLE, attested by the operator and not measured: "
+                     f"{att.get('reason')} |")
     lines.append(f"| probe | {_fmt(doc.get('probe_counts'))} |")
     lines += ["", "## Assertions", "", "| # | Assertion | Status | Measured | Threshold | Source / sampling |", "|---|---|---|---|---|---|"]
     for i, r in enumerate(doc["assertions"], 1):
