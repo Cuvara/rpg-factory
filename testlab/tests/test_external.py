@@ -1,4 +1,5 @@
-"""Unit tests for the external stack mode (lab/remote.py, lab/config.py, lab/stack.py, lab/provenance.py).
+"""Unit tests for the external stack mode (lab/remote.py, lab/config.py, lab/stack.py, lab/provenance.py) and its
+wiring (testlab.py flags and lifecycle, lab/runner.py meta, lab/hostguard.py preflight P1-P7 in external mode).
 
 The stack runs on a remote Linux host reached over SSH; the players stay on this PC. Every remote operation is
 tested against a scripted stand-in for `remote.RUNNER` / `remote.POPEN` that records the argv and never starts a
@@ -10,6 +11,9 @@ process: no test runs ssh, scp, wsl or docker. Hosts and keys are documentation 
 
 from __future__ import annotations
 
+import argparse
+import calendar
+import contextlib
 import io
 import json
 import os
@@ -17,13 +21,17 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from lab import config, provenance, remote, stack, util  # noqa: E402
+import testlab as cli  # noqa: E402
+import test_lab as helpers  # noqa: E402  (its CleanupTests._patched_run builds a fully patched runner; not collected here)
+from lab import analyze, clients, config, hostguard, provenance, remote, runner, stack, util  # noqa: E402
 
 SSH = "testlab@stack.invalid"
 HOST = "stack.invalid"
@@ -1039,6 +1047,662 @@ class DownExternalTests(ExternalCase):
         with self.assertRaises(stack.StackError):
             stack.down(self.make_cfg(container_prefix="rpg-", gameserver_container="rpg-gameserver"))
         self.assertEqual(self.fake.calls, [])
+
+
+# ----------------------------------------------------------------------------- wiring: testlab.py, runner.py, hostguard.py
+
+NOW = calendar.timegm((2026, 12, 20, 9, 0, 0))
+FORWARD_PORTS = [STATUS_PORT, METRICS_PORT]
+
+
+def started(seconds_ago: int) -> str:
+    """A docker StartedAt value (RFC 3339 UTC, nanoseconds) `seconds_ago` before NOW."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(NOW - seconds_ago)) + ".123456789Z"
+
+
+def inspect_line(name: str, status: str = "running", ago: int = 3600, health: str = "healthy", restarts: int = 0) -> str:
+    return f"/{name}|{status}|{started(ago)}|{health}|{restarts}\n"
+
+
+def inspect_output(**kw) -> str:
+    """What the remote `date; docker inspect` of both scratch containers prints."""
+    return f"{NOW}\n" + inspect_line("rpgs-gameserver", **kw) + inspect_line("rpgs-gateway", **kw)
+
+
+def container(name: str, **kw) -> dict:
+    """A record as runner.stack_uptime returns it."""
+    rec = {"name": name, "found": True, "status": "running", "health": "healthy", "restart_count": 0, "uptime_s": 3600.0}
+    rec.update(kw)
+    return rec
+
+
+class CliCase(ExternalCase):
+    """ExternalCase plus an argparse namespace and a main() runner that captures the output."""
+
+    def ns(self, **kw) -> argparse.Namespace:
+        values = dict(config=None, server_repo=None, player=None, project=None, runs_root=str(self.tmp / "runs"))
+        values.update(kw)
+        return argparse.Namespace(**values)
+
+    def run_main(self, argv: list) -> tuple:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--runs-root", str(self.tmp / "runs")] + argv)
+        return code, out.getvalue(), err.getvalue()
+
+
+class CliConfigTests(CliCase):
+    def write_config(self, **data) -> str:
+        path = self.tmp / "lab.json"
+        path.write_text(json.dumps({"runs_root": str(self.tmp / "runs"), **data}), encoding="utf-8")
+        return str(path)
+
+    def test_a_config_file_with_external_mode_takes_its_ssh_target_from_the_command_line(self):
+        # The known gap: the file names stack_mode external, the target comes only from the flags.
+        cfg = cli._cfg(self.ns(config=self.write_config(stack_mode="external"), stack_ssh=SSH, stack_remote_dir=REMOTE_DIR,
+                               stack_ssh_key=KEY, stack_forward="gateway"))
+        self.assertTrue(cfg.external)
+        self.assertEqual((cfg.stack_ssh, cfg.stack_remote_dir, cfg.stack_ssh_key), (SSH, REMOTE_DIR, KEY))
+        self.assertEqual(cfg.gateway_host, "127.0.0.1")
+        self.assertEqual(cfg.nakama_host, HOST)
+
+    def test_a_config_file_with_external_mode_takes_its_ssh_target_from_the_environment(self):
+        with mock.patch.dict(os.environ, {"TESTLAB_STACK_SSH": SSH, "TESTLAB_STACK_REMOTE_DIR": REMOTE_DIR}):
+            cfg = cli._cfg(self.ns(config=self.write_config(stack_mode="external")))
+        self.assertEqual((cfg.stack_ssh, cfg.stack_remote_dir), (SSH, REMOTE_DIR))
+
+    def test_the_command_line_wins_over_the_config_file(self):
+        other = "other@other.invalid"
+        cfg = cli._cfg(self.ns(config=self.write_config(stack_mode="external", stack_ssh=other, stack_remote_dir="/srv/file"),
+                               stack_ssh=SSH, stack_remote_dir=REMOTE_DIR))
+        self.assertEqual((cfg.stack_ssh, cfg.stack_remote_dir, cfg.stack_public_host), (SSH, REMOTE_DIR, HOST))
+
+    def test_external_mode_with_no_target_anywhere_names_the_flag_and_not_a_value(self):
+        with self.assertRaises(ValueError) as caught:
+            cli._cfg(self.ns(config=self.write_config(stack_mode="external")))
+        self.assertIn("--stack-ssh", str(caught.exception))
+
+    def test_stack_mode_external_from_the_command_line_alone(self):
+        cfg = cli._cfg(self.ns(stack_mode="external", stack_ssh=SSH, stack_remote_dir=REMOTE_DIR))
+        self.assertTrue(cfg.external)
+        self.assertEqual(cfg.as_dict()["stack_ssh"], "<set>")
+
+    def test_a_local_invocation_builds_the_same_config_as_config_load(self):
+        args = self.ns(server_mode="docker", native_build=None, stack_mode=None)
+        expected = config.load(None, {"runs_root": self.tmp / "runs", "server_mode": "docker"})
+        self.assertEqual(cli._cfg(args).as_dict(), expected.as_dict())
+        self.assertFalse(cli._cfg(args).external)
+
+    def test_an_unknown_stack_mode_is_refused_by_the_parser(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["stack", "status", "--stack-mode", "remote"])
+
+
+class CliParserTests(CliCase):
+    def parse(self, argv: list) -> dict:
+        seen = {}
+
+        def fake(args):
+            seen.update(vars(args))
+            return 0
+        with mock.patch.object(cli, "cmd_stack", fake):
+            code = cli.main(argv)
+        self.assertEqual(code, 0)
+        return seen
+
+    def test_every_stack_flag_works_after_the_subcommand(self):
+        seen = self.parse(["stack", "status", "--stack-mode", "external", "--stack-ssh", SSH, "--stack-ssh-key", KEY,
+                           "--stack-remote-dir", REMOTE_DIR, "--stack-public-host", IP, "--stack-forward", "gateway,nakama"])
+        self.assertEqual((seen["stack_mode"], seen["stack_ssh"], seen["stack_ssh_key"], seen["stack_remote_dir"],
+                          seen["stack_public_host"], seen["stack_forward"]),
+                         ("external", SSH, KEY, REMOTE_DIR, IP, "gateway,nakama"))
+
+    def test_the_flags_work_before_the_subcommand_too(self):
+        seen = self.parse(["--stack-mode", "external", "--stack-ssh", SSH, "stack", "status"])
+        self.assertEqual((seen["stack_mode"], seen["stack_ssh"]), ("external", SSH))
+
+    def test_a_flag_after_the_subcommand_does_not_reset_one_before_it(self):
+        seen = self.parse(["--stack-ssh", SSH, "stack", "status", "--stack-mode", "external"])
+        self.assertEqual((seen["stack_mode"], seen["stack_ssh"]), ("external", SSH))
+
+    def test_without_flags_every_stack_value_is_unset(self):
+        seen = self.parse(["stack", "status"])
+        for name in cli.STACK_ARGS:
+            self.assertIsNone(seen[name], name)
+
+    def test_the_flags_exist_on_run_suite_sweep_and_preflight_soak(self):
+        for argv, name in ((["run", "S01"], "cmd_run"), (["suite", "smoke"], "cmd_suite"),
+                           (["sweep", "S07", "--levels", "0"], "cmd_sweep"), (["preflight-soak"], "cmd_preflight_soak")):
+            seen = {}
+            with mock.patch.object(cli, name, lambda args, seen=seen: seen.update(vars(args)) or 0):
+                self.assertEqual(cli.main(argv + ["--stack-mode", "external", "--stack-ssh", SSH]), 0)
+            self.assertEqual((seen["stack_mode"], seen["stack_ssh"]), ("external", SSH), argv[0])
+
+    def test_client_host_unmanaged_exists_on_run_suite_and_preflight_soak_only(self):
+        for argv, name in ((["run", "S01"], "cmd_run"), (["suite", "smoke"], "cmd_suite"), (["preflight-soak"], "cmd_preflight_soak")):
+            seen = {}
+            with mock.patch.object(cli, name, lambda args, seen=seen: seen.update(vars(args)) or 0):
+                self.assertEqual(cli.main(argv + ["--client-host-unmanaged", "no orca here"]), 0)
+            self.assertEqual(seen["client_host_unmanaged"], "no orca here")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["sweep", "S07", "--levels", "0", "--client-host-unmanaged", "x"])
+
+
+class CliLifecycleTests(CliCase):
+    def teardown(self, cfg, body, keep_stack=False):
+        return cli._with_stack_teardown(cfg, mock.Mock(keep_stack=keep_stack), body)
+
+    def test_an_external_stack_holds_no_wsl_keepalive_and_the_forwards_end_after_the_stack_is_down(self):
+        order = []
+        self.forwards.start(self.cfg, FORWARD_PORTS)
+        with mock.patch.object(stack, "WslKeepAlive") as keepalive, \
+                mock.patch.object(stack, "down", side_effect=lambda cfg: order.append("down") or "down ok"):
+            def body():
+                order.append(("body", stack.KEEPALIVE, self.forwards.held))
+                return 0
+            self.assertEqual(self.teardown(self.cfg, body), 0)
+        keepalive.assert_not_called()
+        self.assertEqual(order, [("body", None, True), "down"])
+        self.assertFalse(self.forwards.held)
+        self.assertIsNone(stack.KEEPALIVE)
+
+    def test_the_forwards_end_with_the_invocation_also_when_the_stack_is_kept(self):
+        self.forwards.start(self.cfg, FORWARD_PORTS)
+        with mock.patch.object(stack, "down") as down:
+            self.assertEqual(self.teardown(self.cfg, lambda: 0, keep_stack=True), 0)
+        down.assert_not_called()
+        self.assertFalse(self.forwards.held)
+        self.assertEqual(self.fake.procs[0].returncode, -9)
+
+    def test_the_forwards_end_when_the_body_raises_and_when_the_stack_cannot_be_stopped(self):
+        self.forwards.start(self.cfg, FORWARD_PORTS)
+        with mock.patch.object(stack, "down", return_value="ok"):
+            with self.assertRaises(KeyError):
+                self.teardown(self.cfg, lambda: {}["x"])
+        self.assertFalse(self.forwards.held)
+        self.forwards.start(self.cfg, FORWARD_PORTS)
+        with mock.patch.object(stack, "down", side_effect=stack.StackError("down failed")):
+            self.assertEqual(self.teardown(self.cfg, lambda: 0), 3)
+        self.assertFalse(self.forwards.held)
+        failure = json.loads((self.cfg.runs_root / "stack" / "teardown-failure.json").read_text(encoding="utf-8"))
+        self.assertIn("down failed", failure["error"])
+
+    def test_a_local_stack_still_holds_the_wsl_keepalive(self):
+        keep = mock.Mock()
+        keep.start.return_value = keep
+        local = self.make_local()
+        with mock.patch.object(stack, "WslKeepAlive", return_value=keep) as cls, \
+                mock.patch.object(stack, "down", return_value="ok"):
+            self.assertEqual(self.teardown(local, lambda: 0), 0)
+        cls.assert_called_once_with(local.wsl_distro)
+        keep.stop.assert_called_once()
+
+    def test_run_through_main_passes_the_unmanaged_reason_and_keeps_the_stack_host_out_of_the_output(self):
+        seen = {}
+
+        def fake_run(cfg, name, **kw):
+            seen.update(kw, external=cfg.external)
+            return {"outcome": "PASS", "assertions": [], "run_id": "r"}
+        with mock.patch.object(runner, "run", fake_run), mock.patch.object(stack, "down", return_value="down ok"), \
+                mock.patch.object(stack, "WslKeepAlive") as keepalive:
+            code, out, err = self.run_main(["--stack-mode", "external", "--stack-ssh", SSH, "--stack-remote-dir", REMOTE_DIR,
+                                            "run", "S01", "--client-host-unmanaged", "  lab PC has no Orca "])
+        self.assertEqual(code, 0, err)
+        self.assertEqual((seen["external"], seen["client_host_unmanaged"]), (True, "lab PC has no Orca"))
+        keepalive.assert_not_called()
+        for secret in (SSH, HOST, KEY):
+            self.assertNotIn(secret, out + err)
+
+    def test_run_without_the_flag_passes_no_unmanaged_argument(self):
+        seen = {}
+
+        def fake_run(cfg, name, **kw):
+            seen.update(kw)
+            return {"outcome": "PASS", "assertions": [], "run_id": "r"}
+        with mock.patch.object(runner, "run", fake_run), mock.patch.object(stack, "down", return_value="ok"), \
+                mock.patch.object(stack, "WslKeepAlive"):
+            self.assertEqual(self.run_main(["run", "S01"])[0], 0)
+        self.assertNotIn("client_host_unmanaged", seen)
+
+    def test_the_unmanaged_flag_is_a_usage_error_in_local_mode_before_anything_starts(self):
+        with mock.patch.object(runner, "run", side_effect=AssertionError("started")), \
+                mock.patch.object(stack, "down", side_effect=AssertionError("touched the stack")), \
+                mock.patch.object(stack, "WslKeepAlive", side_effect=AssertionError("kept WSL alive")):
+            code, _, err = self.run_main(["run", "S01", "--client-host-unmanaged", "no orca"])
+            self.assertEqual(code, 3)
+            self.assertIn("--stack-mode external", err)
+            code, _, err = self.run_main(["--stack-mode", "external", "--stack-ssh", SSH, "--stack-remote-dir", REMOTE_DIR,
+                                          "run", "S01", "--client-host-unmanaged", "  "])
+            self.assertEqual(code, 3)
+            self.assertIn("needs a reason", err)
+
+    def test_stack_up_opens_the_forwards_for_the_command_and_ends_them_with_it(self):
+        def fake_ensure(cfg, env, **kw):
+            self.forwards.start(cfg, FORWARD_PORTS)
+            return {"actions": ["up"]}
+        with mock.patch.object(stack, "ensure", side_effect=fake_ensure) as ensure:
+            code, out, err = self.run_main(["stack", "up", "--stack-mode", "external", "--stack-ssh", SSH,
+                                            "--stack-remote-dir", REMOTE_DIR])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(ensure.call_args.args[1]["GAMESERVER_PUBLIC_ADDR"], f"{HOST}:{GAME_PORT}")
+        self.assertFalse(self.forwards.held)
+        self.assertEqual(json.loads(out)["actions"], ["up"])
+
+    def test_stack_status_and_down_work_in_external_mode_and_end_the_forwards(self):
+        self.forwards.start(self.cfg, FORWARD_PORTS)
+        with mock.patch.object(stack, "preflight", return_value={"conflicts": [], "checks": []}), \
+                mock.patch.object(stack, "health", return_value={"ok": True}):
+            code, out, _ = self.run_main(["stack", "status", "--stack-mode", "external", "--stack-ssh", SSH,
+                                          "--stack-remote-dir", REMOTE_DIR])
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["health"]["ok"])
+        self.assertFalse(self.forwards.held)
+        with mock.patch.object(stack, "down", return_value="stack.sh --scratch down exit=0") as down:
+            code, out, _ = self.run_main(["stack", "down", "--stack-mode", "external", "--stack-ssh", SSH,
+                                          "--stack-remote-dir", REMOTE_DIR])
+        self.assertEqual(code, 0)
+        self.assertTrue(down.call_args.args[0].external)
+
+
+class PreflightSoakCliTests(CliCase):
+    RESULT = {"ok": True, "failed": [], "not_applicable": ["P3"], "samples": 3, "sample_s": 2.0,
+              "rows": [{"id": "P1", "status": "PASS", "host": "client", "detail": "quiet"},
+                       {"id": "P3", "status": "NOT_APPLICABLE", "host": "client", "reason": "lab PC has no Orca",
+                        "detail": "not applicable: attested"},
+                       {"id": "P6", "status": "PASS", "host": "server", "detail": "stack up", "note": "n"}]}
+
+    def call(self, argv: list):
+        seen = {}
+
+        def fake(**kw):
+            seen.update(kw)
+            return self.RESULT
+        with mock.patch.object(hostguard, "preflight", fake):
+            code, out, err = self.run_main(["preflight-soak", "--sample-s", "1"] + argv)
+        return seen, code, out, err
+
+    def test_external_mode_passes_the_stack_reader_and_the_attestation_and_prints_the_host_per_row(self):
+        self.fake.on("docker inspect", stdout=inspect_output())
+        seen, code, out, err = self.call(["--stack-mode", "external", "--stack-ssh", SSH, "--stack-ssh-key", KEY,
+                                          "--stack-remote-dir", REMOTE_DIR, "--client-host-unmanaged", "lab PC has no Orca"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual((seen["stack_mode"], seen["client_host_unmanaged"]), ("external", "lab PC has no Orca"))
+        self.assertEqual([r["name"] for r in seen["stack_uptime"]()], ["rpgs-gameserver", "rpgs-gateway"])
+        self.assertIn("P1 PASS [client]: quiet", out)
+        self.assertIn("P3 NOT_APPLICABLE [client]: not applicable: attested", out)
+        self.assertIn("P6 PASS [server]: stack up [n]", out)
+        self.assertIn("preflight-soak: OK; not applicable: P3", out)
+        for secret in (SSH, HOST, KEY):
+            self.assertNotIn(secret, out + err)
+
+    def test_local_mode_calls_preflight_exactly_as_before_and_prints_the_client_host(self):
+        seen, code, out, _ = self.call([])
+        self.assertEqual(code, 0)
+        for key in ("stack_mode", "stack_uptime", "client_host_unmanaged"):
+            self.assertNotIn(key, seen)
+        self.assertIn("P1 PASS [client]: quiet", out)
+
+    def test_the_unmanaged_flag_is_refused_in_local_mode_without_sampling(self):
+        with mock.patch.object(hostguard, "preflight", side_effect=AssertionError("sampled")):
+            code, _, err = self.run_main(["preflight-soak", "--client-host-unmanaged", "no orca"])
+        self.assertEqual(code, 3)
+        self.assertIn("--stack-mode external", err)
+
+    def test_a_failed_row_exits_2(self):
+        failed = {**self.RESULT, "ok": False, "failed": ["P6"], "not_applicable": []}
+        with mock.patch.object(hostguard, "preflight", return_value=failed):
+            code, out, _ = self.run_main(["preflight-soak"])
+        self.assertEqual(code, 2)
+        self.assertIn("FAILED P6", out)
+
+
+class StackUptimeTests(ExternalCase):
+    def test_both_scratch_containers_are_read_with_one_docker_inspect_on_the_stack_host(self):
+        self.fake.on("docker inspect", stdout=inspect_output(ago=3600))
+        records = runner.stack_uptime(self.cfg)
+        self.assertEqual([r["name"] for r in records], ["rpgs-gameserver", "rpgs-gateway"])
+        self.assertTrue(all(r["found"] and r["status"] == "running" and r["health"] == "healthy" for r in records))
+        self.assertEqual([r["uptime_s"] for r in records], [3600.0, 3600.0])
+        self.assertEqual(len(self.fake.ran("docker inspect")), 1)
+        self.assertIn("rpgs-gameserver rpgs-gateway", self.fake.ran("docker inspect")[0])
+        self.assertEqual(self.fake.calls[0][1][0], "ssh")
+
+    def test_a_missing_container_is_a_record_with_found_false(self):
+        self.fake.on("docker inspect", stdout=f"{NOW}\n" + inspect_line("rpgs-gameserver"))
+        records = runner.stack_uptime(self.cfg)
+        self.assertTrue(records[0]["found"])
+        self.assertEqual(records[1], {"name": "rpgs-gateway", "found": False, "status": None, "health": None,
+                                      "restart_count": None, "uptime_s": None})
+
+    def test_state_health_and_restart_count_are_parsed(self):
+        self.fake.on("docker inspect", stdout=f"{NOW}\n" + inspect_line("rpgs-gameserver", status="restarting", ago=5,
+                                                                          health="none", restarts=7)
+                     + inspect_line("rpgs-gateway", health="unhealthy"))
+        gameserver, gateway = runner.stack_uptime(self.cfg)
+        self.assertEqual((gameserver["status"], gameserver["restart_count"], gameserver["uptime_s"]), ("restarting", 7, 5.0))
+        self.assertEqual(gateway["health"], "unhealthy")
+
+    def test_an_unreachable_host_or_unreadable_clock_gives_none(self):
+        def broken(argv, timeout, data):
+            raise OSError("no ssh")
+        with mock.patch.object(remote, "RUNNER", broken):
+            self.assertIsNone(runner.stack_uptime(self.cfg))
+        self.fake.on("docker inspect", stdout="not a number\n")
+        self.assertIsNone(runner.stack_uptime(self.cfg))
+        self.fake.on("docker inspect", code=255, stderr=f"ssh: could not resolve hostname {HOST}")
+        self.assertIsNone(runner.stack_uptime(self.cfg))
+
+    def test_an_unset_start_time_has_no_uptime(self):
+        self.assertIsNone(runner._parse_docker_time("0001-01-01T00:00:00Z"))
+        self.assertIsNone(runner._parse_docker_time("garbage"))
+        self.assertEqual(runner._parse_docker_time("2026-12-20T08:00:00.5Z"), NOW - 3600)
+
+    def test_a_non_scratch_prefix_is_refused_before_any_command_runs(self):
+        with self.assertRaises(stack.StackError):
+            runner.stack_uptime(self.make_cfg(container_prefix="rpg-", gameserver_container="rpg-gameserver"))
+        self.assertEqual(self.fake.calls, [])
+
+
+class HostPreflightTests(ExternalCase):
+    """hostguard.preflight with every input injected; no PowerShell, no Orca, no SSH."""
+    PS_OK = {"result": {"worktrees": []}}
+    WORKERS_OK = {"result": {"workers": []}}
+    UNAVAILABLE = {"ok": False, "error": "orca CLI unavailable"}
+    BUSY = {"result": {"worktrees": [{"repo": "repo", "displayName": "agent", "path": "C:/Agent/Tree/", "worktreeId": "id-1",
+                                      "liveTerminalCount": 1, "terminalVerdict": "live",
+                                      "agents": [{"state": "working", "agentType": "codex", "prompt": "p"}]}]}}
+
+    def pf(self, records=None, mode="external", ps=None, workers=None, unmanaged=None, wsl=3600.0, **kw):
+        args = dict(sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0, "groups": {"build": 0.0, "av": 0.0}}],
+                    processes=lambda: [], orca_ps=lambda: ps or self.PS_OK, orca_workers=lambda: workers or self.WORKERS_OK,
+                    wsl_uptime=lambda: wsl, paths=hostguard.AnyDeskPaths(None, None), announced="test", include_p7=False,
+                    stack_mode=mode, client_host_unmanaged=unmanaged)
+        if mode == "external":
+            args["stack_uptime"] = lambda: records
+        args.update(kw)
+        return hostguard.preflight(**args)
+
+    @staticmethod
+    def row(result: dict, pid: str) -> dict:
+        return next(r for r in result["rows"] if r["id"] == pid)
+
+    @staticmethod
+    def both(**kw) -> list:
+        return [container("rpgs-gameserver", **kw), container("rpgs-gateway", **kw)]
+
+    def test_p6_reads_the_remote_stack_and_every_row_names_its_host(self):
+        result = self.pf(self.both(), wsl=None)
+        self.assertTrue(result["ok"], result["failed"])
+        p6 = self.row(result, "P6")
+        self.assertEqual((p6["status"], p6["host"]), ("PASS", "server"))
+        self.assertIn("remote scratch stack running", p6["detail"])
+        self.assertEqual([c["name"] for c in p6["measured"]["containers"]], ["rpgs-gameserver", "rpgs-gateway"])
+        self.assertEqual({r["id"]: r["host"] for r in result["rows"]},
+                         {"P1": "client", "P2": "client", "P3": "client", "P4": "client", "P5": "client", "P6": "server"})
+        self.assertEqual((result["stack_mode"], result["not_applicable"]), ("external", []))
+
+    def test_p6_does_not_ask_for_the_wsl_uptime_in_external_mode(self):
+        def forbidden():
+            raise AssertionError("WSL uptime read for an external stack")
+        self.assertTrue(self.pf(self.both(), wsl_uptime=forbidden)["ok"])
+
+    def test_p6_fails_for_a_stopped_restarting_unhealthy_young_or_missing_container(self):
+        cases = {
+            "stopped": ([container("rpgs-gameserver", status="exited"), container("rpgs-gateway")], "rpgs-gameserver is exited"),
+            "restarting": ([container("rpgs-gameserver"), container("rpgs-gateway", status="restarting")], "restarting"),
+            "unhealthy": ([container("rpgs-gameserver", health="unhealthy"), container("rpgs-gateway")], "unhealthy"),
+            "too young": ([container("rpgs-gameserver", uptime_s=599.0), container("rpgs-gateway")], "want >= 600 s"),
+            "no start time": ([container("rpgs-gameserver", uptime_s=None), container("rpgs-gateway")], "up unknown"),
+            "missing": ([container("rpgs-gameserver"), {"name": "rpgs-gateway", "found": False}], "remote scratch stack not up"),
+            "nothing read": (None, "remote scratch stack not up"),
+            "empty": ([], "remote scratch stack not up"),
+        }
+        for label, (records, expect) in cases.items():
+            result = self.pf(records)
+            p6 = self.row(result, "P6")
+            self.assertEqual((p6["status"], result["ok"], result["failed"]), ("FAIL", False, ["P6"]), label)
+            self.assertIn(expect, p6["detail"], label)
+
+    def test_p6_accepts_a_container_without_a_healthcheck_and_exactly_the_minimum_uptime(self):
+        records = [container("rpgs-gameserver", health="none", uptime_s=600.0), container("rpgs-gateway", health="none")]
+        self.assertTrue(self.pf(records)["ok"])
+
+    def test_the_container_state_is_read_once_per_preflight(self):
+        calls = []
+        self.assertTrue(self.pf(stack_uptime=lambda: calls.append(1) or self.both())["ok"])
+        self.assertEqual(len(calls), 1)
+
+    def test_an_external_preflight_needs_the_stack_reader(self):
+        with self.assertRaises(ValueError):
+            self.pf(mode="external", stack_uptime=None)
+
+    def test_an_unknown_stack_mode_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.pf(mode="remote")
+
+    def test_p3_runs_as_before_when_the_orca_inventory_exists_even_with_the_attestation(self):
+        passing = self.row(self.pf(self.both(), unmanaged="no orca here"), "P3")
+        self.assertEqual(passing["status"], "PASS")
+        self.assertNotIn("attested", passing)
+        blocked = self.pf(self.both(), ps=self.BUSY, unmanaged="no orca here")
+        self.assertEqual(self.row(blocked, "P3")["status"], "FAIL")
+        self.assertFalse(blocked["ok"])
+
+    def test_a_missing_orca_inventory_stays_a_fail_without_the_attestation(self):
+        result = self.pf(self.both(), ps=self.UNAVAILABLE, workers=self.UNAVAILABLE)
+        self.assertEqual(self.row(result, "P3")["status"], "FAIL")
+        self.assertEqual((result["ok"], result["failed"], result["not_applicable"]), (False, ["P3"], []))
+
+    def test_the_attestation_records_p3_as_not_applicable_never_pass(self):
+        result = self.pf(self.both(), ps=self.UNAVAILABLE, workers=self.UNAVAILABLE, unmanaged="lab PC has no Orca")
+        p3 = self.row(result, "P3")
+        self.assertEqual(p3["status"], "NOT_APPLICABLE")
+        self.assertTrue(p3["attested"])
+        self.assertEqual(p3["reason"], "lab PC has no Orca")
+        self.assertIn("lab PC has no Orca", p3["detail"])
+        self.assertIn("orca", p3["unavailable_detail"].lower())
+        self.assertEqual((result["ok"], result["failed"], result["not_applicable"]), (True, [], ["P3"]))
+        hostguard.enforce(result)
+
+    def test_the_attestation_covers_a_workers_list_that_is_missing_while_worktree_ps_is_there(self):
+        result = self.pf(self.both(), workers=self.UNAVAILABLE, unmanaged="lab PC has no Orca")
+        self.assertEqual(self.row(result, "P3")["status"], "NOT_APPLICABLE")
+
+    def test_the_attestation_never_hides_another_failed_row(self):
+        result = self.pf(None, ps=self.UNAVAILABLE, workers=self.UNAVAILABLE, unmanaged="lab PC has no Orca")
+        self.assertEqual((result["ok"], result["failed"], result["not_applicable"]), (False, ["P6"], ["P3"]))
+        with self.assertRaisesRegex(RuntimeError, "host preflight failed: P6"):
+            hostguard.enforce(result)
+
+    def test_the_attestation_is_refused_in_local_mode_and_without_a_reason(self):
+        with self.assertRaisesRegex(ValueError, "--stack-mode external"):
+            self.pf(mode="local", unmanaged="no orca")
+        for reason in ("", "   "):
+            with self.assertRaisesRegex(ValueError, "needs a reason"):
+                self.pf(self.both(), unmanaged=reason)
+
+    def test_local_mode_keeps_p3_and_p6_and_only_gains_the_client_host_on_every_row(self):
+        local = self.pf(mode="local", wsl=3600.0)
+        self.assertTrue(local["ok"])
+        self.assertEqual({r["host"] for r in local["rows"]}, {"client"})
+        self.assertEqual(self.row(local, "P6")["measured"], {"uptime_s": 3600.0})
+        self.assertIn("WSL uptime >= 600 s", self.row(local, "P6")["detail"])
+        self.assertEqual((local["stack_mode"], local["not_applicable"]), ("local", []))
+        cold = self.pf(mode="local", wsl=0.0)
+        self.assertEqual((cold["failed"], self.row(cold, "P6")["status"]), (["P6"], "FAIL"))
+        unavailable = self.pf(mode="local", ps=self.UNAVAILABLE, workers=self.UNAVAILABLE)
+        self.assertEqual((unavailable["failed"], self.row(unavailable, "P3")["status"]), (["P3"], "FAIL"))
+
+    def test_p7_is_unchanged_and_a_client_row(self):
+        result = self.pf(self.both(), include_p7=True, announced=None)
+        self.assertEqual((self.row(result, "P7")["status"], self.row(result, "P7")["host"]), ("FAIL", "client"))
+
+    def test_format_row_shows_status_host_detail_and_note(self):
+        self.assertEqual(hostguard.format_row({"id": "P6", "status": "PASS", "host": "server", "detail": "up", "note": "n"}),
+                         "P6 PASS [server]: up [n]")
+        self.assertEqual(hostguard.format_row({"id": "P1", "status": "FAIL", "detail": "x"}), "P1 FAIL [client]: x")
+
+    def test_a_not_applicable_p3_is_not_read_as_pass_by_the_analysis_helpers(self):
+        result = self.pf(self.both(), ps=self.UNAVAILABLE, workers=self.UNAVAILABLE, unmanaged="lab PC has no Orca")
+        self.assertEqual(hostguard.g3_baseline(result)["max_pct"], 0.0)       # P2 only; P3 does not matter
+        meta = {"host_guard": {"preflight": {"ok": True, "failed": [], "not_applicable": ["P3"],
+                                             "attestations": [{"id": "P3", "reason": "lab PC has no Orca", "attested": True}]}}}
+        quals = analyze.qualifications([], meta)
+        self.assertEqual([q["id"] for q in quals], ["P3"])
+        self.assertIn("NOT_APPLICABLE", quals[0]["text"])
+        self.assertIn("not a PASS", quals[0]["text"])
+        self.assertEqual(analyze.qualifications([], {"host_guard": {"preflight": {"ok": True, "failed": []}}}), [])
+        self.assertEqual(analyze.qualifications([], None), [])
+
+
+class FakeProcSampler:
+    """No PowerShell in the runner tests: the process sampler is covered by its own tests."""
+    interval_s, top_n = 1.0, 5
+
+    def __init__(self, out_dir):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        return {}
+
+
+class RunnerExternalTests(ExternalCase):
+    """runner.run of an external stack against the fully patched runner of test_lab (players, probe, guard)."""
+
+    def start(self, d: str):
+        helper = helpers.CleanupTests("test_a_join_timeout_stops_players_and_is_never_pass")
+        self.addCleanup(helper.doCleanups)
+        base, _ = helper._patched_run(d, clients.ClientError("timeout waiting for all clients"))
+        paths = dict(workspace=Path(d), runs_root=base.runs_root, player_exe=base.player_exe,
+                     server_repo=base.server_repo, client_project=base.client_project)
+        external = config.LabConfig(**paths, stack_mode="external", stack_ssh=SSH, stack_ssh_key=KEY, stack_remote_dir=REMOTE_DIR)
+        return external, config.LabConfig(**paths)
+
+    @staticmethod
+    def run_dir(cfg) -> Path:
+        (run_dir,) = list((cfg.runs_root / "runs").iterdir())
+        return run_dir
+
+    def test_the_run_record_names_the_stack_host_and_where_each_kind_of_evidence_comes_from(self):
+        checks = [{"id": "docker", "ok": True, "host": "server", "detail": "docker reachable on the stack host"},
+                  {"id": "forward-9501", "ok": True, "host": "client", "detail": "local forward port 9501 free"}]
+        self.fake.on("rev-parse HEAD", stdout=SHA + "\n")
+        self.fake.on("rev-parse --abbrev-ref", stdout="feat/x\n")
+        self.fake.on("status --porcelain", stdout=" M file\n")
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(stack, "preflight", return_value={"conflicts": [], "checks": checks}):
+                result = runner.run(cfg, "S01", quiet=True)
+            run_dir = self.run_dir(cfg)
+            meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+            texts = {path.name: path.read_text(encoding="utf-8", errors="replace") for path in run_dir.rglob("*")
+                     if path.is_file() and path.suffix in (".json", ".md", ".log", ".txt")}
+        self.assertEqual(meta["stack_host"], remote.describe(cfg))
+        self.assertEqual(meta["stack_host"]["mode"], "external")
+        att = meta["attribution"]
+        self.assertEqual((att["mode"], att["host_guard"], att["host_load"], att["players"]), ("external", "client", "client", "client"))
+        for key in ("server_stats", "server_status", "server_metrics", "redis", "snapshot_trace"):
+            self.assertEqual(att[key], "server", key)
+        self.assertEqual(att["host_preflight"]["P6"], "server")
+        self.assertEqual(meta["wsl_keepalive"], {"held": False, "error": None, "not_applicable": "external stack"})
+        self.assertEqual(meta["config"]["stack_ssh"], "<set>")
+        # the server checkout of the record is the one on the stack host, not this PC's server_repo
+        self.assertEqual(meta["repos"]["server"], {"path": REMOTE_DIR, "host": "server", "head": SHA, "branch": "feat/x",
+                                                   "dirty": True})
+        self.assertEqual(meta["provenance"]["server"]["sha"], SHA)
+        log = texts["orchestrator.log"]
+        self.assertIn("stack preflight docker ok [server]: docker reachable on the stack host", log)
+        self.assertIn("stack preflight forward-9501 ok [client]", log)
+        self.assertNotIn("WSL keep-alive is NOT held", log)
+        self.assertIn("| stack host |", texts["report.md"])
+        self.assertIn("Server runtime: docker (scratch container on the stack host", texts["report.md"])
+        results = json.loads(texts["results.json"])
+        self.assertEqual(results["stack_host"]["mode"], "external")
+        self.assertEqual(results["attribution"]["server_stats"], "server")
+        for name, text in texts.items():
+            for secret in (SSH, HOST, KEY, IP):
+                self.assertNotIn(secret, text, f"{secret!r} leaked into {name}")
+        self.assertIn(result["outcome"], ("INCONCLUSIVE", "FAIL"))
+
+    def test_a_local_run_record_says_local_and_keeps_the_wsl_keepalive_wording(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, local = self.start(d)
+            runner.run(local, "S01", quiet=True)
+            run_dir = self.run_dir(local)
+            meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+            report_md = (run_dir / "report.md").read_text(encoding="utf-8")
+        self.assertEqual(meta["stack_host"]["mode"], "local")
+        self.assertEqual(meta["attribution"]["server_stats"], "client")
+        self.assertEqual(meta["wsl_keepalive"], {"held": False, "error": "not started"})
+        self.assertIn("Server runtime: docker (scratch container; its clock is the WSL VM's).", report_md)
+        self.assertNotIn("| stack host |", report_md)
+
+    def test_a_clean_host_run_passes_the_stack_reader_and_the_attestation_to_the_preflight(self):
+        self.fake.on("docker inspect", stdout=inspect_output())
+        seen = {}
+        row_p3 = {"id": "P3", "status": "NOT_APPLICABLE", "host": "client", "attested": True, "reason": "lab PC has no Orca",
+                  "detail": "not applicable: attested", "measured": {}}
+        row_p6 = {"id": "P6", "status": "PASS", "host": "server", "detail": "stack up", "measured": {}}
+        pf = {"ok": True, "failed": [], "not_applicable": ["P3"], "rows": [row_p3, row_p6], "anydesk_pids": []}
+
+        def fake_preflight(**kw):
+            seen.update(kw)
+            return pf
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(runner.hostguard, "preflight", fake_preflight), \
+                    mock.patch.object(runner.hostguard, "ProcSampler", FakeProcSampler):
+                runner.run(cfg, "S01", quiet=True, require_clean_host=True, client_host_unmanaged="lab PC has no Orca")
+            run_dir = self.run_dir(cfg)
+            meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+            report_md = (run_dir / "report.md").read_text(encoding="utf-8")
+            log = (run_dir / "orchestrator.log").read_text(encoding="utf-8")
+            stored = json.loads((run_dir / "host" / "preflight.json").read_text(encoding="utf-8"))
+        self.assertEqual((seen["stack_mode"], seen["client_host_unmanaged"]), ("external", "lab PC has no Orca"))
+        self.assertEqual([r["name"] for r in seen["stack_uptime"]()], ["rpgs-gameserver", "rpgs-gateway"])
+        self.assertEqual(meta["host_guard"]["preflight"]["not_applicable"], ["P3"])
+        self.assertEqual(meta["host_guard"]["preflight"]["attestations"],
+                         [{"id": "P3", "reason": "lab PC has no Orca", "attested": True}])
+        self.assertIn("host preflight P3 NOT_APPLICABLE [client]: not applicable: attested", log)
+        self.assertIn("host preflight P6 PASS [server]: stack up", log)
+        self.assertIn("NOT_APPLICABLE, attested by the operator and not measured: lab PC has no Orca", report_md)
+        self.assertIn("host: host preflight P3 is NOT_APPLICABLE", report_md)
+        self.assertEqual(stored["not_applicable"], ["P3"])
+
+    def test_a_local_clean_host_run_calls_the_preflight_without_external_arguments(self):
+        seen = {}
+
+        def fake_preflight(**kw):
+            seen.update(kw)
+            return {"ok": True, "failed": [], "rows": [], "anydesk_pids": []}
+        with tempfile.TemporaryDirectory() as d:
+            _, local = self.start(d)
+            with mock.patch.object(runner.hostguard, "preflight", fake_preflight), \
+                    mock.patch.object(runner.hostguard, "ProcSampler", FakeProcSampler):
+                runner.run(local, "S01", quiet=True, require_clean_host=True)
+        for key in ("stack_mode", "stack_uptime", "client_host_unmanaged"):
+            self.assertNotIn(key, seen)
+
+    def test_an_unreadable_remote_checkout_is_unknown_not_a_failed_run(self):
+        def broken(argv, timeout, data):
+            raise OSError("no ssh")
+        with mock.patch.object(remote, "RUNNER", broken):
+            self.assertEqual(runner._server_repo(self.cfg), {"path": REMOTE_DIR, "host": "server", "head": None,
+                                                             "branch": None, "dirty": False})
+
+    def test_the_server_repo_of_a_local_run_is_the_local_checkout(self):
+        local = self.make_local()
+        with mock.patch.object(runner, "_git", return_value="x"):
+            self.assertEqual(runner._server_repo(local), {"path": str(local.server_repo), "head": "x", "branch": "x", "dirty": True})
+        self.assertEqual(self.fake.calls, [])
+
+    def test_attribution_of_a_local_stack_is_all_client(self):
+        att = runner.attribution(self.make_local())
+        self.assertEqual({att[k] for k in ("server_stats", "server_status", "server_metrics", "redis", "snapshot_trace")}, {"client"})
+        self.assertEqual(att["host_preflight"]["P6"], "client")
 
 
 if __name__ == "__main__":

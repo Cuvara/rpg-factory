@@ -1864,6 +1864,8 @@ def check_host_guard(ev, a):
     detail = {"fired": res["fired"], "window_utc": res["window"], "stats": res["stats"],
               "clock_rate": clock["stats"], "guard_cost": hg.get("summary"),
               "preflight_failed": (hg.get("preflight") or {}).get("failed"),
+              # Rows that did not apply (an attested P3) are neither failed nor passed: kept apart, never PASS.
+              "preflight_not_applicable": (hg.get("preflight") or {}).get("not_applicable"),
               "anydesk_outgoing_sessions": _outgoing_sessions_report(ev, (float(window[0]), float(window[1])))}
     if hg.get("procs"):
         # Evidence only (INFO): which processes were busy in the seconds a 5 s guard sample cannot resolve.
@@ -1984,6 +1986,11 @@ def qualifications(results: list[dict], meta: dict | None = None) -> list[dict]:
         if failed:
             out.append({"kind": "invalid", "id": "kept_failures",
                         "text": "checks that are FAIL in the table are kept as evidence, not as a verdict: " + ", ".join(map(str, failed))})
+    pre = (((meta or {}).get("host_guard") or {}).get("preflight")) or {}
+    for att in pre.get("attestations") or []:
+        out.append({"kind": "host", "id": att.get("id"),
+                    "text": f"host preflight {att.get('id')} is NOT_APPLICABLE: attested by the operator ({att.get('reason')}), "
+                            "not measured; it is not a PASS"})
     host = next((r for r in results if r.get("check") == "host_quiet"), None)
     m = (host or {}).get("measured") or {}
     if m.get("host_stalls"):
