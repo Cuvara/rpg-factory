@@ -65,6 +65,9 @@ def _load_config(config_path: Path | None, overrides: dict) -> config.LabConfig:
     path = config_path or (cfg.runs_root / "testlab.config.json")
     data = util.read_json(path, default=None) if path and Path(path).exists() else None
     merged = {**(data or {}), **{k: v for k, v in (overrides or {}).items() if v is not None}}
+    if overrides and overrides.get("stack_ports") is not None:
+        merged["stack_ports"] = {**config.validate_stack_ports((data or {}).get("stack_ports", {})),
+                                 **overrides["stack_ports"]}
     return cfg.apply(merged) if merged else cfg
 
 
@@ -76,6 +79,9 @@ def _cfg(args) -> config.LabConfig:
         ("runs_root", getattr(args, "runs_root", None)))}
     for key in ("server_mode", "native_build") + STACK_ARGS:
         overrides[key] = getattr(args, key, None)      # plain strings, not paths
+    port_args = (getattr(args, "stack_port", None) or []) + (getattr(args, "stack_port_sub", None) or [])
+    if port_args:
+        overrides["stack_ports"] = dict(config.parse_stack_port(value) for value in port_args)
     return _load_config(_path(args.config) if getattr(args, "config", None) else None, overrides)
 
 
@@ -491,6 +497,9 @@ def _stack_host_args(sp, *, sub: bool) -> None:
     sp.add_argument("--stack-forward", dest="stack_forward", default=default,
                     help="external: comma list of gateway,nakama to reach through SSH local forwards (127.0.0.1) instead of "
                          "the public address; game KCP/UDP is never forwarded")
+    sp.add_argument("--stack-port", dest="stack_port_sub" if sub else "stack_port", action="append", default=default,
+                    metavar="NAME=PORT", help="external: move an undialled scratch service port (repeatable; "
+                    "1024-65535); allowed names: " + ", ".join(config.STACK_PORT_NAMES))
 
 
 def _unmanaged_arg(sp) -> None:

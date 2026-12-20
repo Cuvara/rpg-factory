@@ -211,6 +211,29 @@ class ConfigTests(ExternalCase):
             self.make_cfg(stack_forward="gateway,redis")
         self.assertEqual(self.make_cfg(stack_forward="gateway, nakama").stack_forwards, ["gateway", "nakama"])
 
+    def test_stack_ports_accept_only_undialled_services_and_integer_unprivileged_ports(self):
+        ports = {name: 12000 + i for i, name in enumerate(config.STACK_PORT_NAMES)}
+        self.assertEqual(self.make_cfg(stack_ports=ports).stack_ports, ports)
+        self.assertEqual(self.make_cfg(stack_ports={"REDIS_PORT": 1024}).stack_ports, {"REDIS_PORT": 1024})
+        self.assertEqual(self.make_cfg(stack_ports={"REDIS_PORT": 65535}).stack_ports, {"REDIS_PORT": 65535})
+        for bad in ("GATEWAY_CONTAINER_PORT", "GAMESERVER_CONTAINER_PORT", "NAKAMA_HTTP_PORT",
+                    "GATEWAY_METRICS_PORT", "GAMESERVER_METRICS_PORT", "UNKNOWN_PORT"):
+            with self.subTest(name=bad), self.assertRaisesRegex(ValueError, "allows only"):
+                self.make_cfg(stack_ports={bad: 7399})
+        for bad in (True, False, "7399", 7399.0, None, 1023, 65536, -1):
+            with self.subTest(port=bad), self.assertRaisesRegex(ValueError, "integer from 1024 to 65535"):
+                self.make_cfg(stack_ports={"REDIS_PORT": bad})
+        for bad in (None, [], "REDIS_PORT=7399"):
+            with self.subTest(value=bad), self.assertRaisesRegex(ValueError, "must be an object"):
+                self.make_cfg(stack_ports=bad)
+
+    def test_stack_ports_are_external_only_and_recorded_as_numbers(self):
+        with self.assertRaisesRegex(ValueError, "requires --stack-mode external"):
+            self.make_local(stack_ports={"REDIS_PORT": 7399})
+        shown = self.make_cfg(stack_ports={"REDIS_PORT": 7399}).as_dict()
+        self.assertEqual(shown["stack_ports"], {"REDIS_PORT": 7399})
+        self.assertIs(type(shown["stack_ports"]["REDIS_PORT"]), int)
+
     def test_environment_fills_unset_settings_only(self):
         env = {"TESTLAB_STACK_SSH": "ops@env.invalid", "TESTLAB_STACK_SSH_KEY": "C:/keys/env.key",
                "TESTLAB_STACK_REMOTE_DIR": "/srv/env", "TESTLAB_STACK_PUBLIC_HOST": IP}
@@ -529,6 +552,9 @@ class PreflightTests(ExternalCase):
         self.assertEqual({key: row["host"] for key, row in rows.items()},
                          {"docker": "server", "stack-sh": "server", "port-gateway": "server",
                           "port-nakama": "server", "port-gameserver": "server", "port-game": "server",
+                          "port-postgres": "server", "port-postgres-game": "server", "port-redis": "server",
+                          "port-nakama-grpc": "server", "port-nakama-console": "server",
+                          "port-nakama-metrics": "server", "port-gateway-metrics": "server", "port-loki": "server",
                           f"forward-{STATUS_PORT}": "client", f"forward-{METRICS_PORT}": "client"})
         self.assertTrue(all(row["ok"] for row in rows.values()), rows)
         self.assertTrue(all(row["detail"] for row in rows.values()))
@@ -539,6 +565,70 @@ class PreflightTests(ExternalCase):
         probe = self.fake.ran("test -f")[0]
         self.assertIn(shlex.quote(f"{DEPLOY}/stack.sh"), probe)
         self.assertEqual(len(self.fake.ran("ss -Hlntu")), 1)
+
+    def test_an_unrelated_tcp_redis_listener_fails_its_server_row(self):
+        self.script(running=False, listening=(7379,), published="rpg-redis\t127.0.0.1:7379->6379/tcp")
+        report = stack.preflight(self.cfg)
+        row = self.rows(report)["port-redis"]
+        self.assertFalse(row["ok"])
+        self.assertEqual(row["host"], "server")
+        self.assertIn("TCP", row["detail"])
+        self.assertIn("7379", row["detail"])
+        self.assertEqual(len(report["conflicts"]), 1)
+
+    def test_redis_ownership_is_protocol_aware_and_requires_a_scratch_container(self):
+        for published, ok in (("rpgs-redis\t127.0.0.1:7379->6379/tcp", True),
+                              ("rpgs-redis\t127.0.0.1:7379->6379/udp", False),
+                              ("rpg-redis\t127.0.0.1:7379->6379/tcp", False)):
+            with self.subTest(published=published):
+                self.script(listening=(7379,), published=published)
+                self.assertEqual(self.rows(stack.preflight(self.cfg))["port-redis"]["ok"], ok)
+
+    def test_the_redis_override_moves_the_check_away_from_an_occupied_default(self):
+        cfg = self.make_cfg(stack_ports={"REDIS_PORT": 7399})
+        self.script(running=False, listening=(7379,))
+        self.fake.on("sed -n", stdout='\t echo "REDIS_PORT=7379"\n')
+        report = stack.preflight(cfg)
+        self.assertEqual(report["conflicts"], [])
+        self.assertTrue(self.rows(report)["port-redis"]["ok"])
+        self.assertIn("7399", self.rows(report)["port-redis"]["detail"])
+        self.script(running=False, listening=(7399,))
+        self.assertFalse(self.rows(stack.preflight(cfg))["port-redis"]["ok"])
+
+    def test_the_parsed_remote_port_list_follows_changed_and_new_scratch_ports(self):
+        self.script(running=False, listening=(7401, 9555), udp_listening=(9401,))
+        self.fake.on("sed -n", stdout='\t echo "REDIS_PORT=7401"\n\t echo "FUTURE_PORT=9555"\n'
+                                     '\t echo "GAMESERVER_CONTAINER_PORT=9401"\n'
+                                     '\t echo "GATEWAY_CONTAINER_PORT=9001"\n')
+        report = stack.preflight(self.cfg)
+        rows = self.rows(report)
+        self.assertEqual({key for key in rows if key.startswith("port-")},
+                         {"port-redis", "port-future", "port-game", "port-gateway"})
+        for name in ("redis", "future", "game"):
+            self.assertFalse(rows[f"port-{name}"]["ok"])
+        self.assertIn("7401", rows["port-redis"]["detail"])
+        self.assertIn("9401", rows["port-game"]["detail"])
+        self.assertIn("UDP", rows["port-game"]["detail"])
+        self.assertIn("9001", rows["port-gateway"]["detail"])
+        probe = self.fake.ran("sed -n")[0]
+        self.assertIn(shlex.quote(f"{DEPLOY}/stack.sh"), probe)
+        self.assertIn("grep -E", probe)
+        self.assertIn("SCRATCH", probe)
+
+    def test_no_parsed_assignments_uses_the_complete_fallback_port_list(self):
+        self.script(running=False, listening=())
+        self.fake.on("sed -n", stdout="not a literal port assignment\n", code=1)
+        rows = self.rows(stack.preflight(self.cfg))
+        expected = {"postgres": 6432, "postgres-game": 6433, "redis": 7379, "nakama-grpc": 8349,
+                    "nakama": 8350, "nakama-console": 8351, "nakama-metrics": 9500, "gateway": 9000,
+                    "game": 9300, "gateway-metrics": 9502, "gameserver": 9501, "loki": 4100}
+        self.assertEqual({key for key in rows if key.startswith("port-")}, {f"port-{key}" for key in expected})
+        for name, port in expected.items():
+            row = rows[f"port-{name}"]
+            self.assertTrue(row["ok"])
+            self.assertEqual(row["host"], "server")
+            self.assertIn(str(port), row["detail"])
+            self.assertIn("UDP" if name == "game" else "TCP", row["detail"])
 
     def test_a_scratch_port_held_by_another_container_is_a_conflict(self):
         self.script(published=f"rpgs-gameserver\t0.0.0.0:{GAME_PORT}->{GAME_PORT}/udp, "
@@ -869,6 +959,30 @@ class EnsureExternalTests(ExternalCase):
         self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
         self.assertIn("(settings changed)", record["actions"][0])
         self.assertEqual(len(self.fake.procs), 1)
+
+    def test_stack_ports_are_last_in_extra_env_numeric_in_records_and_force_up_when_changed(self):
+        self.script_healthy()
+        first = self.ensure()
+        self.fake.calls.clear()
+        self.cfg.apply({"stack_ports": {"REDIS_PORT": 7399, "POSTGRES_PORT": 6442}})
+        # Even an env supplied directly to ensure must respect the config's final override.
+        record = self.ensure(env={**stack.env_for({"map": "map_01"}, self.cfg), "REDIS_PORT": "7379"})
+        self.assertNotEqual(first["env_hash"], record["env_hash"])
+        self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
+        self.assertIn("(settings changed)", record["actions"][0])
+        written = next(call[2] for call in self.fake.calls if call[3].startswith("umask 077")).decode()
+        self.assertIn("REDIS_PORT=7399\n", written)
+        self.assertIn("POSTGRES_PORT=6442\n", written)
+        self.assertNotIn("REDIS_PORT=7379", written)
+        self.assertIn("STACK_SCRATCH_EXTRA_ENV=", self.fake.ran("stack.sh --scratch up")[0])
+        saved = self.tmp / "stack.json"
+        util.write_json(saved, record)
+        stored = json.loads(saved.read_text(encoding="utf-8"))
+        self.assertEqual(stored["stack_ports"], {"REDIS_PORT": 7399, "POSTGRES_PORT": 6442})
+        self.assertIs(type(stored["env"]["REDIS_PORT"]), int)
+        self.fake.calls.clear()
+        self.assertEqual(self.ensure()["actions"], ["reused healthy scratch stack (settings unchanged)"])
+        self.assertFalse(self.fake.ran("stack.sh --scratch up"))
 
     def test_an_unhealthy_stack_with_unchanged_settings_is_brought_up_again(self):
         self.script_healthy()
@@ -1268,6 +1382,33 @@ class CliConfigTests(CliCase):
         self.assertEqual(cli._cfg(args).as_dict(), expected.as_dict())
         self.assertFalse(cli._cfg(args).external)
 
+    def test_cli_port_overrides_merge_with_the_config_and_the_last_cli_value_wins(self):
+        path = self.write_config(stack_mode="external", stack_ports={"REDIS_PORT": 7388, "POSTGRES_PORT": 6442})
+        cfg = cli._cfg(self.ns(config=path, stack_ssh=SSH, stack_remote_dir=REMOTE_DIR,
+                               stack_port=["REDIS_PORT=7390"], stack_port_sub=["REDIS_PORT=7399", "LOKI_PORT=4110"]))
+        self.assertEqual(cfg.stack_ports, {"REDIS_PORT": 7399, "POSTGRES_PORT": 6442, "LOKI_PORT": 4110})
+        from_file = cli._cfg(self.ns(config=path, stack_ssh=SSH, stack_remote_dir=REMOTE_DIR))
+        self.assertEqual(from_file.stack_ports, {"REDIS_PORT": 7388, "POSTGRES_PORT": 6442})
+
+    def test_bad_cli_ports_are_refused_before_any_ssh_and_do_not_echo_connection_values(self):
+        flags = ["--stack-mode", "external", "--stack-ssh", SSH, "--stack-remote-dir", REMOTE_DIR]
+        for value in ("UNKNOWN_PORT=7399", "GATEWAY_CONTAINER_PORT=9001", "REDIS_PORT=1023", "REDIS_PORT=65536",
+                      "REDIS_PORT=oops", "REDIS_PORT=7399.5", "REDIS_PORT", "REDIS_PORT=", "=7399"):
+            with self.subTest(value=value):
+                code, _, err = self.run_main(["stack", "status"] + flags + ["--stack-port", value])
+                self.assertEqual(code, 3)
+                self.assertIn("--stack-port", err)
+                self.assertNotIn(HOST, err)
+                self.assertEqual(self.fake.calls, [])
+
+    def test_cli_and_config_port_overrides_require_external_mode(self):
+        code, _, err = self.run_main(["stack", "status", "--stack-port", "REDIS_PORT=7399"])
+        self.assertEqual(code, 3)
+        self.assertIn("requires --stack-mode external", err)
+        with self.assertRaisesRegex(ValueError, "requires --stack-mode external"):
+            cli._cfg(self.ns(config=self.write_config(stack_ports={"REDIS_PORT": 7399})))
+        self.assertEqual(self.fake.calls, [])
+
     def test_an_unknown_stack_mode_is_refused_by_the_parser(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             cli.main(["stack", "status", "--stack-mode", "remote"])
@@ -1300,6 +1441,15 @@ class CliParserTests(CliCase):
         seen = self.parse(["--stack-ssh", SSH, "stack", "status", "--stack-mode", "external"])
         self.assertEqual((seen["stack_mode"], seen["stack_ssh"]), ("external", SSH))
 
+    def test_repeatable_stack_port_flags_before_and_after_the_subcommand_are_preserved(self):
+        seen = self.parse(["--stack-port", "POSTGRES_PORT=6442", "--stack-port", "REDIS_PORT=7390",
+                           "stack", "status", "--stack-port", "REDIS_PORT=7399", "--stack-port", "LOKI_PORT=4110"])
+        self.assertEqual(seen["stack_port"], ["POSTGRES_PORT=6442", "REDIS_PORT=7390"])
+        self.assertEqual(seen["stack_port_sub"], ["REDIS_PORT=7399", "LOKI_PORT=4110"])
+        seen = self.parse(["--stack-port", "REDIS_PORT=7399", "stack", "status"])
+        self.assertEqual(seen["stack_port"], ["REDIS_PORT=7399"])
+        self.assertNotIn("stack_port_sub", seen)
+
     def test_without_flags_every_stack_value_is_unset(self):
         seen = self.parse(["stack", "status"])
         for name in cli.STACK_ARGS:
@@ -1310,8 +1460,10 @@ class CliParserTests(CliCase):
                            (["sweep", "S07", "--levels", "0"], "cmd_sweep"), (["preflight-soak"], "cmd_preflight_soak")):
             seen = {}
             with mock.patch.object(cli, name, lambda args, seen=seen: seen.update(vars(args)) or 0):
-                self.assertEqual(cli.main(argv + ["--stack-mode", "external", "--stack-ssh", SSH]), 0)
+                self.assertEqual(cli.main(argv + ["--stack-mode", "external", "--stack-ssh", SSH,
+                                                   "--stack-port", "REDIS_PORT=7399"]), 0)
             self.assertEqual((seen["stack_mode"], seen["stack_ssh"]), ("external", SSH), argv[0])
+            self.assertEqual(seen["stack_port_sub"], ["REDIS_PORT=7399"], argv[0])
 
     def test_client_host_unmanaged_exists_on_run_suite_and_preflight_soak_only(self):
         for argv, name in ((["run", "S01"], "cmd_run"), (["suite", "smoke"], "cmd_suite"), (["preflight-soak"], "cmd_preflight_soak")):
@@ -1774,6 +1926,15 @@ class RunnerExternalTests(ExternalCase):
         self.assertEqual(meta["wsl_keepalive"], {"held": False, "error": "not started"})
         self.assertIn("Server runtime: docker (scratch container; its clock is the WSL VM's).", report_md)
         self.assertNotIn("| stack host |", report_md)
+
+    def test_the_run_record_keeps_stack_port_overrides_as_numbers(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            cfg.apply({"stack_ports": {"REDIS_PORT": 7399}})
+            runner.run(cfg, "S01", quiet=True)
+            meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["config"]["stack_ports"], {"REDIS_PORT": 7399})
+        self.assertIs(type(meta["config"]["stack_ports"]["REDIS_PORT"]), int)
 
     def test_a_clean_host_run_passes_the_stack_reader_and_the_attestation_to_the_preflight(self):
         self.fake.on("docker inspect", stdout=inspect_output())

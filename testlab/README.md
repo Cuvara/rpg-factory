@@ -385,7 +385,32 @@ The probe samplers read the stack host over SSH or through the forwarded status 
 - the game server UDP port (default 9300);
 - the gateway TCP port (default 9000) and the Nakama TCP port (default 8350), unless those are forwarded with `--stack-forward`.
 
-The status port (9501) and the gateway metrics port (9502) need no opening: they are reached through the forward. The stack publishes the game server's address as `--stack-public-host`, so that name must be reachable from this PC over UDP. The preflight checks, on the stack host, that the gateway, Nakama and status TCP ports and the game UDP port are free or held by the scratch stack, and, on this PC, that the forward ports are free. A listener using the other protocol on the same port number is not a conflict.
+The status port (9501) and the gateway metrics port (9502) need no opening: they are reached through the forward. The stack publishes the game server's address as `--stack-public-host`, so that name must be reachable from this PC over UDP. External preflight reads the literal `echo "NAME_PORT=N"` assignments from the remote `stack.sh` scratch block over SSH, so changes to its defaults and new port assignments are followed. If none are parsed, it uses the following fallback list. Overrides are applied after discovery. Each port gets its own row with `host: server`; a listener conflicts unless an `rpgs-*` scratch container publishes that same port and protocol. A listener using the other protocol is not a conflict. On this PC, the forward ports must be free.
+
+| Scratch setting | Default | Protocol | `--stack-port` allowed |
+|---|---:|---|---|
+| `POSTGRES_PORT` | 6432 | TCP | yes |
+| `POSTGRES_GAME_PORT` | 6433 | TCP | yes |
+| `REDIS_PORT` | 7379 | TCP | yes |
+| `NAKAMA_GRPC_PORT` | 8349 | TCP | yes |
+| `NAKAMA_HTTP_PORT` | 8350 | TCP | no |
+| `NAKAMA_CONSOLE_PORT` | 8351 | TCP | yes |
+| `NAKAMA_METRICS_PORT` | 9500 | TCP | yes |
+| `GATEWAY_CONTAINER_PORT` | 9000 | TCP | no |
+| `GAMESERVER_CONTAINER_PORT` | 9300 | UDP | no |
+| `GATEWAY_METRICS_PORT` | 9502 | TCP | no |
+| `GAMESERVER_METRICS_PORT` | 9501 | TCP | no |
+| `LOKI_PORT` | 4100 | TCP | yes |
+
+Loki is published only with the monitoring profile; preflight conservatively checks its scratch assignment too. These are host port bindings, not a list of ports to expose through the firewall.
+
+**Sharing a stack host.** Move services the external lab never dials with repeatable `--stack-port NAME=PORT` flags, before or after the subcommand. For example, with the connection settings already supplied through `TESTLAB_STACK_*`:
+
+```bash
+python3 -B testlab/testlab.py --stack-mode external --stack-port REDIS_PORT=7399 stack up --stack-port POSTGRES_PORT=6442
+```
+
+The equivalent config key is `"stack_ports": {"REDIS_PORT": 7399, "POSTGRES_PORT": 6442}`. Only the seven names marked yes are allowed, and every value must be an integer from 1024 to 65535. Both forms are refused in local mode. CLI values merge with the config object and win for the same name; the last repeated flag wins. Supply the same overrides on each invocation that uses this stack. The lab appends them to the extra env file passed as `STACK_SCRATCH_EXTRA_ENV`, which `stack.sh` appends last, so they win over the scratch defaults and scenario settings. Overrides are included in the env hash: changing one forces `up` instead of reusing the previous settings. `stack.json` records them under `stack_ports`, and `run.json` under `config.stack_ports`, as numbers. Keep connection settings in environment variables or SSH config; the example config contains only port numbers.
 
 **Preflight P1-P7 in external mode** (`preflight-soak`, and the automatic preflight of a `requires_clean_host` scenario or `--require-clean-host`). Every row states the host it ran on (`client` or `server`, in the console line and in `host/preflight.json`):
 - P1, P2, P4, P5, P7 run on this PC, the client host, as in local mode: the players render here.

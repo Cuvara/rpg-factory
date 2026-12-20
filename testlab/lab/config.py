@@ -32,6 +32,28 @@ SERVER_MODES = ("docker", "native")
 STACK_MODES = ("local", "external")
 # TCP services of the external stack that can be forwarded to 127.0.0.1 (game KCP/UDP cannot: SSH has no UDP).
 FORWARD_SERVICES = ("gateway", "nakama")
+# Only services the external lab never dials may move independently of its endpoints.
+STACK_PORT_NAMES = ("REDIS_PORT", "POSTGRES_PORT", "POSTGRES_GAME_PORT", "NAKAMA_GRPC_PORT",
+                    "NAKAMA_CONSOLE_PORT", "NAKAMA_METRICS_PORT", "LOKI_PORT")
+
+
+def validate_stack_ports(ports: object) -> dict[str, int]:
+    if not isinstance(ports, dict):
+        raise ValueError("stack_ports must be an object mapping allowed port names to integers")
+    for name, port in ports.items():
+        if name not in STACK_PORT_NAMES:
+            raise ValueError("stack_ports / --stack-port allows only " + ", ".join(STACK_PORT_NAMES))
+        if type(port) is not int or not 1024 <= port <= 65535:
+            raise ValueError(f"stack_ports / --stack-port {name} must be an integer from 1024 to 65535")
+    return dict(ports)
+
+
+def parse_stack_port(value: str) -> tuple[str, int]:
+    name, sep, port = value.partition("=")
+    if not sep or re.fullmatch(r"[+-]?[0-9]+", port) is None:
+        raise ValueError("--stack-port requires NAME=PORT with an integer port from 1024 to 65535")
+    ports = validate_stack_ports({name: int(port)})
+    return next(iter(ports.items()))
 
 
 @dataclass
@@ -51,6 +73,7 @@ class LabConfig:
     stack_remote_dir: str | None = None
     stack_public_host: str | None = None
     stack_forward: str = ""
+    stack_ports: dict[str, int] = field(default_factory=dict)
     game_port: int = 9300
 
     # Scratch stack (stack.sh --scratch). Ports are fixed by stack.sh; listed so the lab never
@@ -88,6 +111,9 @@ class LabConfig:
             raise ValueError(f"server_mode '{self.server_mode}' unknown (want {' or '.join(SERVER_MODES)})")
         if self.stack_mode not in STACK_MODES:
             raise ValueError(f"stack_mode '{self.stack_mode}' unknown (want {' or '.join(STACK_MODES)})")
+        self.stack_ports = validate_stack_ports(self.stack_ports)
+        if (self.stack_ports or "stack_ports" in self.explicit) and self.stack_mode != "external":
+            raise ValueError("stack_ports / --stack-port requires --stack-mode external")
         if self.stack_mode == "external":
             self._resolve_external()
         if self.native_build not in ("auto", "aot", "r2r"):
@@ -210,6 +236,8 @@ class LabConfig:
             for key in ("gateway_host", "nakama_host"):
                 if out.get(key) == public:
                     out[key] = "<set>"
+        else:
+            out.pop("stack_ports")
         return out
 
 

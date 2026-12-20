@@ -57,6 +57,38 @@ def _remote_file(cfg: LabConfig, name: str) -> str:
 
 EXTRA_ENV_NAME = ".testlab-extra.env"
 
+# Used only if the remote scratch block yields no literal port assignments.
+SCRATCH_PORT_DEFAULTS = {
+    "POSTGRES_PORT": 6432, "POSTGRES_GAME_PORT": 6433, "REDIS_PORT": 7379,
+    "NAKAMA_GRPC_PORT": 8349, "NAKAMA_HTTP_PORT": 8350, "NAKAMA_CONSOLE_PORT": 8351,
+    "NAKAMA_METRICS_PORT": 9500, "GATEWAY_CONTAINER_PORT": 9000, "GAMESERVER_CONTAINER_PORT": 9300,
+    "GATEWAY_METRICS_PORT": 9502, "GAMESERVER_METRICS_PORT": 9501, "LOKI_PORT": 4100,
+}
+
+
+def _external_stack_ports(cfg: LabConfig) -> dict[str, int]:
+    """Read only literal port echoes in the remote scratch block, then apply external overrides.
+
+    Include Loki conservatively: its port is published only with the monitoring profile.
+    Never source stack.sh (it writes .env.scratch), or read the remote .env.
+    """
+    block = r'/^if .*"\$SCRATCH" .*; then/,/^[[:space:]]*} >/p'
+    echoes = r'^[[:space:]]*echo "[A-Z][A-Z0-9_]*_PORT=[0-9]+"[[:space:]]*$'
+    res = remote.shell(cfg, f"sed -n {shlex.quote(block)} {_remote_file(cfg, 'stack.sh')} | "
+                       f"grep -E {shlex.quote(echoes)}", timeout=30)
+    ports = {name: int(port) for name, port in
+             re.findall(r'^\s*echo "([A-Z][A-Z0-9_]*_PORT)=([0-9]+)"\s*$', res.stdout, re.M)}
+    if not ports:
+        ports = dict(SCRATCH_PORT_DEFAULTS)
+    # Keep existing explicit endpoint configuration working while following new scratch defaults.
+    for name, value in (("GATEWAY_CONTAINER_PORT", cfg.gateway_port), ("NAKAMA_HTTP_PORT", cfg.nakama_port),
+                        ("GAMESERVER_METRICS_PORT", cfg.status_port), ("GAMESERVER_CONTAINER_PORT", cfg.game_port),
+                        ("GATEWAY_METRICS_PORT", cfg.gateway_metrics_port)):
+        if value != SCRATCH_PORT_DEFAULTS[name]:
+            ports[name] = value
+    ports.update(cfg.stack_ports)
+    return ports
+
 
 def forward_ports(cfg: LabConfig) -> list[int]:
     """Local ports the SSH forwards carry in external mode: /status, the gateway metrics, and the services
@@ -210,10 +242,16 @@ def _preflight_external(cfg: LabConfig, report: dict, running: list) -> None:
 
     listening = _listening_ports(cfg)
     ours = _scratch_published_ports(cfg) if running else set()
-    for protocol, port, what in (("tcp", cfg.gateway_port, "gateway"), ("tcp", cfg.nakama_port, "nakama"),
-                                 ("tcp", cfg.status_port, "gameserver status"), ("udp", cfg.game_port, "game server (UDP)")):
+    names = {"GATEWAY_CONTAINER_PORT": ("gateway", "gateway"), "NAKAMA_HTTP_PORT": ("nakama", "nakama"),
+             "GAMESERVER_METRICS_PORT": ("gameserver", "gameserver status"),
+             "GAMESERVER_CONTAINER_PORT": ("game", "game server")}
+    for name, port in _external_stack_ports(cfg).items():
+        protocol = "udp" if name == "GAMESERVER_CONTAINER_PORT" else "tcp"
+        label = name.removesuffix("_PORT").lower().replace("_", "-")
+        check_name, what = names.get(name, (label, label.replace("-", " ")))
+        what += f" ({protocol.upper()})"
         endpoint = (protocol, port)
-        check_id = f"port-{what.split()[0]}"
+        check_id = f"port-{check_name}"
         if listening is None:
             _add_check(report, check_id, False, "server",
                        f"{what} port {port}: ss is not available, ownership not verified")
@@ -278,6 +316,8 @@ def env_for(scenario: dict, cfg: LabConfig | None = None) -> dict:
         env[str(k)] = str(v)
     if scenario.get("snapshot_trace"):
         env["GAMESERVER_SNAPSHOT_TRACE"] = SNAPSHOT_TRACE_PATH
+    if cfg is not None and cfg.external:
+        env.update(cfg.stack_ports)
     return env
 
 
@@ -422,6 +462,7 @@ def ensure(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_rest
 def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_restart_gameserver: bool) -> dict:
     """ensure() for a stack on the stack host: the same reuse/up/restart logic, with the extra env file written
     to the remote deploy directory (mode 0600) and the SSH forwards opened before the readiness wait."""
+    env = {**env, **cfg.stack_ports}
     state_path = cfg.runs_root / "stack" / "state-external.json"
     state_path.parent.mkdir(parents=True, exist_ok=True)
     wanted = _env_hash(env)
@@ -429,7 +470,7 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
     state = util.read_json(state_path, default={}) or {}
     shown = _shown_env(cfg, env)
     record = {"env": shown, "env_hash": wanted, "actions": [], "server_repo": cfg.stack_remote_dir,
-              "server_runtime": "docker", "stack_host": remote.describe(cfg)}
+              "server_runtime": "docker", "stack_host": remote.describe(cfg), "stack_ports": dict(cfg.stack_ports)}
     same = (state.get("env_hash") == wanted and state.get("server_repo") == cfg.stack_remote_dir
             and state.get("host_fingerprint") == host_fingerprint)
     healthy = same and not build and health(cfg)["ok"]

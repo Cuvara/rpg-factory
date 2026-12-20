@@ -22,3 +22,4 @@
 - External preflight distinguishes TCP and UDP listeners and scratch publications on the same port number.
 - External stack reuse state includes a hashed SSH destination so settings from another host cannot be reused.
 - A Windows path passed as the remote directory now explains how to disable Git Bash/MSYS path conversion.
+- External preflight discovers every scratch port over SSH, checks TCP/UDP ownership per server row, and supports validated external-only `--stack-port NAME=PORT` / `stack_ports` overrides for undialled services, recorded numerically and included in the env hash.
