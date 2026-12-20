@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- testlab preflight P3: read `orca orchestration worker-list` with `--full`. Orca 1.4.315 prints a concise view by default that has no `runId`, `workerState` or `projection`, so P3 failed closed on any run with workers.
+
 ## [1.11.0] - 2026-12-15
 
 Lighter run lead: task leads merge their own branches through the locked integrate verb, a short-lived integrator session owns integration QA, the gate, the PR and the CI watch, report messages are one line, and a read-only board shows every plan; plus the VFX production v2 flow.
