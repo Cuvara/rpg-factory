@@ -367,6 +367,8 @@ python3 testlab/testlab.py preflight-soak --stack-mode external --client-host-un
 
 The checkout named by `--stack-remote-dir` is the server under test: its `backend/deploy/stack.sh` runs the stack, `--build-server` builds there, and provenance reads its HEAD, branch and dirty state over SSH. This PC's `--server-repo` is not what runs. SSH is non-interactive (`BatchMode`): key or agent login must already work. Every ssh and scp call goes through `lab/remote.py`.
 
+**Git Bash on Windows.** MSYS can convert the remote POSIX path passed in `--stack-remote-dir` or `TESTLAB_STACK_REMOTE_DIR` to a Windows path before Python receives it. For the flag, set `MSYS_NO_PATHCONV=1` when launching Python; for the environment variable, set `MSYS2_ENV_CONV_EXCL=TESTLAB_STACK_REMOTE_DIR`. Keep the remote path in POSIX form; a converted Windows path is rejected with a hint to these settings.
+
 **What runs where.**
 
 | Part | Host |
@@ -383,7 +385,7 @@ The probe samplers read the stack host over SSH or through the forwarded status 
 - the game server UDP port (default 9300);
 - the gateway TCP port (default 9000) and the Nakama TCP port (default 8350), unless those are forwarded with `--stack-forward`.
 
-The status port (9501) and the gateway metrics port (9502) need no opening: they are reached through the forward. The stack publishes the game server's address as `--stack-public-host`, so that name must be reachable from this PC over UDP. The preflight checks, on the stack host, that these ports are free or held by the scratch stack, and, on this PC, that the forward ports are free.
+The status port (9501) and the gateway metrics port (9502) need no opening: they are reached through the forward. The stack publishes the game server's address as `--stack-public-host`, so that name must be reachable from this PC over UDP. The preflight checks, on the stack host, that the gateway, Nakama and status TCP ports and the game UDP port are free or held by the scratch stack, and, on this PC, that the forward ports are free. A listener using the other protocol on the same port number is not a conflict.
 
 **Preflight P1-P7 in external mode** (`preflight-soak`, and the automatic preflight of a `requires_clean_host` scenario or `--require-clean-host`). Every row states the host it ran on (`client` or `server`, in the console line and in `host/preflight.json`):
 - P1, P2, P4, P5, P7 run on this PC, the client host, as in local mode: the players render here.
@@ -394,7 +396,7 @@ The status port (9501) and the gateway metrics port (9502) need no opening: they
 
 **Teardown.** `stack down`, and the end of a `run`, `suite` or `sweep` without `--keep-stack`, stop the forwards, run `stack.sh --scratch down` on the stack host and remove the lab's env file there (it holds only lab-generated scratch secrets, written readable by the owner only). Only the scratch compose project and the one ssh process are touched.
 
-**No host, address or key in files.** Run records, reports and error messages replace the ssh destination, its host part, the public host and the key path with `<stack host>` and `<key>`. Keep the values in environment variables or your ssh config, not in `testlab.config.json`, scenario files or commits.
+**No host, address or key in run records, reports or error messages.** These replace the ssh destination, its host part, the public host and the key path with `<stack host>` and `<key>`. Player logs (`players/*/player.log`) contain the dialled gateway address: this is the external gateway address unless `--stack-forward gateway,nakama` is used, which makes the players dial the forwarded services on loopback. SSH forward diagnostics go to a lab-owned `runs_root/stack/forwards-stderr-*.log` file to keep SSH responsive during a restart; the lab reads and redacts it after SSH exits. Keep the connection values in environment variables or your ssh config, not in `testlab.config.json`, scenario files or commits.
 
 **Limitations.**
 - No native server: `--server-mode native` is refused with an external stack (the native server is a Windows process on this PC).

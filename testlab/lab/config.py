@@ -9,6 +9,7 @@ here is a secret: the scratch stack uses the dev defaults of `backend/deploy/.en
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -128,7 +129,12 @@ class LabConfig:
             raise ValueError("stack_remote_dir is required for an external stack "
                              "(set --stack-remote-dir or TESTLAB_STACK_REMOTE_DIR)")
         if not self.stack_remote_dir.startswith("/"):
-            raise ValueError("stack_remote_dir must be an absolute POSIX path (starting with /)")
+            hint = ""
+            if re.match(r"^[A-Za-z]:[\\/]", self.stack_remote_dir):
+                hint = ("; Git Bash/MSYS may have converted the remote path to a Windows path: "
+                        "set MSYS_NO_PATHCONV=1 for --stack-remote-dir, or "
+                        "MSYS2_ENV_CONV_EXCL=TESTLAB_STACK_REMOTE_DIR for the environment variable")
+            raise ValueError("stack_remote_dir must be an absolute POSIX path (starting with /)" + hint)
         if self.server_mode == "native":
             raise ValueError("server_mode native cannot be used with an external stack "
                              "(a native game server is a local Windows process)")

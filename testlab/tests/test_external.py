@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -97,6 +98,9 @@ class FakeRemote:
         self.calls.append(("popen", argv, kwargs, " ".join(argv), None))
         ports = [int(argv[i + 1].split(":")[1]) for i, arg in enumerate(argv) if arg == "-L"]
         exit_code, stderr = self.popen_exit or (None, "")
+        if kwargs.get("stderr") not in (None, subprocess.PIPE, subprocess.DEVNULL):
+            kwargs["stderr"].write(stderr.encode())
+            kwargs["stderr"].flush()
         proc = FakeProc(4200 + len(self.procs), argv, ports, exit_code, stderr)
         self.procs.append(proc)
         if exit_code is None and self.popen_ready:
@@ -181,6 +185,22 @@ class ConfigTests(ExternalCase):
         with self.assertRaises(ValueError) as caught:
             self.make_cfg(stack_remote_dir="relative/secret-dir")
         self.assertNotIn("secret-dir", str(caught.exception))
+        self.assertNotIn("MSYS", str(caught.exception))
+
+    def test_windows_remote_dir_has_an_msys_hint_without_echoing_the_path(self):
+        for path in ("C:/Program Files/Git/srv/secret-dir", r"C:\msys64\srv\secret-dir"):
+            with self.subTest(path=path), self.assertRaises(ValueError) as caught:
+                self.make_cfg(stack_remote_dir=path)
+            message = str(caught.exception)
+            self.assertIn("absolute POSIX path", message)
+            self.assertIn("MSYS_NO_PATHCONV=1", message)
+            self.assertIn("MSYS2_ENV_CONV_EXCL=TESTLAB_STACK_REMOTE_DIR", message)
+            self.assertNotIn("secret-dir", message)
+
+    def test_an_environment_path_converted_by_msys_has_the_same_hint(self):
+        with mock.patch.dict(os.environ, {"TESTLAB_STACK_REMOTE_DIR": "C:/Program Files/Git/srv/secret-dir"}):
+            with self.assertRaisesRegex(ValueError, "MSYS_NO_PATHCONV=1"):
+                self.make_cfg(stack_remote_dir=None)
 
     def test_native_server_cannot_use_an_external_stack(self):
         with self.assertRaisesRegex(ValueError, "native"):
@@ -369,6 +389,51 @@ class ForwardsTests(ExternalCase):
         self.assertTrue(self.forwards.held)
         self.assertEqual(self.forwards.ports, [STATUS_PORT, METRICS_PORT])
 
+    def test_forward_stderr_is_a_lab_owned_file_never_an_undrained_pipe(self):
+        self.forwards.start(self.cfg, [STATUS_PORT])
+        _, argv, kwargs, _, _ = self.fake.calls[0]
+        self.assertIn("LogLevel=ERROR", argv)
+        self.assertNotEqual(kwargs["stderr"], subprocess.PIPE)
+        log = Path(kwargs["stderr"].name)
+        self.assertEqual(log.parent, self.cfg.runs_root / "stack")
+        self.assertTrue(log.is_file())
+        self.assertEqual(log.read_bytes(), b"")
+
+    def test_each_start_keeps_only_the_newest_forward_log_and_preserves_other_stack_files(self):
+        log_dir = self.cfg.runs_root / "stack"
+        log_dir.mkdir(parents=True)
+        for name in ("forwards-stderr-old.log", "forwards-stderr-older.log", "stack.log", "state-external.json"):
+            (log_dir / name).write_text("keep or prune", encoding="utf-8")
+        self.forwards.ensure(self.cfg, [STATUS_PORT])
+        first = Path(self.fake.calls[-1][2]["stderr"].name)
+        self.assertEqual(list(log_dir.glob("forwards-stderr-*.log")), [first])
+        self.forwards.ensure(self.cfg, [STATUS_PORT, METRICS_PORT])
+        newest = Path(self.fake.calls[-1][2]["stderr"].name)
+        self.assertNotEqual(newest, first)
+        self.assertFalse(first.exists())
+        self.assertEqual(list(log_dir.glob("forwards-stderr-*.log")), [newest])
+        for name in ("stack.log", "state-external.json"):
+            self.assertEqual((log_dir / name).read_text(encoding="utf-8"), "keep or prune")
+
+    def test_forward_diagnostics_are_read_only_after_exit_and_redacted(self):
+        self.fake.popen_exit = (255, f"{SSH}: cannot open identity {KEY}; public host {IP}")
+        cfg = self.make_cfg(stack_public_host=IP)
+        with self.assertRaises(remote.RemoteError) as caught:
+            self.forwards.start(cfg, [STATUS_PORT])
+        log = Path(self.fake.calls[0][2]["stderr"].name)
+        self.assertIn("cannot open identity <key>", str(caught.exception))
+        for text in (str(caught.exception), log.read_text(encoding="utf-8"), self.forwards._stderr()):
+            for secret in (SSH, HOST, KEY, IP):
+                self.assertNotIn(secret, text)
+
+        self.fake.popen_exit = None
+        self.forwards.start(cfg, [STATUS_PORT])
+        log = Path(self.fake.calls[-1][2]["stderr"].name)
+        log.write_text(f"{SSH}: connection refused", encoding="utf-8")
+        self.assertEqual(self.forwards._stderr(), "")
+        self.forwards.stop()
+        self.assertEqual(log.read_text(encoding="utf-8"), "<stack host>: connection refused")
+
     def test_a_local_port_already_in_use_is_refused_before_ssh_starts(self):
         self.fake.listening.add(STATUS_PORT)
         with self.assertRaisesRegex(remote.RemoteError, str(STATUS_PORT)):
@@ -433,7 +498,8 @@ class ForwardsTests(ExternalCase):
 
 
 class PreflightTests(ExternalCase):
-    def script(self, running=True, listening=(GATEWAY_PORT, NAKAMA_PORT, STATUS_PORT), published=None, stack_sh=None):
+    def script(self, running=True, listening=(GATEWAY_PORT, NAKAMA_PORT, STATUS_PORT), published=None, stack_sh=None,
+               udp_listening=()):
         containers = "rpgs-gameserver\tUp 2 minutes\nrpgs-redis\tUp 2 minutes\nrpg-postgres\tUp 3 hours\n" if running else ""
         if published is None:
             published = (f"rpgs-gameserver\t0.0.0.0:{GAME_PORT}->{GAME_PORT}/udp, 0.0.0.0:{STATUS_PORT}->{STATUS_PORT}/tcp\n"
@@ -441,6 +507,7 @@ class PreflightTests(ExternalCase):
                          f"rpgs-nakama\t0.0.0.0:{NAKAMA_PORT}->7350/tcp, [::]:{NAKAMA_PORT}->7350/tcp\n"
                          "rpg-postgres\t0.0.0.0:5432->5432/tcp")
         lines = "".join(f"tcp LISTEN 0 4096 0.0.0.0:{port} 0.0.0.0:*\n" for port in listening)
+        lines += "".join(f"udp UNCONN 0 0 [::]:{port} [::]:*\n" for port in udp_listening)
         if running:
             lines += f"udp UNCONN 0 0 0.0.0.0:{GAME_PORT} 0.0.0.0:*\ntcp LISTEN 0 4096 [::]:5432 [::]:*\n"
         self.fake.on("docker ps -a", stdout=containers)
@@ -491,6 +558,42 @@ class PreflightTests(ExternalCase):
         self.assertFalse(self.rows(report)["port-gateway"]["ok"])
         self.assertEqual(len(report["conflicts"]), 1)
         self.assertTrue(self.rows(report)["port-nakama"]["ok"])
+
+    def test_udp_only_listeners_do_not_conflict_with_the_tcp_services(self):
+        self.script(running=False, listening=(), udp_listening=(GATEWAY_PORT, NAKAMA_PORT, STATUS_PORT))
+        report = stack.preflight(self.cfg)
+        self.assertEqual(report["conflicts"], [])
+        for check in ("port-gateway", "port-nakama", "port-gameserver"):
+            self.assertTrue(self.rows(report)[check]["ok"])
+            self.assertIn("free", self.rows(report)[check]["detail"])
+
+    def test_a_tcp_listener_does_not_conflict_with_the_udp_game_port(self):
+        self.script(running=False, listening=(GAME_PORT,))
+        report = stack.preflight(self.cfg)
+        self.assertEqual(report["conflicts"], [])
+        self.assertTrue(self.rows(report)["port-game"]["ok"])
+
+    def test_a_scratch_udp_publication_owns_the_game_port_but_not_tcp_on_the_same_number(self):
+        cfg = self.make_cfg(gateway_port=GAME_PORT)
+        self.script(listening=(GAME_PORT,), published=f"rpgs-gameserver\t0.0.0.0:{GAME_PORT}->{GAME_PORT}/udp")
+        report = stack.preflight(cfg)
+        rows = self.rows(report)
+        self.assertTrue(rows["port-game"]["ok"])
+        self.assertIn("held by the scratch stack", rows["port-game"]["detail"])
+        self.assertFalse(rows["port-gateway"]["ok"])
+        self.assertEqual(len(report["conflicts"]), 1)
+
+    def test_a_scratch_tcp_publication_does_not_own_the_udp_game_port(self):
+        self.script(listening=(), published=f"rpgs-gameserver\t0.0.0.0:{GAME_PORT}->{GAME_PORT}/tcp")
+        report = stack.preflight(self.cfg)
+        self.assertFalse(self.rows(report)["port-game"]["ok"])
+        self.assertEqual(len(report["conflicts"]), 1)
+
+    def test_published_port_ranges_keep_their_protocol(self):
+        self.script(published="rpgs-gameserver\t0.0.0.0:9299-9301->9299-9301/udp, [::]:9501->9501/tcp\n"
+                              "rpg-gateway\t0.0.0.0:9000->9000/tcp")
+        self.assertEqual(stack._scratch_published_ports(self.cfg),
+                         {("udp", 9299), ("udp", GAME_PORT), ("udp", 9301), ("tcp", STATUS_PORT)})
 
     def test_without_ss_the_port_rows_fail_without_inventing_a_conflict(self):
         self.script()
@@ -724,6 +827,38 @@ class EnsureExternalTests(ExternalCase):
         self.assertEqual(self.fake.ran("umask 077"), [])
         self.assertEqual(self.fake.commands("popen"), [])
         self.assertEqual(len(self.fake.procs), 1)
+
+    def test_external_state_is_bound_to_a_hashed_ssh_destination(self):
+        self.script_healthy()
+        env = stack.env_for({"map": "map_01"}, self.cfg)
+        self.ensure(env=env)
+        state_path = self.cfg.runs_root / "stack" / "state-external.json"
+        first = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(first["host_fingerprint"], hashlib.sha256(SSH.encode()).hexdigest()[:16])
+        self.forwards.stop()
+        self.fake.calls.clear()
+        # Keep directory, public address and every setting equal so only the SSH destination differs.
+        other = self.make_cfg(stack_ssh="testlab@other.invalid", stack_public_host=HOST)
+        record = self.ensure(env=env, cfg=other)
+        second = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(second["env_hash"], first["env_hash"])
+        self.assertNotEqual(second["host_fingerprint"], first["host_fingerprint"])
+        self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
+        self.assertIn("(settings changed)", record["actions"][0])
+        for secret in (SSH, HOST, other.stack_ssh, "other.invalid", KEY):
+            self.assertNotIn(secret, state_path.read_text(encoding="utf-8"))
+
+    def test_state_without_a_host_fingerprint_is_not_reused(self):
+        self.script_healthy()
+        self.ensure()
+        self.forwards.stop()
+        path = self.cfg.runs_root / "stack" / "state-external.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        del state["host_fingerprint"]
+        path.write_text(json.dumps(state), encoding="utf-8")
+        self.fake.calls.clear()
+        self.ensure()
+        self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
 
     def test_changed_settings_run_up_again(self):
         self.script_healthy()
@@ -1013,7 +1148,7 @@ class DownExternalTests(ExternalCase):
     def test_down_stops_the_forwards_runs_stack_down_and_removes_the_env_file_and_state(self):
         self.forwards.start(self.cfg, [STATUS_PORT, METRICS_PORT])
         stack_dir = self.cfg.runs_root / "stack"
-        stack_dir.mkdir(parents=True)
+        stack_dir.mkdir(parents=True, exist_ok=True)
         (stack_dir / "state-external.json").write_text("{}", encoding="utf-8")
         (stack_dir / "state.json").write_text("{}", encoding="utf-8")
         summary = stack.down(self.cfg)

@@ -161,21 +161,21 @@ def preflight(cfg: LabConfig) -> dict:
     return report
 
 
-def _listening_ports(cfg: LabConfig) -> set[int] | None:
-    """Ports with a TCP or UDP listener on the stack host (`ss`), or None when `ss` is unavailable."""
+def _listening_ports(cfg: LabConfig) -> set[tuple[str, int]] | None:
+    """(protocol, port) listeners on the stack host (`ss`), or None when `ss` is unavailable."""
     res = remote.shell(cfg, "ss -Hlntu", timeout=30)
     if res.returncode != 0:
         return None
     ports = set()
     for line in res.stdout.splitlines():
         fields = line.split()
-        if len(fields) >= 5 and fields[4].rsplit(":", 1)[-1].isdigit():
-            ports.add(int(fields[4].rsplit(":", 1)[-1]))
+        if len(fields) >= 5 and fields[0] in ("tcp", "udp") and fields[4].rsplit(":", 1)[-1].isdigit():
+            ports.add((fields[0], int(fields[4].rsplit(":", 1)[-1])))
     return ports
 
 
-def _scratch_published_ports(cfg: LabConfig) -> set[int]:
-    """Host ports published by scratch containers on the stack host (`docker ps` port column)."""
+def _scratch_published_ports(cfg: LabConfig) -> set[tuple[str, int]]:
+    """(protocol, host port) published by scratch containers (`docker ps` port column)."""
     res = remote.shell(cfg, "docker ps --format '{{.Names}}\t{{.Ports}}'", timeout=60)
     ports = set()
     if res.returncode != 0:
@@ -183,7 +183,8 @@ def _scratch_published_ports(cfg: LabConfig) -> set[int]:
     for line in res.stdout.splitlines():
         name, _, published = line.partition("\t")
         if is_scratch_name(cfg, name):
-            ports.update(int(p) for p in re.findall(r":(\d+)(?:-\d+)?->", published))
+            for first, last, protocol in re.findall(r":(\d+)(?:-(\d+))?->\d+(?:-\d+)?/(tcp|udp)\b", published):
+                ports.update((protocol, port) for port in range(int(first), int(last or first) + 1))
     return ports
 
 
@@ -209,20 +210,21 @@ def _preflight_external(cfg: LabConfig, report: dict, running: list) -> None:
 
     listening = _listening_ports(cfg)
     ours = _scratch_published_ports(cfg) if running else set()
-    for port, what in ((cfg.gateway_port, "gateway"), (cfg.nakama_port, "nakama"),
-                       (cfg.status_port, "gameserver status"), (cfg.game_port, "game server (UDP)")):
+    for protocol, port, what in (("tcp", cfg.gateway_port, "gateway"), ("tcp", cfg.nakama_port, "nakama"),
+                                 ("tcp", cfg.status_port, "gameserver status"), ("udp", cfg.game_port, "game server (UDP)")):
+        endpoint = (protocol, port)
         check_id = f"port-{what.split()[0]}"
         if listening is None:
             _add_check(report, check_id, False, "server",
                        f"{what} port {port}: ss is not available, ownership not verified")
-        elif port in listening and port not in ours:
+        elif endpoint in listening and endpoint not in ours:
             _add_check(report, check_id, False, "server",
                        f"{what} port {port} is held by something other than the scratch stack")
             report["conflicts"].append(f"port {port} ({what}) on the stack host is held by something other than a "
                                        f"{cfg.container_prefix}* container")
         else:
             _add_check(report, check_id, True, "server",
-                       f"{what} port {port} " + ("held by the scratch stack" if port in listening else "free"))
+                       f"{what} port {port} " + ("held by the scratch stack" if endpoint in listening else "free"))
 
     for port in forward_ports(cfg):
         mine = remote.FORWARDS.held and port in remote.FORWARDS.ports
@@ -423,11 +425,13 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
     state_path = cfg.runs_root / "stack" / "state-external.json"
     state_path.parent.mkdir(parents=True, exist_ok=True)
     wanted = _env_hash(env)
+    host_fingerprint = hashlib.sha256(cfg.stack_ssh.encode()).hexdigest()[:16]
     state = util.read_json(state_path, default={}) or {}
     shown = _shown_env(cfg, env)
     record = {"env": shown, "env_hash": wanted, "actions": [], "server_repo": cfg.stack_remote_dir,
               "server_runtime": "docker", "stack_host": remote.describe(cfg)}
-    same = state.get("env_hash") == wanted and state.get("server_repo") == cfg.stack_remote_dir
+    same = (state.get("env_hash") == wanted and state.get("server_repo") == cfg.stack_remote_dir
+            and state.get("host_fingerprint") == host_fingerprint)
     healthy = same and not build and health(cfg)["ok"]
     if healthy:
         record["actions"].append("reused healthy scratch stack (settings unchanged)")
@@ -459,7 +463,8 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
         if res.returncode != 0:
             raise StackError(f"stack.sh --scratch up failed (exit {res.returncode}); "
                              f"log: {remote.redact(cfg, str(log_path))}")
-        util.write_json(state_path, {"env_hash": wanted, "server_repo": cfg.stack_remote_dir, "env": shown})
+        util.write_json(state_path, {"env_hash": wanted, "server_repo": cfg.stack_remote_dir, "env": shown,
+                                     "host_fingerprint": host_fingerprint})
         force_restart_gameserver = False  # just (re)created
 
     if force_restart_gameserver:

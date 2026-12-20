@@ -14,6 +14,7 @@ import re
 import shlex
 import socket
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -131,6 +132,8 @@ class Forwards:
     def __init__(self) -> None:
         self.proc = None
         self.ports: list[int] = []
+        self._stderr_path: Path | None = None
+        self._cfg = None
 
     @property
     def held(self) -> bool:
@@ -145,12 +148,27 @@ class Forwards:
             if _port_open(port):
                 raise RemoteError(f"local port {port} is already in use (a local scratch stack, a native server or "
                                   "another forward holds it): cannot forward it from the stack host")
-        argv = _ssh_argv(cfg, "ssh", "-N", "-o", "ExitOnForwardFailure=yes")
+        argv = _ssh_argv(cfg, "ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "LogLevel=ERROR")
         for port in ports:
             argv.extend(["-L", f"127.0.0.1:{port}:127.0.0.1:{port}"])
         argv.append(cfg.stack_ssh)
         try:
-            self.proc = POPEN(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            log_dir = cfg.runs_root / "stack"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            # A refused forwarded connection can write a diagnostic on every probe. A regular file
+            # cannot fill an undrained pipe and stall ssh's event loop during a server restart.
+            with tempfile.NamedTemporaryFile(dir=log_dir, prefix="forwards-stderr-", suffix=".log",
+                                             delete=False) as stderr:
+                self._stderr_path = Path(stderr.name)
+                self._cfg = cfg
+                # Retain this start's diagnostics only; repeated runs share the stack directory.
+                for previous in log_dir.glob("forwards-stderr-*.log"):
+                    if previous != self._stderr_path:
+                        try:
+                            previous.unlink()
+                        except OSError:
+                            pass  # A locked diagnostic file must not prevent forwarding.
+                self.proc = POPEN(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr)
         except OSError as exc:
             raise RemoteError(redact(cfg, f"cannot start the SSH forwards for ports {ports}: {exc}")) from exc
         self.ports = list(ports)
@@ -176,18 +194,28 @@ class Forwards:
         return self.start(cfg, ports)
 
     def _stderr(self) -> str:
-        """What the ssh process wrote to stderr so far (only read after it exited)."""
-        stream = getattr(self.proc, "stderr", None)
-        if stream is None or self.proc.poll() is None:
+        """Read and redact the owned diagnostic file after ssh exited."""
+        if self._stderr_path is None or self.proc is None or self.proc.poll() is None:
             return ""
-        return _text(stream.read()).strip()[:400]
+        try:
+            text = redact(self._cfg, _text(self._stderr_path.read_bytes()))
+        except OSError:
+            return ""
+        # Keep the saved diagnostics redacted too, once the writer has exited.
+        try:
+            self._stderr_path.write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+        return text.strip()[:400]
 
     def stop(self) -> None:
         """End only the ssh process this object started."""
-        proc, self.proc = self.proc, None
+        proc = self.proc
         self.ports = []
         if proc is not None and proc.poll() is None:
             util.kill_tree(proc.pid)
+        self._stderr()
+        self.proc = None
 
 
 FORWARDS = Forwards()
