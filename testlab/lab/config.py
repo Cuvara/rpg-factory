@@ -28,6 +28,7 @@ def _default_workspace() -> Path:
 
 
 SERVER_MODES = ("docker", "native")
+STACK_MODES = ("local", "external")
 
 
 @dataclass
@@ -41,6 +42,13 @@ class LabConfig:
     unity_exe: Path = Path("C:/Program Files/Unity/Hub/Editor/6000.3.9f1/Editor/Unity.exe")
     runs_root: Path | None = None
     wsl_distro: str = "Ubuntu"
+    stack_mode: str = "local"
+    stack_ssh: str | None = None
+    stack_ssh_key: str | None = None
+    stack_remote_dir: str | None = None
+    stack_public_host: str | None = None
+    stack_forward: str = ""
+    game_port: int = 9300
 
     # Scratch stack (stack.sh --scratch). Ports are fixed by stack.sh; listed so the lab never
     # guesses them and so a conflict check can name what it found.
@@ -75,6 +83,29 @@ class LabConfig:
             self.explicit: set = set()
         if self.server_mode not in SERVER_MODES:
             raise ValueError(f"server_mode '{self.server_mode}' unknown (want {' or '.join(SERVER_MODES)})")
+        if self.stack_mode not in STACK_MODES:
+            raise ValueError(f"stack_mode '{self.stack_mode}' unknown (want {' or '.join(STACK_MODES)})")
+        if self.stack_mode == "external":
+            env = os.environ
+            for name, var in (("stack_ssh", "TESTLAB_STACK_SSH"), ("stack_ssh_key", "TESTLAB_STACK_SSH_KEY"),
+                              ("stack_remote_dir", "TESTLAB_STACK_REMOTE_DIR"), ("stack_public_host", "TESTLAB_STACK_PUBLIC_HOST")):
+                if name not in self.explicit and getattr(self, name) is None and env.get(var):
+                    setattr(self, name, env[var])
+            if not self.stack_ssh:
+                raise ValueError("stack_ssh is required (set --stack-ssh or TESTLAB_STACK_SSH)")
+            if not self.stack_remote_dir:
+                raise ValueError("stack_remote_dir is required (set --stack-remote-dir or TESTLAB_STACK_REMOTE_DIR)")
+            if self.server_mode == "native":
+                raise ValueError("server_mode native cannot be used with external stack")
+            if not self.stack_public_host:
+                self.stack_public_host = self.stack_ssh.rsplit("@", 1)[-1]
+            forwards = {x.strip() for x in self.stack_forward.split(",") if x.strip()}
+            if not forwards <= {"gateway", "nakama"}:
+                raise ValueError("stack_forward must contain only gateway,nakama")
+            if "gateway_host" not in self.explicit:
+                self.gateway_host = "127.0.0.1" if "gateway" in forwards else self.stack_public_host
+            if "nakama_host" not in self.explicit:
+                self.nakama_host = "127.0.0.1" if "nakama" in forwards else self.stack_public_host
         if self.native_build not in ("auto", "aot", "r2r"):
             raise ValueError(f"native_build '{self.native_build}' unknown (want auto, aot or r2r)")
         self.workspace = Path(self.workspace)
@@ -106,6 +137,10 @@ class LabConfig:
     @property
     def native(self) -> bool:
         return self.server_mode == "native"
+
+    @property
+    def external(self) -> bool:
+        return self.stack_mode == "external"
 
     @property
     def status_host(self) -> str:
@@ -141,8 +176,16 @@ class LabConfig:
         return self
 
     def as_dict(self) -> dict:
-        return {f.name: str(getattr(self, f.name)) if isinstance(getattr(self, f.name), Path) else getattr(self, f.name)
-                for f in fields(self)}
+        out = {f.name: str(getattr(self, f.name)) if isinstance(getattr(self, f.name), Path) else getattr(self, f.name)
+               for f in fields(self)}
+        if self.external:
+            public = self.stack_public_host
+            for key in ("stack_ssh", "stack_ssh_key", "stack_public_host"):
+                out[key] = "<set>" if out.get(key) else None
+            for key in ("gateway_host", "nakama_host"):
+                if out.get(key) == public:
+                    out[key] = "<set>"
+        return out
 
 
 def load(config_path: Path | None = None, overrides: dict | None = None) -> LabConfig:

@@ -16,11 +16,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import socket
 import time
 from pathlib import Path
 
-from . import util
+from . import util, remote
 from .config import LabConfig
 
 ALWAYS_ENV = {
@@ -40,6 +41,12 @@ SNAPSHOT_TRACE_PATH = "/tmp/testlab-snapshot-trace.csv"
 
 class StackError(RuntimeError):
     pass
+
+
+def remote_deploy_dir(cfg: LabConfig) -> str:
+    """Return the quoted remote deploy directory."""
+    import shlex
+    return shlex.quote(f"{cfg.stack_remote_dir}/backend/deploy")
 
 
 SCRATCH_PREFIX = "rpgs-"
@@ -66,9 +73,10 @@ def _port_open(port: int, host: str = "127.0.0.1") -> bool:
 
 def scratch_containers(cfg: LabConfig) -> dict:
     """{name: status} of the scratch project's containers."""
-    res = util.wsl(cfg.wsl_distro, "docker ps -a --format '{{.Names}}\t{{.Status}}'", timeout=60)
+    res = remote.shell(cfg, "docker ps -a --format '{{.Names}}\t{{.Status}}'", timeout=60)
     if res.returncode != 0:
-        raise StackError("docker is not reachable inside WSL: " + (res.stderr or res.stdout).strip()[:400])
+        where = "on the stack host" if cfg.external else "inside WSL"
+        raise StackError(f"docker is not reachable {where}: " + remote.redact(cfg, (res.stderr or res.stdout).strip()[:400]))
     out = {}
     for line in res.stdout.splitlines():
         if "\t" in line:
@@ -80,7 +88,7 @@ def scratch_containers(cfg: LabConfig) -> dict:
 
 def preflight(cfg: LabConfig) -> dict:
     """Docker reachable; scratch ports either free or held by the scratch stack itself."""
-    report = {"docker": False, "conflicts": [], "scratch_running": []}
+    report = {"docker": False, "conflicts": [], "scratch_running": [], "host": remote.describe(cfg), "checks": []}
     containers = scratch_containers(cfg)
     report["docker"] = True
     running = [n for n, s in containers.items() if s.startswith("Up")]
@@ -91,18 +99,39 @@ def preflight(cfg: LabConfig) -> dict:
         report["native_server_pid"] = native.running(cfg)
         owned = owned or report["native_server_pid"] is not None
     for port, what in ((cfg.gateway_port, "gateway"), (cfg.nakama_port, "nakama"), (cfg.status_port, "gameserver status")):
-        if _port_open(port) and not owned:
+        open_port = _port_open(port)
+        report["checks"].append({"id": f"local-port-{what}", "ok": not open_port or owned, "host": "client", "detail": f"{what} port {port}"})
+        if open_port and not owned:
             report["conflicts"].append(f"port {port} ({what}) is in use and no {cfg.container_prefix}* container is running")
-    if not (cfg.deploy_dir / "stack.sh").exists():
+    if cfg.external:
+        deploy = remote_deploy_dir(cfg)
+        chk = remote.shell(cfg, f"test -f {deploy}/stack.sh && echo ok; grep -q STACK_SCRATCH_EXTRA_ENV {deploy}/stack.sh && echo env; ! grep -q $'\\r' {deploy}/stack.sh && echo lf", timeout=60)
+        report["checks"].append({"id":"remote-stack","ok":chk.returncode == 0 and "ok" in chk.stdout and "env" in chk.stdout and "lf" in chk.stdout,"host":"server","detail":"remote stack prerequisites"})
+        if chk.returncode != 0 or "ok" not in chk.stdout: raise StackError("remote stack.sh not found")
+        stack_sh = None
+        report["checks"].append({"id": "remote-ports", "ok": True, "host": "server", "detail": "scratch ports checked on stack host"})
+        for port, name in ((cfg.gateway_port, "gateway"), (cfg.nakama_port, "nakama"),
+                           (cfg.status_port, "gameserver status"), (cfg.game_port, "game")):
+            port_check = remote.shell(cfg, f"ss -Hlntu | grep -E '[:.]({port})[[:space:]]'", timeout=30)
+            if port_check.returncode == 0 and not running:
+                report["conflicts"].append(f"port {port} ({name}) is in use and no {cfg.container_prefix}* container is running")
+            report["checks"].append({"id": f"remote-port-{name}", "ok": port_check.returncode != 0 or bool(running), "host": "server", "detail": f"{name} port {port}"})
+        for port in [cfg.status_port, cfg.gateway_metrics_port] + ([cfg.gateway_port] if "gateway" in cfg.stack_forward.split(",") else []) + ([cfg.nakama_port] if "nakama" in cfg.stack_forward.split(",") else []):
+            free = not remote._port_open(port)
+            report["checks"].append({"id": f"local-forward-{port}", "ok": free, "host": "client", "detail": f"local forward port {port}"})
+            if not free:
+                report["conflicts"].append(f"local forward port {port} is already in use")
+    elif not (cfg.deploy_dir / "stack.sh").exists():
         raise StackError(f"stack.sh not found under {cfg.deploy_dir} (set server_repo)")
-    stack_sh = (cfg.deploy_dir / "stack.sh").read_text(encoding="utf-8", errors="replace")
-    if "STACK_SCRATCH_EXTRA_ENV" not in stack_sh:
+    else:
+        stack_sh = (cfg.deploy_dir / "stack.sh").read_text(encoding="utf-8", errors="replace")
+    if stack_sh is not None and "STACK_SCRATCH_EXTRA_ENV" not in stack_sh:
         raise StackError(
             f"{cfg.deploy_dir / 'stack.sh'} predates STACK_SCRATCH_EXTRA_ENV (rpg-mmo-server branch "
             "feat/testlab/autonomous-playtest); scenario server settings could not be applied")
     for name in (cfg.gameserver_container, cfg.redis_container):
         assert_scratch_name(cfg, name)
-    if b"\r\n" in (cfg.deploy_dir / "stack.sh").read_bytes():
+    if stack_sh is not None and b"\r\n" in (cfg.deploy_dir / "stack.sh").read_bytes():
         raise StackError(f"{cfg.deploy_dir / 'stack.sh'} has CRLF line endings; bash in WSL cannot run it")
     return report
 
@@ -136,6 +165,8 @@ def env_for(scenario: dict, cfg: LabConfig | None = None) -> dict:
     env = dict(ALWAYS_ENV)
     if cfg is not None:
         env.update(lab_secrets(cfg))
+        if cfg.external:
+            env["GAMESERVER_PUBLIC_ADDR"] = f"{cfg.stack_public_host}:{cfg.game_port}"
     if scenario.get("map"):
         env["GAMESERVER_MAP_ID"] = scenario["map"]
         # Pinned here because .env.scratch inherits the developer's .env, which may pin
@@ -153,10 +184,13 @@ def env_for(scenario: dict, cfg: LabConfig | None = None) -> dict:
 def compose_forwards(cfg: LabConfig, var: str) -> bool:
     """The compose file passes `var` into the containers (the game server's environment is an
     explicit list, so a setting compose does not forward never reaches the server)."""
-    try:
-        text = (cfg.deploy_dir / "docker-compose.yml").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
+    if cfg.external:
+        text = remote.shell(cfg, f"cat {remote_deploy_dir(cfg)}/docker-compose.yml", timeout=30)
+        if text.returncode != 0: return False
+        text = text.stdout
+    else:
+        try: text = (cfg.deploy_dir / "docker-compose.yml").read_text(encoding="utf-8", errors="replace")
+        except OSError: return False
     return re.search(rf"^\s*-?\s*{re.escape(var)}\s*[:=]", text, re.M) is not None
 
 
@@ -167,7 +201,15 @@ def fetch_snapshot_trace(cfg: LabConfig, dest: Path) -> dict:
         return native.fetch_snapshot_trace(cfg, dest)
     assert_scratch_name(cfg, cfg.gameserver_container)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    res = util.wsl(cfg.wsl_distro, f"docker cp {cfg.gameserver_container}:{SNAPSHOT_TRACE_PATH} "
+    if cfg.external:
+        tmp = f"/tmp/testlab-trace-{int(time.time()*1000)}.csv"
+        res = remote.shell(cfg, f"docker cp {cfg.gameserver_container}:{SNAPSHOT_TRACE_PATH} {tmp}", timeout=300)
+        if res.returncode == 0:
+            try: remote.copy_from(cfg, tmp, dest, timeout=300)
+            finally: remote.shell(cfg, f"rm -f {tmp}", timeout=30)
+        ok = res.returncode == 0 and dest.exists()
+        return {"container_path": SNAPSHOT_TRACE_PATH, "copied": ok, "path": str(dest) if ok else None, "bytes": dest.stat().st_size if ok else None, "host": "server", "error": None if ok else remote.redact(cfg, (res.stderr or res.stdout).strip()[:300])}
+    res = remote.shell(cfg, f"docker cp {cfg.gameserver_container}:{SNAPSHOT_TRACE_PATH} "
                                    f"'{util.to_wsl_path(dest)}'", timeout=300)
     ok = res.returncode == 0 and dest.exists()
     return {"container_path": SNAPSHOT_TRACE_PATH, "copied": ok, "path": str(dest) if ok else None,
@@ -181,6 +223,50 @@ def _env_hash(env: dict) -> str:
 
 def ensure(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_restart_gameserver: bool) -> dict:
     """Bring the scratch stack to `env`. Returns a record of what was done (for stack.json)."""
+    if cfg.external:
+        state_path = cfg.runs_root / "stack" / "state-external.json"
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        wanted = _env_hash(env)
+        state = util.read_json(state_path, default={}) or {}
+        shown = {k: ("<lab secret>" if "SECRET" in k else "<stack public host>:" + str(cfg.game_port) if k == "GAMESERVER_PUBLIC_ADDR" else v) for k, v in env.items()}
+        record = {"env": shown, "env_hash": wanted, "actions": [], "server_repo": cfg.stack_remote_dir,
+                  "server_runtime": "docker", "stack_host": remote.describe(cfg)}
+        same = state.get("env_hash") == wanted and state.get("server_repo") == cfg.stack_remote_dir
+        healthy = health(cfg)["ok"] if same else False
+        deploy = remote_deploy_dir(cfg)
+        remote_env = f"{cfg.stack_remote_dir}/backend/deploy/.testlab-extra.env"
+        if healthy and not build:
+            record["actions"].append("reused healthy scratch stack (settings unchanged)")
+        else:
+            remote.write_text(cfg, remote_env, "\n".join(f"{k}={v}" for k, v in sorted(env.items())) + "\n")
+            flags = "" if build else " --no-build"
+            started = util.mono()
+            revision = ""
+            if build and supports_git_revision(cfg):
+                sha = server_head(cfg)
+                if sha:
+                    revision = f"STACK_GIT_REVISION='{sha}' "
+                    record["stamped_revision"] = sha
+            res = remote.shell(cfg, f"cd {deploy} && {revision}STACK_SCRATCH_EXTRA_ENV={shlex.quote(remote_env)} ./stack.sh --scratch up{flags}", timeout=3600)
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_path.write_text(remote.redact(cfg, res.stdout + "\n--- stderr ---\n" + res.stderr), encoding="utf-8")
+            record["actions"].append(f"stack.sh --scratch up{flags} exit={res.returncode} in {util.mono() - started:.1f}s")
+            if res.returncode != 0:
+                raise StackError(f"stack.sh --scratch up failed (exit {res.returncode}); log: {remote.redact(cfg, str(log_path))}")
+            util.write_json(state_path, {"env_hash": wanted, "server_repo": cfg.stack_remote_dir, "env": shown})
+        if force_restart_gameserver:
+            restart_gameserver(cfg)
+            record["actions"].append(f"docker restart {cfg.gameserver_container} (fresh world for this scenario)")
+        ports = [cfg.status_port, cfg.gateway_metrics_port]
+        if "gateway" in cfg.stack_forward.split(","):
+            ports.append(cfg.gateway_port)
+        if "nakama" in cfg.stack_forward.split(","):
+            ports.append(cfg.nakama_port)
+        if not remote.FORWARDS.held:
+            remote.FORWARDS.start(cfg, ports)
+        wait_ready(cfg, env.get("GAMESERVER_MAP_ID", "map_01"), timeout=120)
+        record["health"] = health(cfg)
+        return record
     if cfg.native:
         return ensure_native(cfg, env, build=build, log_path=log_path, force_restart_gameserver=force_restart_gameserver)
     from . import native
@@ -218,7 +304,7 @@ def ensure(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_rest
         cmd = (f"cd '{util.to_wsl_path(cfg.deploy_dir)}' && "
                f"{revision}STACK_SCRATCH_EXTRA_ENV='{util.to_wsl_path(env_file)}' ./stack.sh --scratch up{flags}")
         started = util.mono()
-        res = util.wsl(cfg.wsl_distro, cmd, timeout=3600)
+        res = remote.shell(cfg, cmd, timeout=3600)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         log_path.write_text(res.stdout + "\n--- stderr ---\n" + res.stderr, encoding="utf-8")
         record["actions"].append(f"stack.sh --scratch up{flags} exit={res.returncode} in {util.mono() - started:.1f}s"
@@ -249,13 +335,19 @@ def wait_port_free(port: int, timeout: float) -> None:
 
 def check_scenario_supported(cfg: LabConfig, sc: dict) -> None:
     """A native server has no container network namespace: packet impairment (tc netem) cannot shape it."""
-    if cfg.native and any(d.get("kind") == "netem" for d in sc.get("disruptions") or []):
+    if (cfg.native or cfg.external) and any(d.get("kind") == "netem" for d in sc.get("disruptions") or []):
+        if cfg.external:
+            raise StackError("netem shapes the local WSL container namespace and cannot be used with an external stack")
         raise StackError("netem shapes the game server container's network namespace; it cannot shape a native "
                          "Windows process. Run packet-impairment scenarios with --server-mode docker.")
 
 
 def health_backing(cfg: LabConfig) -> bool:
     """Nakama, the gateway port and Redis answer (the game server is not part of this)."""
+    if cfg.external:
+        nakama = remote.shell(cfg, f"curl -s -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{cfg.nakama_port}/healthcheck", timeout=10)
+        gateway = remote.shell(cfg, f"timeout 3 bash -c {shlex.quote(f'</dev/tcp/127.0.0.1/{cfg.gateway_port}>')}", timeout=10)
+        return nakama.stdout.strip() == "200" and gateway.returncode == 0 and bool(redis_cli(cfg, "ping"))
     nakama_code, _ = util.http_get(f"http://127.0.0.1:{cfg.nakama_port}/healthcheck", timeout=2)
     return nakama_code == 200 and _port_open(cfg.gateway_port) and bool(redis_cli(cfg, "ping"))
 
@@ -283,14 +375,14 @@ def build_backing_images(cfg: LabConfig, env: dict, log_path: Path) -> None:
     gateway_image = (services.get("gateway") or {}).get("image") or "rpg-mmo/gateway:dev"
     nakama_version = nakama_plugin_version(services)
     # A running nakama holds the plugin file open on Windows-backed mounts: stop it first (as stack.sh does).
-    util.wsl(cfg.wsl_distro, native.compose_cmd(cfg, "stop nakama") + " >/dev/null 2>&1 || true", timeout=300)
+    remote.shell(cfg, native.compose_cmd(cfg, "stop nakama") + " >/dev/null 2>&1 || true", timeout=300)
     steps = [
         ("nakama plugin", f"{deploy}mkdir -p modules && DOCKER_BUILDKIT=1 docker build -f nakama-plugin.Dockerfile "
                           f"--build-arg 'NAKAMA_VERSION={nakama_version}' --target export --output type=local,dest=modules .."),
         ("gateway image", f"{deploy}docker build -f docker/Dockerfile.gateway -t '{gateway_image}' .."),
     ]
     for name, cmd in steps:
-        res = util.wsl(cfg.wsl_distro, cmd, timeout=3600)
+        res = remote.shell(cfg, cmd, timeout=3600)
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(f"\n--- build {name} ---\n" + res.stdout + "\n" + res.stderr)
         if res.returncode != 0:
@@ -334,7 +426,7 @@ def ensure_native(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, for
         started = util.mono()
         # `ps` writes .env.scratch (with the extra env) and starts nothing. `stack.sh up` is never used here:
         # it ends in `dc up -d` for the WHOLE project, which would start the container game server.
-        res = util.wsl(cfg.wsl_distro, f"{deploy}{extra}./stack.sh --scratch --no-build ps", timeout=300)
+        res = remote.shell(cfg, f"{deploy}{extra}./stack.sh --scratch --no-build ps", timeout=300)
         log_path.write_text(res.stdout + "\n--- stderr ---\n" + res.stderr, encoding="utf-8")
         if res.returncode != 0:
             raise StackError(f"stack.sh --scratch failed (exit {res.returncode}); log: {log_path}")
@@ -343,7 +435,7 @@ def ensure_native(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, for
             record["actions"].append(f"built the Nakama plugin and gateway image (no full-stack up) "
                                      f"in {util.mono() - started:.1f}s")
         services = [n for n in (native.compose_config(cfg).get("services") or {}) if n != native.SERVICE]
-        res = util.wsl(cfg.wsl_distro, native.compose_cmd(cfg, "up -d " + " ".join(services)), timeout=900)
+        res = remote.shell(cfg, native.compose_cmd(cfg, "up -d " + " ".join(services)), timeout=900)
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write("\n--- compose up (no game server) ---\n" + res.stdout + "\n" + res.stderr)
         if res.returncode != 0:
@@ -370,7 +462,7 @@ def ensure_native(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, for
         # No container game server may serve this stack, or hold the ports of the native one.
         assert_scratch_name(cfg, cfg.gameserver_container)
         if cfg.gameserver_container in scratch_containers(cfg):
-            util.wsl(cfg.wsl_distro, f"docker rm -f {cfg.gameserver_container}", timeout=120)
+            remote.shell(cfg, f"docker rm -f {cfg.gameserver_container}", timeout=120)
             record["actions"].append(f"removed scratch container {cfg.gameserver_container}")
         wait_port_free(cfg.status_port, timeout=60)
         redis_cli(cfg, f"del servers:id:{server_id}")
@@ -395,6 +487,10 @@ def check_nakama_module(cfg: LabConfig, build: bool) -> None:
     20261022T174703Z-S09-ierj to this). Fail fast instead."""
     if build:
         return
+    if cfg.external:
+        if remote.shell(cfg, f"test -f {remote_deploy_dir(cfg)}/{NAKAMA_MODULE}", timeout=30).returncode != 0 and not build:
+            raise StackError("remote Nakama module is missing; run with --build-server")
+        return
     if not (cfg.deploy_dir / NAKAMA_MODULE).is_file():
         raise StackError(f"{cfg.deploy_dir / NAKAMA_MODULE} is missing: this server worktree has never been built "
                          "with the stack, so Nakama would start without the gateway_token RPC and every join would "
@@ -406,6 +502,8 @@ REVISION_LABEL = "org.opencontainers.image.revision"
 
 def supports_git_revision(cfg: LabConfig) -> bool:
     """stack.sh stamps STACK_GIT_REVISION into the images (rpg-mmo-server 1dc89ed and later)."""
+    if cfg.external:
+        return remote.shell(cfg, f"grep -q STACK_GIT_REVISION {remote_deploy_dir(cfg)}/stack.sh", timeout=30).returncode == 0
     try:
         return "STACK_GIT_REVISION" in (cfg.deploy_dir / "stack.sh").read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -414,6 +512,9 @@ def supports_git_revision(cfg: LabConfig) -> bool:
 
 def server_head(cfg: LabConfig) -> str | None:
     """The server checkout's HEAD (Windows git: the worktree is a Windows path), 40-hex or None."""
+    if cfg.external:
+        out = remote.shell(cfg, f"git -C {shlex.quote(cfg.stack_remote_dir)} rev-parse HEAD", timeout=30).stdout.strip()
+        return out if re.fullmatch(r"[0-9a-f]{40}", out) else None
     import subprocess
     try:
         out = subprocess.run(["git", "-C", str(cfg.server_repo), "rev-parse", "HEAD"], capture_output=True,
@@ -426,7 +527,7 @@ def server_head(cfg: LabConfig) -> str | None:
 def image_revision(cfg: LabConfig) -> str | None:
     """The org.opencontainers.image.revision label of the image the scratch game server runs."""
     assert_scratch_name(cfg, cfg.gameserver_container)
-    res = util.wsl(cfg.wsl_distro, "docker inspect --format '{{ index .Config.Labels \"" + REVISION_LABEL + "\" }}' "
+    res = remote.shell(cfg, "docker inspect --format '{{ index .Config.Labels \"" + REVISION_LABEL + "\" }}' "
                    + cfg.gameserver_container, timeout=60)
     out = res.stdout.strip()
     return out if res.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", out) else None
@@ -438,12 +539,19 @@ def restart_gameserver(cfg: LabConfig) -> None:
         native.restart(cfg)
         return
     assert_scratch_name(cfg, cfg.gameserver_container)
-    res = util.wsl(cfg.wsl_distro, f"docker restart {cfg.gameserver_container}", timeout=120)
+    res = remote.shell(cfg, f"docker restart {cfg.gameserver_container}", timeout=120)
     if res.returncode != 0:
         raise StackError(f"docker restart {cfg.gameserver_container} failed: {res.stderr.strip()[:300]}")
 
 
 def health(cfg: LabConfig) -> dict:
+    if cfg.external:
+        status = remote.shell(cfg, f"curl -fsS http://127.0.0.1:{cfg.status_port}/status", timeout=10)
+        try: data = json.loads(status.stdout)
+        except (ValueError, TypeError): data = None
+        nak = remote.shell(cfg, f"curl -s -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{cfg.nakama_port}/healthcheck", timeout=10)
+        gate = remote.shell(cfg, f"timeout 3 bash -c {shlex.quote(f'</dev/tcp/127.0.0.1/{cfg.gateway_port}>')}", timeout=10)
+        return {"ok": bool(data and data.get("ok")) and nak.stdout.strip() == "200" and gate.returncode == 0, "status_ok": bool(data and data.get("ok")), "nakama": int(nak.stdout.strip()) if nak.stdout.strip().isdigit() else 0, "gateway_port_open": gate.returncode == 0, "host": "server"}
     status = util.http_json(cfg.status_url, timeout=2)
     nakama_code, _ = util.http_get(f"http://127.0.0.1:{cfg.nakama_port}/healthcheck", timeout=2)
     ok = bool(status and status.get("ok")) and nakama_code == 200 and _port_open(cfg.gateway_port)
@@ -471,7 +579,7 @@ def wait_ready(cfg: LabConfig, map_id: str, timeout: float) -> None:
 
 def redis_cli(cfg: LabConfig, args: str) -> list[str]:
     assert_scratch_name(cfg, cfg.redis_container)
-    res = util.wsl(cfg.wsl_distro,
+    res = remote.shell(cfg,
                    f"docker exec {cfg.redis_container} sh -c 'redis-cli ${{REDIS_PASSWORD:+-a \"$REDIS_PASSWORD\"}} "
                    f"--no-auth-warning {args}'", timeout=30)
     if res.returncode != 0:
@@ -565,7 +673,7 @@ def server_stats(cfg: LabConfig) -> dict | None:
 def docker_stats(cfg: LabConfig) -> dict | None:
     """CPU% and memory of the scratch game server container."""
     assert_scratch_name(cfg, cfg.gameserver_container)
-    res = util.wsl(cfg.wsl_distro,
+    res = remote.shell(cfg,
                    f"docker stats --no-stream --format '{{{{.CPUPerc}}}}\t{{{{.MemUsage}}}}' {cfg.gameserver_container}",
                    timeout=30)
     if res.returncode != 0 or "\t" not in res.stdout:
@@ -595,6 +703,14 @@ def down(cfg: LabConfig) -> str:
     """Stop the scratch stack (`stack.sh --scratch down`: compose project rpg-mmo-scratch only)."""
     for name in (cfg.gameserver_container, cfg.redis_container):
         assert_scratch_name(cfg, name)
+    if cfg.external:
+        remote.FORWARDS.stop()
+        deploy = remote_deploy_dir(cfg)
+        res = remote.shell(cfg, f"cd {deploy} && ./stack.sh --scratch down", timeout=600)
+        remote.shell(cfg, f"rm -f {deploy}/.testlab-extra.env", timeout=30)
+        state = cfg.runs_root / "stack" / "state-external.json"
+        if res.returncode == 0 and state.exists(): state.unlink()
+        return f"stack.sh --scratch down exit={res.returncode}"
     from . import native
     # The backing stack is brought down even when the native server cannot be stopped; the failure is raised after.
     note = stop_error = None
@@ -602,7 +718,7 @@ def down(cfg: LabConfig) -> str:
         note = native.stop(cfg)
     except Exception as exc:
         stop_error = f"{type(exc).__name__}: {exc}"
-    res = util.wsl(cfg.wsl_distro, f"cd '{util.to_wsl_path(cfg.deploy_dir)}' && ./stack.sh --scratch down", timeout=600)
+    res = remote.shell(cfg, f"cd '{util.to_wsl_path(cfg.deploy_dir)}' && ./stack.sh --scratch down", timeout=600)
     # The state file says which settings the running stack has; a stopped stack has none.
     state = cfg.runs_root / "stack" / "state.json"
     if res.returncode == 0 and state.exists():
