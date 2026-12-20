@@ -271,6 +271,11 @@ CHECK_DEFAULTS = [
      f"build tools > {hostguard.G4_BUILD_PCT} %, MsMpEng > {hostguard.G4_AV_PCT} % of host for {hostguard.G4_CONSECUTIVE}",
      f"{POLICY}: provisional; T62 pre-soak load was 51 %, MsMpEng 105 CPU-s per 30 s"),
     ("host_guard G5", "blind guard", f"> {hostguard.G5_MISSED_INTERVALS} missed intervals of {hostguard.INTERVAL_S:.0f} s (+1 s)", POLICY),
+    ("host_guard G5 (`--client-host-no-anydesk`)", "blind guard, AnyDesk log part",
+     "with the flag the blind-log event (no readable `ad.trace`) does not fire G5 and is recorded under `not_applicable` as "
+     "attested with the reason; sample gaps still fire G5; G1-G3 stay active",
+     f"{POLICY}: an attestation, not a measurement; the preflight refuses to start unless no AnyDesk process, service or "
+     "install path exists on the client host"),
     ("host_guard G6", "server clock-rate step",
      f"> {hostguard.G6_RATE_DEVIATION_PCT:.0f}% from run-median current_tick / harness-second, net over sliding windows of >= "
      f"{hostguard.G6_SUSTAINED_S:.0f} s (whole intervals), in {hostguard.G6_MIN_WINDOWS} consecutive same-sign windows; "
@@ -282,7 +287,7 @@ CHECK_DEFAULTS = [
     ("preflight P1", "no session now", f"no `--backend`, no session event or connection entry in the last {hostguard.PRE_QUIET_S:.0f} s", POLICY),
     ("preflight P2", "AnyDesk residents idle", f"mean CPU < {hostguard.ANYDESK_IDLE_MAX_PCT} % and max < {hostguard.G3_THRESHOLD_CAP_PCT} % (the G3 cap) of host over a {hostguard.PRE_SAMPLE_S:.0f} s sample",
      f"{POLICY}: observed idle mean 0.03 %, max 0.13 %"),
-    ("preflight P3", "no ACTIVE agent", f"`working` agent with live terminal blocks; zero live terminals with `none`/`dead` verdict is reported STALE; supervised workers are SETTLED only when `workerState` is in {sorted(hostguard.SETTLED_WORKER_STATES)} and `dispatchStatus` is in {sorted(hostguard.SETTLED_DISPATCH_STATUSES)}. A settled worker with live liveness, or an abandoned worker with liveness other than exited, blocks as ACTIVE-UNVERIFIED when its normalized workspace is absent from worktree ps. Other SETTLED workers are summarized by task and terminal state; full rows stay in measured evidence. Wrongly typed fields are ACTIVE. A live worktree agent blocks even if its dispatch is SETTLED. Unavailable worker-list fails closed. `--allow-agent` matches path/worktree identity; repeatable `--allow-dispatch` matches an exact dispatch id. Unmatched entries fail and resolution is recorded.", POLICY),
+    ("preflight P3", "no ACTIVE agent", f"`working` agent with live terminal blocks; zero live terminals with `none`/`dead` verdict is reported STALE; supervised workers are SETTLED only when `workerState` is in {sorted(hostguard.SETTLED_WORKER_STATES)} and `dispatchStatus` is in {sorted(hostguard.SETTLED_DISPATCH_STATUSES)}. A settled worker with live liveness, or an abandoned worker with liveness other than exited, blocks as ACTIVE-UNVERIFIED when its normalized workspace is absent from worktree ps. An `abandoned` or `failed` worker with `terminalState` `retained` and liveness `unverifiable` is SETTLED only when its `agentTerminalHandle` is absent from a successful, complete `orca terminal list --json` inventory (no truncation, `totalCount` equals the rows, no duplicate handle, no omitted host) and no process of its worktree is live in worktree ps; otherwise it is ACTIVE-UNVERIFIED (fail closed) and the row records the handle, inventory size and timestamp. Other SETTLED workers are summarized by task and terminal state; full rows stay in measured evidence. Wrongly typed fields are ACTIVE. A live worktree agent blocks even if its dispatch is SETTLED. Unavailable worker-list fails closed. `--allow-agent` matches path/worktree identity; repeatable `--allow-dispatch` matches an exact dispatch id. Unmatched entries fail and resolution is recorded.", POLICY),
     ("preflight P4", "no heavy foreign process", f"build-tool mean <= {hostguard.P4_FOREIGN_PCT} %, MsMpEng mean < {hostguard.G4_AV_PCT} %", POLICY),
     ("preflight P5", "host CPU", f"refuse above {hostguard.P5_REFUSE_PCT} % mean, flag shared-host above {hostguard.P5_SHARED_PCT} %",
      f"{POLICY}: idle baseline mean 15.8 %, p95 33 %"),
@@ -297,6 +302,11 @@ CHECK_DEFAULTS = [
      "host; never PASS, does not fail the preflight",
      f"{POLICY}: an attestation, not a measurement; external stack only, a reason is required, and a measured P3 still applies "
      "whenever the inventory can be read"),
+    ("preflight P1/P2 (`--client-host-no-anydesk`)", "client host has no AnyDesk",
+     "NOT_APPLICABLE with `attested: true` and the operator's reason, only when no AnyDesk process, service or install path "
+     "exists; otherwise P1 and P2 FAIL and the run refuses to start; never PASS",
+     f"{POLICY}: an attestation the lab verifies, not a measurement; a reason is required, local and external stacks, and the "
+     "measured values stay in the row as `measured_detail`"),
     ("preflight P7", "window announced", "the user named start time and length (`--window-announced`)", f"{POLICY}: runbook step, out of band"),
     ("delivery KCP class", "after_rows", 4, f"{POLICY}: rows after tick b where a retransmission burst lands "
                                             "(T06 sfj5 s 738: 3 -> 40 in the next rows)"),

@@ -3585,6 +3585,259 @@ class ChurnTests(unittest.TestCase):
         self.assertIn("rawprobe.ndjson", provenance.MANIFEST_FILES)
 
 
+class RetainedWorkerAndAnyDeskTests(unittest.TestCase):
+    @staticmethod
+    def inventory(rows=()):
+        return {"ok": True, "result": {"terminals": list(rows), "totalCount": len(rows), "truncated": False,
+                                       "hostScope": {"omittedHostIds": []}}}
+
+    @staticmethod
+    def worker(**updates):
+        return {"dispatchId": "ctx-retained", "workerState": "abandoned", "dispatchStatus": "failed",
+                "terminalState": "retained", "agentTerminalHandle": "term-gone",
+                "resource": {"terminalHandle": "term-gone", "worktreeId": "host::C:/old/worker"},
+                "projection": {"workspace": {"id": "host::C:/old/worker"},
+                               "liveness": {"verdict": "unverifiable"}}, **updates}
+
+    def preflight(self, workers=(), inventory=None, ps=None, **kw):
+        from lab import hostguard
+        return hostguard.preflight(
+            orca_ps=lambda: ps if ps is not None else {"result": {"worktrees": []}},
+            orca_workers=lambda: {"result": {"workers": list(workers)}}, orca_terminals=lambda: inventory,
+            sampler=lambda _: [{"epoch": 1, "ad_cpu": 0, "cpu": 10, "groups": {"build": 0, "av": 0}}],
+            processes=lambda: [], paths=hostguard.AnyDeskPaths(None, None), wsl_uptime=lambda: 3600,
+            include_p7=False, **kw)
+
+    def p3(self, worker=None, **kw):
+        return next(r for r in self.preflight([self.worker() if worker is None else worker], **kw)["rows"]
+                    if r["id"] == "P3")
+
+    def test_retained_absent_terminal_settles_abandoned_and_failed_with_evidence(self):
+        for state in ("abandoned", "failed"):
+            with self.subTest(state=state):
+                row = self.p3(self.worker(workerState=state), inventory=self.inventory())
+                self.assertEqual(row["status"], "PASS")
+                agent = row["measured"]["agents"][0]
+                self.assertEqual(agent["activity"], "SETTLED")
+                evidence = agent["terminalInventory"]
+                self.assertEqual(evidence["handle"], "term-gone")
+                self.assertEqual(evidence["inventory_size"], 0)
+                self.assertTrue(evidence["checked_at"])
+                self.assertFalse(evidence["present"])
+                self.assertFalse(evidence["worktree_live_in_ps"])
+                self.assertEqual(evidence, agent["supervisedWorkers"][0]["terminalInventory"])
+                self.assertIn("retained-unverifiable SETTLED by terminal inventory: 1", row["detail"])
+                self.assertTrue(row["measured"]["terminal_inventory"]["complete"])
+
+    def test_retained_present_terminal_blocks_even_when_exited(self):
+        for verdict in ("live", "exited"):
+            row = self.p3(inventory=self.inventory([{"handle": "term-gone", "verdict": verdict}]))
+            self.assertEqual(row["status"], "FAIL")
+            agent = row["measured"]["agents"][0]
+            self.assertEqual(agent["activity"], "ACTIVE-UNVERIFIED")
+            self.assertTrue(agent["terminalInventory"]["present"])
+            self.assertIn(f"verdict={verdict}", agent["reason"])
+            self.assertIn("term-gone", row["detail"])
+
+    def test_retained_incomplete_and_malformed_inventories_fail_closed(self):
+        bad = [None, {"ok": False, "error": "offline"}, {"result": {}},
+               self.inventory([{}]), self.inventory([None]),
+               self.inventory([{"handle": "same"}, {"handle": "same"}])]
+        for key, value in (("truncated", True), ("totalCount", 1), ("totalCount", False),
+                           ("hostScope", None), ("hostScope", {"omittedHostIds": ["remote"]})):
+            data = self.inventory()
+            data["result"][key] = value
+            bad.append(data)
+        for data in bad:
+            with self.subTest(data=data):
+                row = self.p3(inventory=data)
+                self.assertEqual(row["status"], "FAIL")
+                agent = row["measured"]["agents"][0]
+                self.assertEqual(agent["activity"], "ACTIVE-UNVERIFIED")
+                self.assertIn("terminal inventory unavailable or incomplete", agent["reason"])
+
+    def test_retained_malformed_handle_and_workspace_fail_closed(self):
+        workers = [self.worker(agentTerminalHandle=v) for v in (None, "", " ", 42, [])]
+        missing = self.worker()
+        del missing["agentTerminalHandle"]
+        workers += [missing, self.worker(resource={"terminalHandle": "other"}),
+                    self.worker(resource=[]),
+                    self.worker(resource={"terminalHandle": 42}),
+                    self.worker(projection={"workspace": {"id": ""}, "liveness": {"verdict": "unverifiable"}}),
+                    self.worker(resource={}, projection={"liveness": {"verdict": "unverifiable"}})]
+        for worker in workers:
+            with self.subTest(worker=worker):
+                row = self.p3(worker, inventory=self.inventory())
+                self.assertEqual(row["status"], "FAIL")
+                self.assertEqual(row["measured"]["agents"][0]["activity"], "ACTIVE-UNVERIFIED")
+
+    def test_retained_live_ps_blocks_and_dispatch_exception_still_works(self):
+        for fields in ({"liveTerminalCount": 1}, {"agents": [{"state": "working"}]},
+                       {"terminalVerdict": "live"}, {"liveTerminalCount": "0"}):
+            ps = {"result": {"worktrees": [{"path": "C:\\old\\worker", "liveTerminalCount": 0,
+                                            "agents": [], **fields}]}}
+            row = self.p3(inventory=self.inventory(), ps=ps)
+            self.assertEqual(row["status"], "FAIL")
+            self.assertEqual(row["measured"]["agents"][-1]["activity"], "ACTIVE-UNVERIFIED")
+        allowed = self.p3(inventory=None, allow_dispatches=("ctx-retained",))
+        self.assertEqual(allowed["status"], "PASS")
+        self.assertTrue(allowed["measured"]["agents"][0]["allowed"])
+
+    def test_other_worker_rules_unchanged(self):
+        for updates, expected in (({"terminalState": "released", "projection": {
+                "workspace": {"id": "host::C:/old/worker"}, "liveness": {"verdict": "exited"}}}, "SETTLED"),
+                ({"terminalState": "released"}, "ACTIVE-UNVERIFIED"), ({"workerState": "succeeded"}, "SETTLED")):
+            row = self.p3(self.worker(**updates))
+            self.assertEqual(row["measured"]["agents"][0]["activity"], expected)
+
+    def test_terminal_inventory_read_once_only_with_worker_inventory(self):
+        from lab import hostguard
+        from unittest import mock
+        inventory = mock.Mock(return_value=self.inventory())
+        with mock.patch.object(hostguard, "_orca_command", return_value=None):
+            hostguard.preflight(orca_ps=lambda: None, orca_workers=lambda: None, orca_terminals=inventory,
+                                sampler=lambda _: [], processes=lambda: [], wsl_uptime=lambda: None,
+                                paths=hostguard.AnyDeskPaths(None, None))
+        inventory.assert_not_called()
+        # The real preflight call, rather than a pure worker helper, owns the inventory read.
+        with mock.patch.object(hostguard, "_orca_command", return_value=None):
+            hostguard.preflight(orca_ps=lambda: None, orca_workers=lambda: {"result": {"workers": []}},
+                                orca_terminals=inventory, sampler=lambda _: [], processes=lambda: [],
+                                wsl_uptime=lambda: None, paths=hostguard.AnyDeskPaths(None, None))
+        inventory.assert_called_once_with()
+
+    def test_anydesk_attestation_requires_verified_absence(self):
+        from lab import hostguard
+        absent = {"absent": True, "processes": [], "services": [], "paths": [], "errors": []}
+        result = self.preflight(client_host_no_anydesk="client has no AnyDesk", anydesk_presence=lambda **_: absent)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["anydesk_absence"]["attested"])
+        for row in result["rows"][:2]:
+            self.assertEqual(row["status"], "NOT_APPLICABLE")
+            self.assertTrue(row["attested"])
+            self.assertEqual(row["reason"], "client has no AnyDesk")
+            self.assertIn("measured_detail", row)
+        for field, value in (("processes", [123]), ("services", ["AnyDesk"]), ("paths", ["C:/AnyDesk"]),
+                             ("errors", ["service query unavailable"])):
+            present = {**absent, "absent": False, field: value}
+            result = self.preflight(client_host_no_anydesk="absent", anydesk_presence=lambda **_: present)
+            self.assertFalse(result["ok"])
+            self.assertEqual([r["status"] for r in result["rows"][:2]], ["FAIL", "FAIL"])
+            with self.assertRaises(RuntimeError):
+                hostguard.enforce(result)
+        with self.assertRaisesRegex(ValueError, "needs a reason"):
+            self.preflight(client_host_no_anydesk=" ")
+        self.assertEqual([r["status"] for r in self.preflight()["rows"][:2]], ["PASS", "PASS"])
+
+    def test_anydesk_presence_process_service_paths_and_errors(self):
+        from lab import hostguard
+        from unittest import mock
+        with mock.patch.object(util, "IS_WINDOWS", True), tempfile.TemporaryDirectory() as temp:
+            empty = lambda: []
+            args = {"env": {}, "processes": empty, "services": empty, "paths": hostguard.AnyDeskPaths(None, None)}
+            self.assertTrue(hostguard.anydesk_presence(**args)["absent"])
+            for extra in ({"processes": lambda: [{"pid": 12}]}, {"processes": lambda: None},
+                          {"services": lambda: ["AnyDesk"]}, {"services": lambda: None}):
+                self.assertFalse(hostguard.anydesk_presence(**{**args, **extra})["absent"])
+            install = Path(temp) / "AnyDesk"
+            install.mkdir()
+            for key in ("ProgramFiles", "ProgramFiles(x86)", "PROGRAMDATA", "APPDATA", "LOCALAPPDATA"):
+                result = hostguard.anydesk_presence(**{**args, "env": {key: temp}})
+                self.assertFalse(result["absent"])
+                self.assertIn(str(install), result["paths"])
+            log = Path(temp) / "ad.trace"
+            log.touch()
+            self.assertFalse(hostguard.anydesk_presence(**{**args, "paths": hostguard.AnyDeskPaths(log, None)})["absent"])
+            with mock.patch.object(Path, "stat", side_effect=PermissionError("denied")):
+                self.assertTrue(hostguard.anydesk_presence(**{**args, "paths": hostguard.AnyDeskPaths(log, None)})["errors"])
+        with mock.patch.object(util, "IS_WINDOWS", False):
+            self.assertFalse(hostguard.anydesk_presence()["absent"])
+
+    def test_no_anydesk_suppresses_only_log_blindness(self):
+        from lab import hostguard
+        from unittest import mock
+        rows = [{"epoch": t, "ad": [], "ad_cpu": 0, "groups": {}} for t in range(0, 61, 5)]
+        events = [{"type": "log_blind", "epoch": 10, "ts": hostguard.iso_utc(10)}]
+        self.assertEqual([r["id"] for r in hostguard.evaluate(rows, events, (0, 60))["fired"]], ["G5"])
+        result = hostguard.evaluate(rows, events, (0, 60), no_anydesk="absent")
+        self.assertEqual(result["fired"], [])
+        self.assertEqual(result["not_applicable"], [{"id": "G5", "part": "anydesk_log", "attested": True, "reason": "absent"}])
+        gap = hostguard.evaluate(rows[:1], events, (0, 60), no_anydesk="absent")
+        self.assertIn("G5", [r["id"] for r in gap["fired"]])
+        contaminated = copy.deepcopy(rows)
+        contaminated[1]["ad"] = [{"pid": 9, "role": "backend"}]
+        self.assertIn("G1", [r["id"] for r in hostguard.evaluate(contaminated, [], (0, 60), no_anydesk="absent")["fired"]])
+        with tempfile.TemporaryDirectory() as temp:
+            for reason, count in ((None, 1), ("absent", 0)):
+                guard = hostguard.HostGuard(Path(temp), paths=hostguard.AnyDeskPaths(None, None), no_anydesk=reason)
+                with mock.patch.object(hostguard.AnyDeskPaths, "discover", return_value=hostguard.AnyDeskPaths(None, None)):
+                    guard._poll_ad({})
+                self.assertEqual(guard.events, count)
+                self.assertEqual(guard.summary()["no_anydesk"], reason)
+            log = Path(temp) / "new-ad.trace"
+            guard = hostguard.HostGuard(Path(temp), paths=hostguard.AnyDeskPaths(log, None), no_anydesk="absent")
+            holder = {}
+            guard._poll_ad(holder)
+            self.assertEqual(guard.events, 0)
+            log.write_bytes(b"   info 2026-10-24 18:12:20.100       lsvc  14696  17760   12 "
+                            b"anynet.any_socket - Accept request from 0000000001 (via relay).\n")
+            guard._poll_ad(holder)
+            self.assertGreater(guard.events, 0)
+
+    def test_anydesk_queries_fail_closed_on_errors(self):
+        from lab import hostguard
+        from unittest import mock
+        from types import SimpleNamespace
+        with mock.patch.object(util, "IS_WINDOWS", True):
+            for result in (SimpleNamespace(returncode=1, stdout=""), SimpleNamespace(returncode=0, stdout="bad json")):
+                with mock.patch.object(hostguard.subprocess, "run", return_value=result):
+                    self.assertIsNone(hostguard.anydesk_processes(strict=True))
+                    self.assertIsNone(hostguard.anydesk_services())
+            with mock.patch.object(hostguard.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="")):
+                self.assertEqual(hostguard.anydesk_processes(strict=True), [])
+                self.assertEqual(hostguard.anydesk_services(), [])
+
+    def test_runner_checks_absence_before_starting_an_ordinary_scenario(self):
+        from lab import runner, stack
+        from unittest import mock
+        helper = CleanupTests()
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                cfg, _ = helper._patched_run(temp, None)
+                presence = {"absent": False, "processes": [42], "services": [], "paths": [], "errors": []}
+                with mock.patch.object(runner.hostguard, "anydesk_presence", return_value=presence):
+                    result = runner.run(cfg, "S01", quiet=True, client_host_no_anydesk="no install")
+                self.assertIn("--client-host-no-anydesk refused", result["harness_error"])
+                stack.ensure.assert_not_called()
+                meta = helper._run_json(cfg)["host_guard"]
+                self.assertEqual(meta["no_anydesk"], {"reason": "no install", "attested": True})
+                self.assertFalse(meta["anydesk_absence"]["absent"])
+        finally:
+            helper.doCleanups()
+
+    def test_no_anydesk_analysis_and_cli_forward_reason(self):
+        from unittest import mock
+        import importlib.util
+        from lab import hostguard
+        spec = importlib.util.spec_from_file_location("testlab_cli_no_anydesk", Path(__file__).resolve().parents[1] / "testlab.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        for argv, command in ((["run", "S01"], "cmd_run"), (["suite", "smoke"], "cmd_suite"),
+                              (["sweep", "S01", "--levels", "1"], "cmd_sweep"), (["preflight-soak"], "cmd_preflight_soak")):
+            with mock.patch.object(cli, command, return_value=0) as run:
+                self.assertEqual(cli.main(argv + ["--client-host-no-anydesk", "no install"]), 0)
+                self.assertEqual(cli._client_host_no_anydesk(run.call_args.args[0]), "no install")
+        with self.assertRaisesRegex(ValueError, "needs a reason"):
+            cli._client_host_no_anydesk(type("Args", (), {"client_host_no_anydesk": " "})())
+        ev = _ev()
+        ev["meta"]["host_guard"] = {"window_epoch": [0, 10], "no_anydesk": {"reason": "no install"}}
+        ev["hostguard"] = {"samples": [{"epoch": 0}, {"epoch": 5}, {"epoch": 10}]}
+        with mock.patch.object(hostguard, "evaluate", wraps=hostguard.evaluate) as evaluate:
+            result = analyze.check_host_guard(ev, {})
+        self.assertEqual(evaluate.call_args.kwargs["no_anydesk"], "no install")
+        self.assertEqual(result["detail"]["guard_not_applicable"][0]["reason"], "no install")
+
+
 class HostGuardTests(unittest.TestCase):
     def test_orca_worker_list_reads_all_pages_or_fails_closed(self):
         from lab import hostguard
@@ -3594,7 +3847,7 @@ class HostGuardTests(unittest.TestCase):
             return SimpleNamespace(stdout=json.dumps(value))
 
         def p3_for(inventory):
-            outcome = hostguard.preflight(
+            outcome = hostguard.preflight(orca_terminals=lambda: None,
                 sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0,
                                     "groups": {"build": 0.0, "av": 0.0}}],
                 processes=lambda: [], orca_ps=lambda: {"result": {"worktrees": []}},
@@ -3684,7 +3937,7 @@ class HostGuardTests(unittest.TestCase):
             inventory = hostguard._orca_workers()
         self.assertFalse(hostguard._workers_available(inventory))
         self.assertIn(reason, inventory["error"])
-        outcome = hostguard.preflight(
+        outcome = hostguard.preflight(orca_terminals=lambda: None,
             sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0,
                                 "groups": {"build": 0.0, "av": 0.0}}],
             processes=lambda: [], orca_ps=lambda: {"result": {"worktrees": []}},
@@ -3732,7 +3985,7 @@ class HostGuardTests(unittest.TestCase):
         self.assertEqual(len([w for w in fixture["result"]["worktrees"] if w["displayName"] == "main"]), 3)
         _, refusal = hostguard.working_agents(fixture, ("main",))
         self.assertIn("ambiguous displayName", refusal["errors"][0])
-        fixture_result = hostguard.preflight(sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0,
+        fixture_result = hostguard.preflight(orca_terminals=lambda: None, sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0,
                             "groups": {"build": 0.0, "av": 0.0}}], processes=lambda: [], orca_ps=lambda: fixture,
                             orca_workers=lambda: {"result": {"workers": []}}, wsl_uptime=lambda: 3600.0,
                             paths=hostguard.AnyDeskPaths(None, None), announced="test", include_p7=False,
@@ -3753,7 +4006,7 @@ class HostGuardTests(unittest.TestCase):
         stale, _ = hostguard.working_agents({"result": {"worktrees": [{**row, "liveTerminalCount": 0,
                                              "terminalVerdict": "none"}]}})
         self.assertEqual(stale[0]["activity"], "STALE")
-        stale_result = hostguard.preflight(sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0,
+        stale_result = hostguard.preflight(orca_terminals=lambda: None, sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0,
                             "groups": {"build": 0.0, "av": 0.0}}], processes=lambda: [],
                             orca_ps=lambda: {"result": {"worktrees": [{**row, "liveTerminalCount": 0,
                                                         "terminalVerdict": "dead"}]}},
@@ -3798,7 +4051,7 @@ class HostGuardTests(unittest.TestCase):
         for invalid_dispatch in (12, True, [], {}, ""):
             malformed_dispatch = {**worker, "workerState": "succeeded", "dispatchStatus": "completed",
                                   "dispatchId": invalid_dispatch}
-            outcome = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+            outcome = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
                 orca_workers=lambda: {"result": {"workers": [malformed_dispatch]}},
                 sampler=lambda _: [{"first": True, "ad_cpu": 0.0, "cpu": 10.0, "groups": {"build": 0.0, "av": 0.0}}],
                 processes=lambda: [], wsl_uptime=lambda: 3600.0, paths=hostguard.AnyDeskPaths(None, None),
@@ -3820,14 +4073,14 @@ class HostGuardTests(unittest.TestCase):
         common = {"sampler": lambda _: quiet, "processes": empty_processes,
                   "wsl_uptime": lambda: 3600.0, "paths": hostguard.AnyDeskPaths(None, None),
                   "announced": "test", "include_p7": False}
-        blocked = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        blocked = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
                     orca_workers=lambda: {"result": {"workers": [worker]}}, **common)
         p3 = next(r for r in blocked["rows"] if r["id"] == "P3")
         self.assertEqual(p3["status"], "FAIL")
         self.assertIn("ctx-fixture", p3["detail"])
         retained_worker = {**worker, "terminalState": "retained", "workerState": "succeeded", "dispatchStatus": "completed",
                            "resource": {"retainedReason": "user_takeover"}}
-        retained_result = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        retained_result = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [retained_worker]}}, **common)
         retained_p3 = next(r for r in retained_result["rows"] if r["id"] == "P3")
         self.assertEqual(retained_p3["status"], "FAIL")
@@ -3835,7 +4088,7 @@ class HostGuardTests(unittest.TestCase):
         self.assertIn("ctx-fixture", retained_p3["detail"])
         unverifiable_retained = {**retained_worker, "projection": {"workspace": {"id": "host::C:/outside/worker"},
                                                                      "liveness": {"verdict": "unverifiable"}}}
-        settled_result = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        settled_result = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [unverifiable_retained]}}, **common)
         settled_p3 = next(r for r in settled_result["rows"] if r["id"] == "P3")
         self.assertEqual(settled_p3["status"], "PASS")
@@ -3866,7 +4119,7 @@ class HostGuardTests(unittest.TestCase):
         wsl_deciding_ps = {"result": {"worktrees": [{"path": "//wsl.localhost/Ubuntu/repo/wt",
             "liveTerminalCount": 1, "terminalVerdict": "live", "agents": [{"state": "working"}]}]}}
         self.assertEqual(hostguard._live_supervised_workers({"result": {"workers": [abandoned_unverifiable]}}, {},
-                         wsl_deciding_ps)[0]["activity"], "SETTLED")
+                         wsl_deciding_ps)[0]["activity"], "ACTIVE-UNVERIFIED")
         self.assertEqual(hostguard._live_supervised_workers({"result": {"workers": [
             {**abandoned_unverifiable, "projection": {"workspace": {"id": "host::/repo/wt"},
                 "liveness": {"verdict": "exited"}}}]}}, {}, {"result": {"worktrees": []}})[0]["activity"], "SETTLED")
@@ -3898,22 +4151,22 @@ class HostGuardTests(unittest.TestCase):
         duplicate_ps = {"result": {"worktrees": [{"repo": "outside", "displayName": "worker",
             "path": "C:/outside/worker", "worktreeId": "wid", "liveTerminalCount": 1,
             "terminalVerdict": "live", "agents": [{"state": "working", "agentType": "claude"}]}]}}
-        settled_working_ps = hostguard.preflight(orca_ps=lambda: duplicate_ps,
+        settled_working_ps = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: duplicate_ps,
             orca_workers=lambda: {"result": {"workers": [retained_worker]}}, **common)
         self.assertEqual(next(r for r in settled_working_ps["rows"] if r["id"] == "P3")["status"], "FAIL")
-        deduped = hostguard.preflight(orca_ps=lambda: duplicate_ps,
+        deduped = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: duplicate_ps,
                     orca_workers=lambda: {"result": {"workers": [worker]}}, **common)
         deduped_entries = next(r for r in deduped["rows"] if r["id"] == "P3")["measured"]["agents"]
         self.assertEqual(len(deduped_entries), 1)
         self.assertIn("working agent with live supervised worker", deduped_entries[0]["reason"])
-        worker_only_allow = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        worker_only_allow = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [worker]}}, allow_agents=("C:/outside/worker",), **common)
         worker_only_p3 = next(r for r in worker_only_allow["rows"] if r["id"] == "P3")
         self.assertEqual(worker_only_p3["status"], "PASS")
         worker_only_record = worker_only_p3["measured"]["allow_list"]["entries"][0]
         self.assertEqual(worker_only_record["error"], None)
         self.assertEqual(worker_only_record["matched"][0]["path"], hostguard._normal_path("C:/outside/worker"))
-        dispatch_allowed = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        dispatch_allowed = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [worker]}}, allow_dispatches=("ctx-fixture",), **common)
         dispatch_p3 = next(r for r in dispatch_allowed["rows"] if r["id"] == "P3")
         self.assertEqual(dispatch_p3["status"], "PASS")
@@ -3921,35 +4174,35 @@ class HostGuardTests(unittest.TestCase):
         dispatch_match = dispatch_p3["measured"]["allow_list"]["entries"][-1]["matched"][0]
         self.assertEqual(dispatch_match["workerState"], "running")
         self.assertEqual(dispatch_match["runId"], None)
-        duplicate_dispatch = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        duplicate_dispatch = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [worker, {**worker, "resource": {"worktreeId": "wid::C:/other"}}]}},
             allow_dispatches=("ctx-fixture",), **common)
         duplicate_p3 = next(r for r in duplicate_dispatch["rows"] if r["id"] == "P3")
         self.assertEqual(duplicate_p3["status"], "FAIL")
         self.assertIn("more than one worker", duplicate_p3["detail"])
-        empty_dispatch = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        empty_dispatch = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [{**worker, "dispatchId": ""}]}},
             allow_dispatches=("",), **common)
         self.assertEqual(next(r for r in empty_dispatch["rows"] if r["id"] == "P3")["status"], "FAIL")
         ps_same_workspace = {"result": {"worktrees": [{"repo": "outside", "displayName": "worker",
             "path": "C:/outside/worker", "worktreeId": "wid", "liveTerminalCount": 1,
             "terminalVerdict": "live", "agents": [{"state": "working", "agentType": "claude"}]}]}}
-        dispatch_plus_ps = hostguard.preflight(orca_ps=lambda: ps_same_workspace,
+        dispatch_plus_ps = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: ps_same_workspace,
             orca_workers=lambda: {"result": {"workers": [worker]}}, allow_dispatches=("ctx-fixture",), **common)
         self.assertEqual(next(r for r in dispatch_plus_ps["rows"] if r["id"] == "P3")["status"], "FAIL")
         worker_a = {**worker, "dispatchId": "ctx-a"}
         worker_b = {**worker, "dispatchId": "ctx-b"}
         for ordered in ([worker_a, worker_b], [worker_b, worker_a]):
-            one_dispatch_allowed = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+            one_dispatch_allowed = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
                 orca_workers=lambda ordered=ordered: {"result": {"workers": ordered}},
                 allow_dispatches=("ctx-a",), **common)
             self.assertEqual(next(r for r in one_dispatch_allowed["rows"] if r["id"] == "P3")["status"], "FAIL")
-        both_dispatches_allowed = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        both_dispatches_allowed = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [worker_a, worker_b]}},
             allow_dispatches=("ctx-a", "ctx-b"), **common)
         self.assertEqual(next(r for r in both_dispatches_allowed["rows"] if r["id"] == "P3")["status"], "PASS")
         invalid_id_sibling = {key: value for key, value in worker_b.items() if key != "dispatchId"}
-        allowed_invalid_pair = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        allowed_invalid_pair = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [worker_a, invalid_id_sibling]}},
             allow_dispatches=("ctx-a",), **common)
         self.assertEqual(next(r for r in allowed_invalid_pair["rows"] if r["id"] == "P3")["status"], "FAIL")
@@ -3958,7 +4211,7 @@ class HostGuardTests(unittest.TestCase):
             "agents": [{"state": "working", "agentType": "claude"}]}]}}
         empty_path_worker = {**worker, "resource": {"worktreeId": ""},
             "projection": {"workspace": {"id": ""}, "liveness": {"verdict": "live"}}}
-        empty_path = hostguard.preflight(orca_ps=lambda: empty_path_ps,
+        empty_path = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: empty_path_ps,
             orca_workers=lambda: {"result": {"workers": [empty_path_worker]}}, allow_agents=("",), **common)
         self.assertEqual(next(r for r in empty_path["rows"] if r["id"] == "P3")["status"], "FAIL")
         self.assertFalse(next(r for r in empty_path["rows"] if r["id"] == "P3")["measured"]["agents"][0]["allowed"])
@@ -3966,30 +4219,30 @@ class HostGuardTests(unittest.TestCase):
             "projection": {"workspace": {"id": ""}, "liveness": {"verdict": "unverifiable"}}}
         empty_coverage = hostguard._live_supervised_workers({"result": {"workers": [empty_coverage_worker]}}, {}, empty_path_ps)
         self.assertEqual(empty_coverage[0]["activity"], "ACTIVE-UNVERIFIED")
-        dispatch_missing = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        dispatch_missing = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [worker]}}, allow_dispatches=("ctx-other",), **common)
         self.assertEqual(next(r for r in dispatch_missing["rows"] if r["id"] == "P3")["status"], "FAIL")
-        dispatch_wildcard = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        dispatch_wildcard = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
             orca_workers=lambda: {"result": {"workers": [worker]}}, allow_dispatches=("ctx-*",), **common)
         wildcard_p3 = next(r for r in dispatch_wildcard["rows"] if r["id"] == "P3")
         self.assertEqual(wildcard_p3["status"], "FAIL")
         self.assertIn("matched no dispatch id", wildcard_p3["detail"])
-        worker_missing = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": []}},
+        worker_missing = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": []}},
                     orca_workers=lambda: None, **common)
         worker_missing_p3 = next(r for r in worker_missing["rows"] if r["id"] == "P3")
         self.assertEqual(worker_missing_p3["status"], "FAIL")
         self.assertIn("worker-list unavailable", worker_missing_p3["detail"])
         for malformed_ps in ({"result": "wrong type"}, {"result": {"worktrees": "wrong type"}}):
-            malformed_result = hostguard.preflight(orca_ps=lambda: malformed_ps,
+            malformed_result = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: malformed_ps,
                 orca_workers=lambda: {"result": {"workers": []}}, **common)
             self.assertIn("P3", malformed_result["failed"])
-        ps_missing = hostguard.preflight(orca_ps=lambda: None, orca_workers=lambda: None, **common)
+        ps_missing = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: None, orca_workers=lambda: None, **common)
         self.assertIn("P3", ps_missing["failed"])
-        ps_missing_with_worker = hostguard.preflight(orca_ps=lambda: None,
+        ps_missing_with_worker = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: None,
                     orca_workers=lambda: {"result": {"workers": [worker]}}, **common)
         self.assertIn(hostguard._normal_path("C:/outside/worker"),
                       next(r for r in ps_missing_with_worker["rows"] if r["id"] == "P3")["detail"])
-        ps_missing_dispatch = hostguard.preflight(orca_ps=lambda: None,
+        ps_missing_dispatch = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: None,
             orca_workers=lambda: {"result": {"workers": [worker]}}, allow_dispatches=("ctx-fixture",), **common)
         ps_missing_allow = next(r for r in ps_missing_dispatch["rows"] if r["id"] == "P3")["measured"]["allow_list"]
         self.assertEqual(ps_missing_allow["entries"][0]["matched"][0]["dispatchId"], "ctx-fixture")
@@ -4000,7 +4253,7 @@ class HostGuardTests(unittest.TestCase):
                           "projection": {"liveness": {"verdict": "live"}, "workspace": {"id": "host::C:/allowed/runner"}}}
         for exception in ("C:\\allowed\\runner\\", "wid"):
             with mock.patch.object(hostguard.util, "IS_WINDOWS", True):
-                accepted = hostguard.preflight(orca_ps=lambda: {"result": {"worktrees": [allowed_row]}},
+                accepted = hostguard.preflight(orca_terminals=lambda: None, orca_ps=lambda: {"result": {"worktrees": [allowed_row]}},
                             orca_workers=lambda: {"result": {"workers": [allowed_worker]}}, allow_agents=(exception,), **common)
             recorded = next(r for r in accepted["rows"] if r["id"] == "P3")["measured"]["allow_list"]
             self.assertEqual(recorded["entries"][0]["entry"], exception)
@@ -4525,7 +4778,7 @@ class HostGuardTests(unittest.TestCase):
         none = hostguard.AnyDeskPaths(None, None)
 
         def pf(procs, ps, announced="18:30Z 90min", rows=quiet_rows, uptime=3600.0, allow=()):
-            return hostguard.preflight(sampler=lambda s: rows, processes=lambda: procs, orca_ps=lambda: ps,
+            return hostguard.preflight(orca_terminals=lambda: None, sampler=lambda s: rows, processes=lambda: procs, orca_ps=lambda: ps,
                                        orca_workers=lambda: {"result": {"workers": []}}, wsl_uptime=lambda: uptime, announced=announced, paths=none, allow_agents=allow)
         clean = pf(residents, {"result": {"worktrees": []}})
         self.assertTrue(clean["ok"], clean["rows"])                      # residents are allowed
@@ -4548,7 +4801,7 @@ class HostGuardTests(unittest.TestCase):
             now = _t.time()
             stamp = _t.strftime("%Y-%m-%d %H:%M:%S", _t.gmtime(now - 20)) + ".100"
             log.write_text(f"   info {stamp}       lsvc  14696  17760   12                anynet.any_socket - Accept request from 0000000001 (via relay).\n", encoding="utf-8")
-            r = hostguard.preflight(sampler=lambda s: quiet_rows, processes=lambda: residents, orca_ps=lambda: {"result": {"worktrees": []}},
+            r = hostguard.preflight(orca_terminals=lambda: None, sampler=lambda s: quiet_rows, processes=lambda: residents, orca_ps=lambda: {"result": {"worktrees": []}},
                                     orca_workers=lambda: {"result": {"workers": []}},
                                     wsl_uptime=lambda: 3600.0, announced="x", paths=hostguard.AnyDeskPaths(log, None), now=now)
             self.assertEqual(r["failed"], ["P1"])
@@ -4955,7 +5208,7 @@ class F29G3BaselineTests(unittest.TestCase):
         def p2(spike):
             rows = [{"epoch": 1.0, "first": True, "ad_cpu": 0.0, "cpu": 14.0, "groups": {"build": 0.0, "av": 0.0}}] +                    [{"epoch": 1.0 + 5 * i, "ad_cpu": spike if i == 7 else 0.1, "cpu": 14.0, "groups": {"build": 0.3, "av": 0.0}}
                     for i in range(1, 25)]
-            pf = hostguard.preflight(sampler=lambda s: rows, processes=lambda: [], orca_ps=lambda: {"result": {"worktrees": []}},
+            pf = hostguard.preflight(orca_terminals=lambda: None, sampler=lambda s: rows, processes=lambda: [], orca_ps=lambda: {"result": {"worktrees": []}},
                                      orca_workers=lambda: {"result": {"workers": []}},
                                      wsl_uptime=lambda: 3600.0, announced="x", paths=none)
             return pf, next(r for r in pf["rows"] if r["id"] == "P2")
@@ -4977,7 +5230,7 @@ class F29G3BaselineTests(unittest.TestCase):
         rows = [{"epoch": 1.0, "first": True, "ad_cpu": 0.0, "cpu": 14.0, "groups": {"build": 0.0, "av": 0.0}}] + \
                [{"epoch": 1.0 + 5 * i, "ad_cpu": 0.3 if i == 7 else 0.15, "cpu": 14.0, "groups": {"build": 0.3, "av": 0.0}}
                 for i in range(1, 25)]
-        pf = hostguard.preflight(sampler=lambda s: rows, processes=lambda: [], orca_ps=lambda: {"result": {"worktrees": []}},
+        pf = hostguard.preflight(orca_terminals=lambda: None, sampler=lambda s: rows, processes=lambda: [], orca_ps=lambda: {"result": {"worktrees": []}},
                                  orca_workers=lambda: {"result": {"workers": []}},
                                  wsl_uptime=lambda: 3600.0, announced="x", paths=none)
         b = pf["anydesk_baseline"]
