@@ -4,7 +4,7 @@ PASS: PR and CI pending (filled after CI settles)
 
 Candidate SHA: ff5add2624cfad2f5687c5ca3137aae0759f1306   (`git rev-parse HEAD` in the QA tree: ff5add2624cfad2f5687c5ca3137aae0759f1306 - equal)
 QA agent: claude (claude-opus-5-5)   Implementers: testlab-external-stack: codex gpt-6.1-sol (remote-core, fix-1, ports-all), claude-sonnet-5-5 (remote-core-2, wiring, docs, ports-all-2, redact-results)
-Tree: C:/Workspaces/UnityIndie/int-testlab-external-stack (integration checkout, branch feat/testlab/external-stack)
+Tree: integration checkout of the factory repo (`int-testlab-external-stack`), branch feat/testlab/external-stack
 
 `git diff 66895281 ff5add26` is empty: the integration HEAD tree equals the verified task head 66895281.
 
