@@ -138,7 +138,12 @@ def _player_fingerprint(cfg: LabConfig) -> dict:
 def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, build_server: bool = False,
         keep_clients: bool = False, run_id: str | None = None, quiet: bool = False,
         require_clean_host: bool = False, allow_agents=(), allow_dispatches=(), expect_player_sha: str | None = None,
-        expect_server_sha: str | None = None, client_host_unmanaged: str | None = None) -> dict:
+        expect_server_sha: str | None = None, client_host_unmanaged: str | None = None,
+        client_host_no_anydesk: str | None = None) -> dict:
+    if client_host_no_anydesk is not None:
+        if not str(client_host_no_anydesk).strip():
+            raise ValueError("--client-host-no-anydesk needs a reason")
+        client_host_no_anydesk = str(client_host_no_anydesk).strip()
     sc = scenarios.load(scenario_name, overrides)
     # H6: a soak-class run never starts on a default player or server checkout; raises before a run directory exists.
     soak_inputs = soakinputs.check(cfg, sc, expect_player_sha=expect_player_sha, expect_server_sha=expect_server_sha)
@@ -208,14 +213,23 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         # P7, the announced window, is the Lead's runbook step.
         required = bool(sc.get("requires_clean_host") or require_clean_host)
         meta["host_guard"] = {"required": required}
+        if client_host_no_anydesk is not None:
+            meta["host_guard"]["no_anydesk"] = {"reason": client_host_no_anydesk, "attested": True}
+            if not required:
+                absence = {**hostguard.anydesk_presence(), "reason": client_host_no_anydesk, "attested": True}
+                meta["host_guard"]["anydesk_absence"] = absence
+                if absence.get("absent") is not True or any(absence.get(k) for k in ("processes", "services", "paths", "errors")):
+                    raise RuntimeError(f"--client-host-no-anydesk refused: AnyDesk found: {absence}")
         if required:
             log("host preflight: sampling the client host (P1-P6)" if not cfg.external else
                 "host preflight: sampling the client host (P1-P5) and reading the stack host (P6)")
             external_args = {}
+            if client_host_no_anydesk is not None:
+                external_args["client_host_no_anydesk"] = client_host_no_anydesk
             if cfg.external or client_host_unmanaged is not None:
-                external_args = {"stack_mode": "external" if cfg.external else "local",
+                external_args.update({"stack_mode": "external" if cfg.external else "local",
                                  "stack_uptime": (lambda: stack_uptime(cfg)) if cfg.external else None,
-                                 "client_host_unmanaged": client_host_unmanaged}
+                                 "client_host_unmanaged": client_host_unmanaged})
             pf = hostguard.preflight(window_min=float(sc["duration_s"]) / 60.0 + 30.0, allow_agents=allow_agents,
                                      allow_dispatches=allow_dispatches,
                                      include_p7=False, **external_args)
@@ -223,6 +237,8 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
             p3 = next((row for row in pf.get("rows", []) if row.get("id") == "P3"), {})
             meta["host_guard"]["preflight"] = {"ok": pf["ok"], "failed": pf["failed"],
                                                 "allow_list": (p3.get("measured") or {}).get("allow_list")}
+            if "anydesk_absence" in pf:
+                meta["host_guard"]["anydesk_absence"] = pf["anydesk_absence"]
             if pf.get("not_applicable"):
                 # Rows that did not apply are never PASS: the ids and the operator's reason stay in the record.
                 meta["host_guard"]["preflight"]["not_applicable"] = pf["not_applicable"]
@@ -242,7 +258,8 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         if pre["conflicts"]:
             raise RuntimeError("port conflict: " + "; ".join(pre["conflicts"]))
 
-        guard = hostguard.HostGuard(run_dir / "host")
+        guard = (hostguard.HostGuard(run_dir / "host", no_anydesk=client_host_no_anydesk)
+                 if client_host_no_anydesk is not None else hostguard.HostGuard(run_dir / "host"))
         try:
             guard.start()
             meta["host_guard"].update(interval_s=guard.interval_s, baseline_pids=guard.baseline_pids,

@@ -1935,9 +1935,11 @@ def check_host_guard(ev, a):
                              baseline_pids=meta.get("baseline_pids") or (),
                              preflight_pids=((hg.get("preflight") or {}).get("anydesk_pids") or ()),
                              ad_baseline=hostguard.g3_baseline(hg.get("preflight")),
+                             no_anydesk=(meta.get("no_anydesk") or {}).get("reason"),
                              interval_s=float(meta.get("interval_s") or hostguard.INTERVAL_S))
     res["fired"].extend(clock["fired"])
     detail = {"fired": res["fired"], "window_utc": res["window"], "stats": res["stats"],
+              "guard_not_applicable": res.get("not_applicable"),
               "clock_rate": clock["stats"], "guard_cost": hg.get("summary"),
               "preflight_failed": (hg.get("preflight") or {}).get("failed"),
               # Rows that did not apply (an attested P3) are neither failed nor passed: kept apart, never PASS.

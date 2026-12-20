@@ -179,6 +179,13 @@ def _client_host_unmanaged(cfg: config.LabConfig, args) -> str | None:
     return str(reason).strip()
 
 
+def _client_host_no_anydesk(args) -> str | None:
+    reason = getattr(args, "client_host_no_anydesk", None)
+    if reason is not None and not str(reason).strip():
+        raise ValueError("--client-host-no-anydesk needs a reason")
+    return str(reason).strip() if reason is not None else None
+
+
 def cmd_run(args) -> int:
     cfg = _cfg(args)
     unmanaged = _client_host_unmanaged(cfg, args)
@@ -186,6 +193,9 @@ def cmd_run(args) -> int:
     if refused is not None:
         return refused
     extra = {} if unmanaged is None else {"client_host_unmanaged": unmanaged}
+    no_anydesk = _client_host_no_anydesk(args)
+    if no_anydesk is not None:
+        extra["client_host_no_anydesk"] = no_anydesk
 
     def body():
         outcomes = []
@@ -209,6 +219,7 @@ def cmd_preflight_soak(args) -> int:
     --out is given. Exit 0 when every row passes, 2 otherwise."""
     cfg = _cfg(args)
     unmanaged = _client_host_unmanaged(cfg, args)
+    no_anydesk = _client_host_no_anydesk(args)
     external = {}
     if cfg.external:
         # P6 reads the remote scratch stack over SSH (the stack host), the other rows the client host.
@@ -216,7 +227,8 @@ def cmd_preflight_soak(args) -> int:
                     "client_host_unmanaged": unmanaged}
     result = hostguard.preflight(window_min=args.window_min, announced=args.window_announced,
                                  sample_s=args.sample_s, allow_agents=tuple(args.allow_agent or ()),
-                                 allow_dispatches=tuple(args.allow_dispatch or ()), **external)
+                                 allow_dispatches=tuple(args.allow_dispatch or ()),
+                                 **({"client_host_no_anydesk": no_anydesk} if no_anydesk is not None else {}), **external)
     if args.out:
         util.write_json(_path(args.out), result)
     if args.json:
@@ -242,6 +254,7 @@ def cmd_suite(args) -> int:
 def cmd_sweep(args) -> int:
     """Increasing bot levels on one scenario; stops at the first FAIL when asked."""
     cfg = _cfg(args)
+    _client_host_no_anydesk(args)
     refused = _refuse_stale_soak_inputs(cfg, [args.scenario], args)
     if refused is not None:
         return refused
@@ -256,7 +269,9 @@ def _sweep(cfg, args) -> int:
         bots = dict(base.get("bots") or {"movement": "cluster"})
         bots["players"] = level
         overrides = {**_overrides(args), "bots": bots if level > 0 else None}
-        res = runner.run(cfg, args.scenario, overrides=overrides, build_server=args.build_server)
+        no_anydesk = _client_host_no_anydesk(args)
+        res = runner.run(cfg, args.scenario, overrides=overrides, build_server=args.build_server,
+                         **({"client_host_no_anydesk": no_anydesk} if no_anydesk is not None else {}))
         args.build_server = False
         failing = [a["id"] for a in res["assertions"] if a["status"] == "FAIL"]
         rows.append({"bots": level, "outcome": res["outcome"], "run_id": res["run_id"], "failing": failing,
@@ -508,6 +523,12 @@ def _unmanaged_arg(sp) -> None:
                          "NOT_APPLICABLE with this reason (never PASS) when the Orca inventory is unavailable")
 
 
+def _no_anydesk_arg(sp) -> None:
+    sp.add_argument("--client-host-no-anydesk", metavar="REASON", default=argparse.SUPPRESS,
+                    help="attest no AnyDesk on the client host; verified absence makes P1/P2 and the G5 log check "
+                         "NOT_APPLICABLE; any process, service, path or check error refuses the start")
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config")
@@ -527,6 +548,7 @@ def main(argv=None) -> int:
     w.add_argument("--levels", required=True)
     w.add_argument("--stop-on-fail", action="store_true")
     for sp in (r, s, w):
+        _no_anydesk_arg(sp)
         sp.add_argument("--build-server", action="store_true")
         sp.add_argument("--duration", type=float)
         sp.add_argument("--clients", type=int)
@@ -586,6 +608,7 @@ def main(argv=None) -> int:
     pf.add_argument("--allow-dispatch", action="append", help="P3 exception for this exact supervised dispatch id (repeatable)")
     _stack_host_args(pf, sub=True)
     _unmanaged_arg(pf)
+    _no_anydesk_arg(pf)
     pf.add_argument("--out", help="also write the result JSON here")
     pf.add_argument("--json", action="store_true")
     pf.set_defaults(fn=cmd_preflight_soak)
