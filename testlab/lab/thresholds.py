@@ -287,6 +287,16 @@ CHECK_DEFAULTS = [
     ("preflight P5", "host CPU", f"refuse above {hostguard.P5_REFUSE_PCT} % mean, flag shared-host above {hostguard.P5_SHARED_PCT} %",
      f"{POLICY}: idle baseline mean 15.8 %, p95 33 %"),
     ("preflight P6", "WSL warm", f"uptime >= {hostguard.P6_WSL_UPTIME_S:.0f} s", f"{POLICY}: FINAL-SOAK-PREFLIGHT found WSL cold at 15 s"),
+    ("preflight P6 (external stack)", "remote scratch stack warm",
+     f"on the stack host (`host: server`): the scratch game server and gateway containers exist, are `running`, not restarting, "
+     f"not unhealthy, and up >= {hostguard.P6_WSL_UPTIME_S:.0f} s; unreadable state or a missing container fails",
+     f"{POLICY}: the same bound as the local WSL uptime row (FINAL-SOAK-PREFLIGHT found WSL cold at 15 s); the probe only reads "
+     "container state and never starts anything"),
+    ("preflight P3 (external, `--client-host-unmanaged`)", "client host has no Orca",
+     "NOT_APPLICABLE with `attested: true` and the operator's reason, only when the Orca inventory is unavailable on the client "
+     "host; never PASS, does not fail the preflight",
+     f"{POLICY}: an attestation, not a measurement; external stack only, a reason is required, and a measured P3 still applies "
+     "whenever the inventory can be read"),
     ("preflight P7", "window announced", "the user named start time and length (`--window-announced`)", f"{POLICY}: runbook step, out of band"),
     ("delivery KCP class", "after_rows", 4, f"{POLICY}: rows after tick b where a retransmission burst lands "
                                             "(T06 sfj5 s 738: 3 -> 40 in the next rows)"),

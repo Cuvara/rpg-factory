@@ -76,6 +76,8 @@ choice nobody has measured against. Treat the policy limits as policy, not as va
 | `preflight P4` | no heavy foreign process | build-tool mean <= 2.0 %, MsMpEng mean < 5.0 % | policy, unvalidated |
 | `preflight P5` | host CPU | refuse above 50.0 % mean, flag shared-host above 30.0 % | policy, unvalidated: idle baseline mean 15.8 %, p95 33 % |
 | `preflight P6` | WSL warm | uptime >= 600 s | policy, unvalidated: FINAL-SOAK-PREFLIGHT found WSL cold at 15 s |
+| `preflight P6 (external stack)` | remote scratch stack warm | on the stack host (`host: server`): the scratch game server and gateway containers exist, are `running`, not restarting, not unhealthy, and up >= 600 s; unreadable state or a missing container fails | policy, unvalidated: the same bound as the local WSL uptime row (FINAL-SOAK-PREFLIGHT found WSL cold at 15 s); the probe only reads container state and never starts anything |
+| `preflight P3 (external, `--client-host-unmanaged`)` | client host has no Orca | NOT_APPLICABLE with `attested: true` and the operator's reason, only when the Orca inventory is unavailable on the client host; never PASS, does not fail the preflight | policy, unvalidated: an attestation, not a measurement; external stack only, a reason is required, and a measured P3 still applies whenever the inventory can be read |
 | `preflight P7` | window announced | the user named start time and length (`--window-announced`) | policy, unvalidated: runbook step, out of band |
 | `delivery KCP class` | after_rows | 4 | policy, unvalidated: rows after tick b where a retransmission burst lands (T06 sfj5 s 738: 3 -> 40 in the next rows) |
 

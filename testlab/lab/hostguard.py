@@ -77,6 +77,8 @@ P4_FOREIGN_PCT = 2.0             # sustained foreign load over the preflight sam
 P5_REFUSE_PCT = 50.0
 P5_SHARED_PCT = 30.0
 P6_WSL_UPTIME_S = 600.0
+# Row statuses. A row that does not apply to this host is NOT_APPLICABLE (never PASS) and does not fail the preflight.
+PASS, FAIL, NOT_APPLICABLE = "PASS", "FAIL", "NOT_APPLICABLE"
 SESSION_TYPES = ("accept", "auth", "backend_pid", "session_started", "capture_start",
                  "session_closed", "net_closed", "capture_stopped")
 RULES = {
@@ -981,8 +983,46 @@ def procs_report(rows: list[dict], *, hot_pct: float = 5.0, top: int = 8) -> dic
 
 # ----------------------------------------------------------------------------- preflight
 
-def _row(pid: str, ok: bool, detail: str, measured=None, note: str | None = None) -> dict:
-    return {"id": pid, "status": "PASS" if ok else "FAIL", "detail": detail, "measured": measured, **({"note": note} if note else {})}
+def _row(pid: str, ok: bool, detail: str, measured=None, note: str | None = None, host: str = "client") -> dict:
+    """One preflight row. `host` says where the check ran: "client" (the PC that runs the players) or "server"
+    (the stack host of an external stack)."""
+    return {"id": pid, "status": PASS if ok else FAIL, "detail": detail, "measured": measured, "host": host,
+            **({"note": note} if note else {})}
+
+
+def format_row(row: dict) -> str:
+    """The one-line form of a preflight row for logs and the preflight-soak command: id, status, host, detail, note."""
+    note = f" [{row['note']}]" if row.get("note") else ""
+    return f"{row['id']} {row['status']} [{row.get('host', 'client')}]: {row['detail']}{note}"
+
+
+def evaluate_stack_uptime(records, min_uptime_s: float = P6_WSL_UPTIME_S) -> tuple[bool, str, dict]:
+    """P6 of an external stack. `records` is what the injected `stack_uptime` returned, one dict per scratch
+    container that must run (the game server and the gateway): {"name", "found", "status", "health",
+    "restart_count", "uptime_s"}; None or an empty list means the stack host could not be read or no container was
+    found. Returns (ok, detail, measured). Pure: no SSH here."""
+    if not records:
+        return False, "remote scratch stack not up (no container state could be read on the stack host)", {"containers": []}
+    problems, shown = [], []
+    for rec in records:
+        name = rec.get("name") or "?"
+        shown.append({k: rec.get(k) for k in ("name", "found", "status", "health", "restart_count", "uptime_s")})
+        if not rec.get("found"):
+            problems.append(f"{name} missing")
+        elif rec.get("status") != "running":
+            problems.append(f"{name} is {rec.get('status') or 'in an unknown state'}"
+                            + (" (restarting)" if rec.get("status") == "restarting" else ""))
+        elif rec.get("health") == "unhealthy":
+            problems.append(f"{name} is unhealthy")
+        elif rec.get("uptime_s") is None or float(rec["uptime_s"]) < min_uptime_s:
+            up = "unknown" if rec.get("uptime_s") is None else f"{float(rec['uptime_s']):.0f} s"
+            problems.append(f"{name} up {up}, want >= {min_uptime_s:.0f} s")
+    if any(not rec.get("found") for rec in records):
+        return False, "remote scratch stack not up: " + "; ".join(problems), {"containers": shown}
+    if problems:
+        return False, "; ".join(problems), {"containers": shown}
+    return True, (f"remote scratch stack running, not restarting, not unhealthy, each up >= {min_uptime_s:.0f} s "
+                  f"({', '.join(r['name'] for r in shown)})"), {"containers": shown}
 
 
 def _normal_path(value: Any) -> str:
@@ -1341,11 +1381,29 @@ def sample_host(seconds: float) -> list[dict]:
 def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_s: float = PRE_SAMPLE_S,
               allow_agents=(), allow_dispatches=(), paths: AnyDeskPaths | None = None, now: float | None = None,
               sampler=sample_host, processes=anydesk_processes, orca_ps=_orca_ps, orca_workers=_orca_workers,
-              wsl_uptime=_wsl_uptime,
+              wsl_uptime=_wsl_uptime, stack_mode: str = "local", stack_uptime=None,
+              client_host_unmanaged: str | None = None,
               include_p7: bool = True) -> dict:
     """P1-P6 over a `sample_s` sample (and P7 when `include_p7`). Every input is injectable. The result
     is {"ok": bool, "rows": [...], "failed": [ids], "anydesk_pids": [...]}; the runner refuses to start
-    when `ok` is false."""
+    when `ok` is false.
+
+    External stack (`stack_mode="external"`): the players run on this PC (the client host) and the server stack on the
+    stack host. P1-P5 and P7 are client-host checks as before. P6 reads the remote scratch stack through the injected
+    `stack_uptime()` (see `evaluate_stack_uptime`) instead of the WSL uptime; this module has no SSH code.
+    `client_host_unmanaged` (a reason, external only) attests that this client host has no Orca: when the Orca inventory
+    is unavailable, P3 is recorded as NOT_APPLICABLE with the reason and "attested": true instead of FAIL. It is never
+    PASS, and a measured inventory (even one that shows another agent) is graded as always. A row whose status is
+    neither PASS nor NOT_APPLICABLE fails the preflight."""
+    if stack_mode not in ("local", "external"):
+        raise ValueError(f"stack_mode '{stack_mode}' unknown (want local or external)")
+    if client_host_unmanaged is not None:
+        if stack_mode != "external":
+            raise ValueError("--client-host-unmanaged is only valid with --stack-mode external")
+        if not str(client_host_unmanaged).strip():
+            raise ValueError("--client-host-unmanaged needs a reason")
+    if stack_mode == "external" and stack_uptime is None:
+        raise ValueError("an external stack preflight needs stack_uptime (P6 reads the remote scratch stack)")
     paths = paths or AnyDeskPaths.discover()
     now = time.time() if now is None else now
     samples = sampler(sample_s)
@@ -1511,12 +1569,20 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
         ok_p3 = False
     worker_result = (worker_data.get("result") if isinstance(worker_data, dict) and
                      isinstance(worker_data.get("result"), dict) else {})
-    rows.append(_row("P3", ok_p3, p3_detail,
-                     {"agents": entries, "allow_list": allow_record, "supervised_workers_available": worker_available,
-                      "supervised_worker_count": sum(len(e.get("supervisedWorkers", [])) if e.get("supervisedWorkers")
-                                                      else len(e.get("dispatchIds", [])) + int(bool(e.get("dispatchId")))
-                                                      for e in entries),
-                      "run_coverage": (worker_result or {}).get("runCoverage", [])}))
+    p3 = _row("P3", ok_p3, p3_detail,
+              {"agents": entries, "allow_list": allow_record, "supervised_workers_available": worker_available,
+               "supervised_worker_count": sum(len(e.get("supervisedWorkers", [])) if e.get("supervisedWorkers")
+                                               else len(e.get("dispatchIds", [])) + int(bool(e.get("dispatchId")))
+                                               for e in entries),
+               "run_coverage": (worker_result or {}).get("runCoverage", [])})
+    if client_host_unmanaged is not None and not ok_p3 and not (ps_available and worker_available):
+        # The operator attests that this client host runs no Orca: the inventory that P3 needs does not exist, so the
+        # check does not apply. The measured evidence (what was unavailable) stays in the row.
+        reason = str(client_host_unmanaged).strip()
+        p3.update(status=NOT_APPLICABLE, attested=True, reason=reason,
+                  detail=f"not applicable: the client host is declared unmanaged (no Orca inventory), attested by the operator: {reason}",
+                  unavailable_detail=p3_detail)
+    rows.append(p3)
 
     # P4: no sustained heavy foreign process.
     b = [float((s.get("groups") or {}).get("build") or 0.0) for s in body]
@@ -1536,16 +1602,22 @@ def preflight(*, window_min: float = 90.0, announced: str | None = None, sample_
                      {"mean_pct": None if cpu_mean is None else round(cpu_mean, 2), "shared_host": shared},
                      note=f"shared-host: mean above {P5_SHARED_PCT} %" if shared else None))
 
-    up = wsl_uptime()
-    rows.append(_row("P6", up is not None and up >= P6_WSL_UPTIME_S,
-                     "WSL distro not running (the probe never starts it)" if up == 0.0 else
-                     f"WSL uptime >= {P6_WSL_UPTIME_S:.0f} s" if up is not None else "WSL uptime unreadable", {"uptime_s": up}))
+    if stack_mode == "external":
+        p6_ok, p6_detail, p6_measured = evaluate_stack_uptime(stack_uptime())
+        rows.append(_row("P6", p6_ok, p6_detail, p6_measured, host="server"))
+    else:
+        up = wsl_uptime()
+        rows.append(_row("P6", up is not None and up >= P6_WSL_UPTIME_S,
+                         "WSL distro not running (the probe never starts it)" if up == 0.0 else
+                         f"WSL uptime >= {P6_WSL_UPTIME_S:.0f} s" if up is not None else "WSL uptime unreadable", {"uptime_s": up}))
     if include_p7:
         rows.append(_row("P7", bool(announced), f"window announced: {announced}" if announced else
                          "the user has not named the start time and length (--window-announced \"18:30Z 90min\")",
                          {"window_min": window_min}))
-    failed = [r["id"] for r in rows if r["status"] != "PASS"]
-    return {"schema": SCHEMA, "ok": not failed, "failed": failed, "rows": rows, "window_min": window_min,
+    failed = [r["id"] for r in rows if r["status"] not in (PASS, NOT_APPLICABLE)]
+    not_applicable = [r["id"] for r in rows if r["status"] == NOT_APPLICABLE]
+    return {"schema": SCHEMA, "ok": not failed, "failed": failed, "not_applicable": not_applicable,
+            "stack_mode": stack_mode, "rows": rows, "window_min": window_min,
             "sample_s": sample_s, "samples": len(samples), "anydesk_pids": [p["pid"] for p in procs if p["pid"]],
             "anydesk_baseline": ad_base,
             "paths": paths.as_dict(), "checked_epoch": now}

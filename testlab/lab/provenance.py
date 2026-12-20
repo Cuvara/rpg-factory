@@ -22,7 +22,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import scenarios, util
+from . import remote, scenarios, util
 
 SCHEMA = "rpg.testlab.provenance.v1"
 
@@ -150,7 +150,7 @@ def docker_image_id(cfg, container: str) -> str | None:
     """Image id the scratch container runs (`docker inspect`). Only `rpgs-*` names are asked for."""
     from . import stack
     stack.assert_scratch_name(cfg, container)
-    res = util.wsl(cfg.wsl_distro, f"docker inspect --format '{{{{.Image}}}}' {container}", timeout=60)
+    res = remote.shell(cfg, f"docker inspect --format '{{{{.Image}}}}' {container}", timeout=60)
     out = res.stdout.strip()
     return out if res.returncode == 0 and out.startswith("sha256:") else None
 
