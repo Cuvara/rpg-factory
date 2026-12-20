@@ -2001,5 +2001,80 @@ class RunnerExternalTests(ExternalCase):
         self.assertEqual(att["host_preflight"]["P6"], "client")
 
 
+class AnalysisRedactionTests(unittest.TestCase):
+    """The analysis writes no stack host or address into results.json / report.md (external), and keeps local output."""
+
+    ADDR = "203.0.113.7:9300"
+
+    def build(self, mode: str, addrs: list) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        run = Path(tmp.name) / "run"
+        run.mkdir()
+        util.write_json(run / "run.json", {"run_id": "r1", "stack_host": {"mode": mode}})
+        util.write_json(run / "scenario.json", {
+            "id": "S01", "version": 1, "title": "t", "clients": len(addrs), "duration_s": 10,
+            "assertions": [{"id": "one_server", "check": "same_game_server", "title": "same server"}]})
+        for i, addr in enumerate(addrs):
+            d = run / f"client-{i}"
+            d.mkdir()
+            (d / "player.log").write_text(f"[GatewayClient] dial gateway {addr.split(':')[0]}:9000\n"
+                                          f"[GatewayClient] assigned to {addr}\n", encoding="utf-8")
+        return run
+
+    def one_server(self, results) -> dict:
+        return next(r for r in results if r["id"] == "one_server")
+
+    def test_an_external_run_passes_with_the_address_redacted_everywhere_it_is_written(self):
+        from lab import report
+        run = self.build("external", [self.ADDR] * 3)
+        ev = analyze.load_evidence(run)
+        results = analyze.evaluate(ev)
+        one = self.one_server(results)
+        self.assertEqual(one["status"], "PASS")
+        self.assertEqual(one["measured"], ["<stack host>:9300"])
+        self.assertEqual(one["detail"]["by_client"], {0: "<stack host>:9300", 1: "<stack host>:9300", 2: "<stack host>:9300"})
+        report.write(run, ev, results, analyze.overall(results), None, out_dir=run / "out")
+        for name in ("results.json", "report.md"):
+            text = (run / "out" / name).read_text(encoding="utf-8")
+            self.assertNotIn("203.0.113.7", text, name)
+        self.assertNotIn("203.0.113.7", json.dumps(results, default=str))
+        # no redact callable was passed (an offline `analyze <run_dir>`), and run.json holds no address
+        self.assertNotIn("203.0.113", (run / "run.json").read_text(encoding="utf-8"))
+        # the raw player log is evidence and keeps the address
+        self.assertIn("203.0.113.7", (run / "client-0" / "player.log").read_text(encoding="utf-8"))
+
+    def test_the_comparison_runs_on_the_raw_values(self):
+        run = self.build("external", ["203.0.113.7:9300", "203.0.113.8:9300", "203.0.113.7:9300"])
+        results = analyze.evaluate(analyze.load_evidence(run))
+        one = self.one_server(results)
+        self.assertEqual(one["status"], "FAIL")
+        self.assertNotIn("203.0.113", json.dumps(results, default=str))
+
+    def test_a_local_run_keeps_the_loopback_address_and_its_output_is_untouched(self):
+        run = self.build("local", ["127.0.0.1:9300"] * 3)
+        ev = analyze.load_evidence(run)
+        one = self.one_server(analyze.evaluate(ev))
+        self.assertEqual(one["status"], "PASS")
+        self.assertEqual(one["measured"], ["127.0.0.1:9300"])
+        self.assertEqual(one["detail"]["by_client"], {0: "127.0.0.1:9300", 1: "127.0.0.1:9300", 2: "127.0.0.1:9300"})
+        # even a local run's non-loopback address is not rewritten
+        local_public = analyze.evaluate(analyze.load_evidence(self.build("local", [self.ADDR] * 3)))
+        self.assertEqual(self.one_server(local_public)["measured"], [self.ADDR])
+
+    def test_an_external_run_keeps_a_loopback_address_and_redacts_a_host_name_and_free_text(self):
+        external = {"meta": {"stack_host": {"mode": "external"}}}
+        self.assertEqual(analyze.redact_addr(external, "localhost:9300"), "localhost:9300")
+        self.assertEqual(analyze.redact_addr(external, "127.0.0.1:9300"), "127.0.0.1:9300")
+        self.assertEqual(analyze.redact_addr(external, "gamehost.invalid:9300"), "<stack host>:9300")
+        self.assertEqual(analyze.scrub_text(external, "dial 203.0.113.7:9000 and 127.0.0.1:9000"),
+                         "dial <stack host>:9000 and 127.0.0.1:9000")
+        self.assertEqual(analyze.scrub_text({"meta": {}}, "dial 203.0.113.7:9000"), "dial 203.0.113.7:9000")
+        run = self.build("external", ["gamehost.invalid:9300"] * 3)
+        results = analyze.evaluate(analyze.load_evidence(run), redact=lambda text: text.replace("secret.invalid", "<stack host>"))
+        self.assertNotIn("gamehost.invalid", json.dumps(results, default=str))
+        self.assertEqual(self.one_server(results)["measured"], ["<stack host>:9300"])
+
+
 if __name__ == "__main__":
     unittest.main()

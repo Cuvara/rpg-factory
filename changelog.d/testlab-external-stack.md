@@ -5,8 +5,10 @@
   Linux host over SSH while the rendered players stay on this PC. Server stats, Redis keys, trace copy, restart and health
   probes run on the stack host; the default `local` mode is unchanged. The run record carries `stack_host` and a per-evidence
   `attribution` (client or server host); run records, reports and error messages redact the host, address and key path.
-  Player logs (`players/*/player.log`) contain the dialled external gateway address unless
-  `--stack-forward gateway,nakama` is used. Limitations: no native
+  `results.json` and `report.md` hold no host or address: in an external run the analysis redacts every non-loopback
+  address it copies from player logs or other evidence (e.g. the `one_server` value becomes `<stack host>:9300`), also
+  when `analyze <run_dir>` is re-run offline. The raw player logs (`players/*/player.log`) always hold the game server
+  address (KCP/UDP cannot be forwarded) and the gateway address unless `--stack-forward gateway` is used. Limitations: no native
   server, no netem (S18), and the S09 server-SHA check still reads the local `--server-repo`. See `testlab/README.md`
   "External stack".
 - **Testlab preflight rows for an external stack.** P6 reads the remote scratch game server and gateway (running, not

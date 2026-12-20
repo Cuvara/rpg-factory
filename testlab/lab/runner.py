@@ -473,7 +473,8 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         util.write_json(run_dir / "run.json", meta)
 
     ev = analyze.load_evidence(run_dir)
-    results = analyze.evaluate(ev)
+    # An external stack's configured host is also redacted from everything the analysis writes (remote.redact).
+    results = analyze.evaluate(ev, redact=(lambda text: remote.redact(cfg, text)) if cfg.external else None)
     outcome = analyze.overall(results, harness_error)
     result = report.write(run_dir, ev, results, outcome, harness_error)
     log(f"RESULT {outcome}: {sum(r['status'] == 'PASS' for r in results)} pass, "

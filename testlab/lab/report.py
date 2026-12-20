@@ -60,10 +60,13 @@ def write(run_dir: Path, ev: dict, results: list[dict], outcome: str, harness_er
     frame_gc = framegc.summarize(ev)
     if frame_gc:
         doc["frame_gc"] = {str(k): v for k, v in frame_gc.items()}
+    # External stack: no host or address in results.json or report.md (the checks redact what they copy; this is the
+    # last line for everything else). A local run is returned unchanged.
+    doc = analyze.scrub(ev, doc)
     out_dir.mkdir(parents=True, exist_ok=True)
     util.write_json(out_dir / "results.json", doc)
     with open(out_dir / "report.md", "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(_markdown(doc, ev))
+        fh.write(analyze.scrub_text(ev, _markdown(doc, ev)))
     # Derived triage of a run that is not a clean PASS; written last, reads results, never changes them.
     failsum.write(run_dir, ev, results, outcome, harness_error, out_dir)
     return doc
