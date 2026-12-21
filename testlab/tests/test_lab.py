@@ -855,13 +855,33 @@ class CleanupTests(unittest.TestCase):
                                server_repo=Path(d) / "server", client_project=Path(d) / "client")
         stopped = []
 
+        self.launch_monos = []
+
         def fake_launch(cfg_, sc, p, plan, control):
+            self.launch_monos.append(util.mono())
             p.proc, p.pid = None, 4242
             p.history.append({"event": "launch", "pid": 4242})
 
+        class PollCounts(dict):
+            """`counts` of a probe whose first /status row appears only after `polls` reads of the count (the real probe
+            records its first row up to a second after start); `appeared` is the mono time of the row."""
+            polls, reads, appeared = 0, 0, None
+
+            def get(self, key, default=None):
+                if key == "status":
+                    self.reads += 1
+                    if self.polls is not None and self.reads > self.polls:
+                        self.appeared = self.appeared or util.mono()
+                        return 1
+                    return 0
+                return super().get(key, default)
+
+        probe_counts = self.probe_counts = PollCounts({"entities": 0})
+        probe_counts.polls = getattr(self, "status_polls", 0)
+
         class FakeProbe:
             def __init__(self, cfg_, out, entity_hz):
-                self.out, self.start_mono, self.counts = out, None, {"entities": 0}
+                self.out, self.start_mono, self.counts = out, None, probe_counts
                 out.mkdir(parents=True, exist_ok=True)
 
             def scrape_metrics(self, name):
@@ -975,6 +995,40 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(stopped, [0, 1, 2])
             self.assertEqual(res["outcome"], analyze.INCONCLUSIVE)
             self.assertIn("timeout", self._run_json(cfg)["harness_error"])
+
+    def _marks(self, meta):
+        return {m["event"]: m["mono"] for m in meta["timeline"]}
+
+    def test_clients_launching_is_marked_after_the_first_status_row_and_before_the_first_launch(self):
+        from lab import runner
+        with tempfile.TemporaryDirectory() as d:
+            self.status_polls = 3   # the probe's first /status row appears only after three reads of its count
+            cfg, stopped = self._patched_run(d, None)
+            runner.run(cfg, "S01", quiet=True)
+            marks = self._marks(self._run_json(cfg))
+            self.assertGreater(self.probe_counts.reads, 3)   # the runner waited for the row
+            self.assertIsNotNone(self.probe_counts.appeared)
+            self.assertLessEqual(marks["metrics_start"], self.probe_counts.appeared)
+            self.assertLessEqual(self.probe_counts.appeared, marks["clients_launching"])
+            self.assertEqual(len(self.launch_monos), 3)
+            self.assertLessEqual(marks["clients_launching"], min(self.launch_monos))
+            self.assertLessEqual(max(self.launch_monos), marks["clients_launched"])
+            order = [m["event"] for m in self._run_json(cfg)["timeline"]]
+            self.assertLess(order.index("metrics_start"), order.index("clients_launching"))
+            self.assertLess(order.index("clients_launching"), order.index("clients_launched"))
+
+    def test_a_probe_without_a_status_row_is_not_fatal(self):
+        from lab import runner
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            self.status_polls = None   # no /status row ever
+            cfg, stopped = self._patched_run(d, None)
+            with mock.patch.object(runner, "PROBE_FIRST_STATUS_WAIT_S", 0.05):
+                runner.run(cfg, "S01", quiet=True)
+            meta = self._run_json(cfg)
+            self.assertIsNone(meta["harness_error"])
+            self.assertIn("clients_launching", self._marks(meta))   # the combat check then has no baseline: INCONCLUSIVE
+            self.assertEqual(len(self.launch_monos), 3)
 
     def test_every_invocation_stops_the_scratch_stack(self):
         from unittest import mock
@@ -2140,9 +2194,15 @@ class CombatEffectTests(unittest.TestCase):
     FIXTURE = Path(__file__).resolve().parent / "fixtures" / "s04-xivm-combat"
 
     @staticmethod
-    def _timeline(scrape_st, event="metrics_end", start_mono=1000.0):
-        """What runner.py records in run.json: `start_scheduled` with the probe clock, `metrics_end` right after the scrape."""
-        marks = [{"event": "start_scheduled", "mono": start_mono - 20.0, "start_mono": start_mono}]
+    def _timeline(scrape_st, event="metrics_end", start_mono=1000.0, launching=900.0):
+        """What runner.py records in run.json: `metrics_start` after the metrics-start scrape, `clients_launching` right
+        before the first client launch (`launching` mono, None = not recorded), `clients_launched` after the last one,
+        `start_scheduled` with the probe clock, `metrics_end` right after the scrape."""
+        marks = [{"event": "metrics_start", "mono": 890.0}]
+        if launching is not None:
+            marks.append({"event": "clients_launching", "mono": launching})
+            marks.append({"event": "clients_launched", "mono": launching + 10.0})
+        marks.append({"event": "start_scheduled", "mono": start_mono - 20.0, "start_mono": start_mono})
         if scrape_st is not None:
             marks.append({"event": event, "mono": start_mono + scrape_st})
         return marks
@@ -2150,22 +2210,29 @@ class CombatEffectTests(unittest.TestCase):
     def _replay(self, **kw):
         with gzip.open(self.FIXTURE / "entities.ndjson.gz", "rt", encoding="utf-8") as fh:
             ents = [json.loads(line) for line in fh if line.strip()]
-        ev = _ev(clients=3, duration=40, entities=ents, status=util.read_ndjson(self.FIXTURE / "status.ndjson"),
+        status = util.read_ndjson(self.FIXTURE / "status.ndjson")
+        # The recorded rows carry no `_mono` (the fixture predates it): rows before the scenario clock (`_st` null) were
+        # sampled while the clients launched, the first two before the first launch (mark at 961.5), the rest by `_st`.
+        for i, r in enumerate(status):
+            r["_mono"] = 960.0 + i if r["_st"] is None else 1000.0 + r["_st"]
+        ev = _ev(clients=3, duration=40, entities=ents, status=status,
                  metrics_start=analyze.parse_prometheus(self.FIXTURE / "metrics-start.txt"),
                  metrics_end=analyze.parse_prometheus(self.FIXTURE / "metrics-end.txt"), server_sample_hz=5, **kw)
         for c, casts in zip(ev["clients"], (55, 55, 33)):
             c["summary"] = {"input": {"casts_planned": casts}}
-        ev["meta"] = {"timeline": self._timeline(40.1)}   # the run's metrics-end scrape: first row at or after is st 40.51
+        # The run's metrics-end scrape (first row at or after is st 40.51); the first launch is at 961.5.
+        ev["meta"] = {"timeline": self._timeline(40.1, launching=961.5)}
         return ev
 
     def _ev(self, killed_end=20, killed_start=None, attack_kills=(0, 2), status_extra=None, casts=10, metrics=True,
-            scrape_st=39.0, event="metrics_end"):
-        """A 40 s run: status rows at 0.5, 20 and 39.5 s, attack_kills going from/to `attack_kills`; the metrics-end
-        scrape is at `scrape_st` (39 s: the last row is the first one sampled after it)."""
+            scrape_st=39.0, event="metrics_end", launching=900.0):
+        """A 40 s run: status rows before the first launch (mono 895, scenario clock not started), at 20 and at 39.5 s,
+        attack_kills going from/to `attack_kills`; the first launch is at mono 900 and the metrics-end scrape at
+        `scrape_st` (39 s: the last row is the first one sampled after it)."""
         def row(st, kills, **extra):
-            return {"_st": st, "attack_kills": kills, "bots_alive": 0, "event_stream": "redis",
-                    "event_publish_failures": 0, "events_dropped": 0, **extra}
-        rows = [row(0.5, attack_kills[0]), row(20.0, attack_kills[0]), row(39.5, attack_kills[1])]
+            return {"_st": st, "_mono": 895.0 if st is None else 1000.0 + st, "attack_kills": kills, "bots_alive": 0,
+                    "event_stream": "redis", "event_publish_failures": 0, "events_dropped": 0, **extra}
+        rows = [row(None, attack_kills[0]), row(20.0, attack_kills[0]), row(39.5, attack_kills[1])]
         for r in rows:
             r.update(status_extra or {})
         key = 'gameserver_events_published_total{game="g",map_id="m",type="entity_killed"}'
@@ -2175,7 +2242,7 @@ class CombatEffectTests(unittest.TestCase):
         ev = _ev(clients=1, duration=40, status=rows, metrics_start=start if metrics else {},
                  metrics_end=end if metrics else {}, server_sample_hz=5)
         ev["clients"][0]["summary"] = {"input": {"casts_planned": casts}}
-        ev["meta"] = {"timeline": self._timeline(scrape_st, event)}
+        ev["meta"] = {"timeline": self._timeline(scrape_st, event, launching=launching)}
         return ev
 
     def test_replay_enemies_dying_between_samples_pass_on_the_server_counter(self):
@@ -2212,7 +2279,7 @@ class CombatEffectTests(unittest.TestCase):
         self.assertEqual(res["measured"]["enemies_killed_by_casters"], 1)
 
     def test_attack_kills_are_subtracted_from_the_first_row_of_the_run(self):
-        # Kills already counted before the scenario (rows 0.5 and 20 s) are not this run's: delta 10 - 4 = 6, not 10 - 7.
+        # Kills already counted before the scenario (the pre-launch row and the 20 s row) are not this run's: delta 10 - 4 = 6, not 10 - 7.
         res = analyze.check_combat_effect(self._ev(killed_end=10, attack_kills=(3, 7)), {"min_damaged": 6})
         self.assertEqual(res["status"], analyze.PASS, res)
         self.assertEqual(res["measured"]["status_attack_kills_delta"], 4)
@@ -2220,14 +2287,20 @@ class CombatEffectTests(unittest.TestCase):
                                                      {"min_damaged": 7})["status"], analyze.FAIL)
 
     def test_sole_status_row_is_inconclusive(self):
-        # One row is both the baseline and the end: the attack_kills delta is 0 over an unknown span, so a high
-        # entity_killed delta must not PASS on it.
+        # One row sampled after the end scrape is no baseline (it came after the first launch): the attack_kills delta
+        # would be 0 over an unknown span, so a high entity_killed delta must not PASS on it.
         ev = self._ev(killed_end=50, attack_kills=(0, 0))
         ev["server"]["status"] = ev["server"]["status"][-1:]
         res = analyze.check_combat_effect(ev, {"min_damaged": 3})
         self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
-        self.assertIn("other than the first", res["detail"]["why"])
+        self.assertIn("at or before the clients_launching mark", res["detail"]["why"])
         self.assertIsNone(res["measured"]["enemies_killed_by_casters"])
+        # A sole pre-launch row is a baseline but never also the end: baseline and end are distinct rows.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0), scrape_st=-100.0)   # every later row is "after" the scrape
+        ev["server"]["status"] = ev["server"]["status"][:1]
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("after the baseline", res["detail"]["why"])
 
     def test_stale_end_row_is_inconclusive(self):
         # Every row is older than the metrics-end scrape (st 39.0): the old fallback to the last row graded 50 - 0 = PASS
@@ -2254,30 +2327,78 @@ class CombatEffectTests(unittest.TestCase):
         res = analyze.check_combat_effect(ev, {"min_damaged": 3})
         self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
         self.assertIn("attack_kills", res["detail"]["why"])
-        # A baseline taken after the clients were launched is not from before the scenario.
-        ev = self._ev(killed_end=50)
-        ev["server"]["status"][0]["_mono"] = 990.0
-        ev["meta"]["timeline"].append({"event": "clients_launched", "mono": 980.0})
+
+    def test_baseline_is_the_last_row_at_or_before_the_first_launch(self):
+        # Two rows before the launch (mono 880, 890): the later one is the baseline, with its own attack_kills.
+        ev = self._ev(killed_end=10, attack_kills=(3, 7))
+        rows = ev["server"]["status"]
+        early = dict(rows[0], _mono=880.0, attack_kills=1)
+        rows.insert(0, early)
+        res = analyze.check_combat_effect(ev, {"min_damaged": 6})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["status_attack_kills_delta"], 4)   # 7 - 3, not 7 - 1
+        # A row exactly at the mark counts as before the first launch.
+        ev = self._ev(killed_end=10, attack_kills=(3, 7))
+        ev["server"]["status"][0]["_mono"] = 900.0
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 6})["status"], analyze.PASS)
+
+    def test_baseline_after_the_first_launch_is_never_used(self):
+        # Only row at/before the first launch is gone: the rows in the launch gap (after clients_launching, before
+        # clients_launched) and the scenario rows already include kills of the metrics window. A high entity_killed
+        # delta must not PASS on them.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0))
+        ev["server"]["status"][0]["_mono"] = 905.0   # between clients_launching (900) and clients_launched (910)
         res = analyze.check_combat_effect(ev, {"min_damaged": 3})
         self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
-        self.assertIn("clients were launched", res["detail"]["why"])
+        self.assertIn("at or before the clients_launching mark", res["detail"]["why"])
+        self.assertIsNone(res["measured"]["enemies_killed_by_casters"])
+        # Even a row 1 ms after the mark, and even when an earlier row without `_mono` exists.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0))
+        ev["server"]["status"][0]["_mono"] = 900.001
+        ev["server"]["status"].insert(0, {"_st": None, "attack_kills": 0, "bots_alive": 0, "event_stream": "redis"})
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_no_clients_launching_mark_is_inconclusive(self):
+        for ev in (self._ev(killed_end=50, launching=None), self._ev(killed_end=50)):
+            if ev["meta"]["timeline"][1]["event"] == "clients_launching":
+                ev["meta"] = {"timeline": [m for m in ev["meta"]["timeline"] if m["event"] != "clients_launching"]}
+            res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+            self.assertIn("clients_launching mark", res["detail"]["why"])
+        # A mark without a number is no mark.
+        ev = self._ev(killed_end=50)
+        for m in ev["meta"]["timeline"]:
+            if m["event"] == "clients_launching":
+                m["mono"] = None
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_status_rows_without_mono_are_inconclusive(self):
+        ev = self._ev(killed_end=50)
+        for r in ev["server"]["status"]:
+            r.pop("_mono")
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("`_mono`", res["detail"]["why"])
+        self.assertIsNone(res["measured"]["enemies_killed_by_casters"])
 
     def test_unknown_scrape_time_is_inconclusive(self):
         no_end_mark = self._ev(killed_end=50, scrape_st=None)
         no_timeline = self._ev(killed_end=50)
         no_timeline["meta"] = {}   # a run record without marks
-        for ev in (no_end_mark, no_timeline):
-            res = analyze.check_combat_effect(ev, {"min_damaged": 3})
-            self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
-            self.assertIn("metrics_end mark", res["detail"]["why"])
+        res = analyze.check_combat_effect(no_end_mark, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("metrics_end mark", res["detail"]["why"])
+        res = analyze.check_combat_effect(no_timeline, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("clients_launching mark", res["detail"]["why"])
 
     def test_valid_bracket_passes_and_fails_on_the_delta(self):
-        # Baseline row before the scrape-start side (0.5 s), end row after the scrape (39.5 s >= 39.0): the delta is exact.
+        # Baseline row before the first launch, end row after the scrape (39.5 s >= 39.0): the delta is exact.
         ev = self._ev(killed_end=12, attack_kills=(2, 4))
         res = analyze.check_combat_effect(ev, {"min_damaged": 10})
         self.assertEqual(res["status"], analyze.PASS, res)
         self.assertEqual(res["measured"]["enemies_killed_by_casters"], 10)   # 12 entity_killed - (4 - 2) attack_kills
-        self.assertEqual(res["detail"]["status_baseline_st"], 0.5)
+        self.assertIsNone(res["detail"]["status_baseline_st"])   # sampled before the scenario clock started
         self.assertEqual(res["detail"]["status_end_st"], 39.5)
         res = analyze.check_combat_effect(ev, {"min_damaged": 11})
         self.assertEqual(res["status"], analyze.FAIL, res)
@@ -2343,7 +2464,7 @@ class CombatEffectTests(unittest.TestCase):
         self.assertIn("event_stream", res["detail"]["why"])
         # One redis row is enough evidence while no row names another value.
         ev = self._ev(killed_end=50)
-        for r in ev["server"]["status"][1:]:
+        for r in ev["server"]["status"][2:]:
             r.pop("event_stream")
         self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.PASS)
 
