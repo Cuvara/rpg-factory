@@ -54,7 +54,8 @@ SOURCES = {
     ("trajectory_bound", "max"): "dev_arena north wall at y 19..20 (content/maps/dev_arena.json)",
     ("trajectory_bound", "reach_at_least"): f"{POLICY}: close enough to the wall to prove contact",
     ("trajectory_bound", "t0"): "scenario timing", ("trajectory_bound", "t1"): "scenario timing",
-    ("combat_effect", "min_damaged"): POLICY,
+    ("combat_effect", "min_damaged"): f"{POLICY}; counts enemies killed by the scripted casters: /metrics "
+                                     "entity_killed delta minus /status attack_kills delta (rpg-factory#177)",
     ("graceful_leave", "leave_timeout_s"): f"{POLICY}: far below the 60 s KCP idle timeout (KcpTuning.IdleTimeoutMs)",
     ("prediction_bound", "max_unexplained"): "S14: 0, enemies are off so only the scripted respawns may snap",
     ("prediction_bound", "expected_explained"): "S14: one per scripted kill",
