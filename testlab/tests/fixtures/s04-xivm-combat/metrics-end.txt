@@ -1,0 +1,3 @@
+# TYPE gameserver_events_published_total counter
+gameserver_events_published_total{game="cuvara",map_id="map_01",type="entity_killed"} 78
+gameserver_kcp_datagrams_dropped_total{game="cuvara",map_id="map_01",reason="oversize"} 0

@@ -1650,7 +1650,50 @@ def check_enemy_render_speed(ev, a):
                    detail={"worst": sorted(worst, key=lambda w: -w["speed"])[:15]})
 
 
+COMBAT_KILL_METRIC = "gameserver_events_published_total"
+COMBAT_KILL_LABEL = 'type="entity_killed"'
+COMBAT_SOURCE = ("/metrics gameserver_events_published_total{type=entity_killed} delta minus /status attack_kills delta "
+                 "(enemy-on-player kills); /debug/entities HP as INFO")
+
+
+def _combat_status_span(ev):
+    """The /status rows the combat check reads, as small dicts: `first` is the first row of the run (any `_st`: the probe
+    starts right after the metrics-start scrape), `end` the first row with `_st` >= duration_s - 1 (the metrics-end
+    scrape time) or the last row, `window` the rows inside the scenario window. Over-spanning only lowers the graded
+    value (the attack_kills delta is subtracted), so a PASS stays sound."""
+    keys = ("_st", "attack_kills", "attacks_received", "enemy_attacks_decided", "bots_alive", "event_stream",
+            "event_publish_failures", "events_dropped")
+    end_st = float(ev["scenario"].get("duration_s", 0)) - 1
+    lo, hi = _window(ev)
+    first = end = last = None
+    window = []
+    for r in ev["server"]["status"]:
+        row = {k: r.get(k) for k in keys}
+        if first is None:
+            first = row
+        if end is None and row["_st"] is not None and row["_st"] >= end_st:
+            end = row
+        last = row
+        if row["_st"] is not None and lo <= row["_st"] <= hi:
+            window.append(row)
+    return {"first": first, "end": end or last, "window": window}
+
+
+def _debug_entities_hz(ev):
+    """Measured /debug/entities samples per second inside the scenario window (the configured server_sample_hz is not
+    what a WAN path delivers: the 2026-12-21 S04 runs got ~1.5 Hz instead of 5 Hz)."""
+    lo, hi = _window(ev)
+    n = sum(1 for r in ev["server"]["entities"] if r.get("st") is not None and lo <= r["st"] <= hi)
+    return round(n / (hi - lo), 2) if hi > lo else None
+
+
 def check_combat_effect(ev, a):
+    """Grades the kills of the scripted casters from the server counters, not from /debug/entities. Enemies (hp 16) die
+    in one projectile hit and the corpse is gone before the next 5 Hz sample (about 1.5 Hz on a WAN path), so the HP
+    reading saw 1-3 of ~75 kills in the 2026-12-21 S04 runs. Graded value: delta of the published `entity_killed`
+    events (every death, attack path and CombatResolver) minus delta of /status attack_kills (InputHandler attack path:
+    enemy AI kills of players). Players' projectiles hit only mobs and S04 has no bots, so the rest are enemies killed
+    by the scripted casters (a lower bound: it includes no kill the stream missed)."""
     casts = sum(((c["summary"] or {}).get("input") or {}).get("casts_planned", 0) for c in ev["clients"])
     damaged, killed = set(), set()
     for eid, t in ev["traj"].items():
@@ -1661,20 +1704,55 @@ def check_combat_effect(ev, a):
             damaged.add(eid)
         if t["st"] and t["st"][-1] < float(ev["scenario"].get("duration_s", 0)) - 1 and (t["hp"][-1] or 0) < mh:
             killed.add(eid)
-    kills_status = None
-    rows = _status_in_window(ev)
-    if len(rows) >= 2:
-        kills_status = (rows[-1].get("attack_kills") or 0) - (rows[0].get("attack_kills") or 0)
     if casts == 0:
         return _result(FAIL, {"casts": 0}, {"casts": ">0"}, source="client summary input.casts_planned",
                        sampling="per client", rationale="the scenario issued no cast: the combat path was not exercised")
-    ok = len(damaged) >= int(a.get("min_damaged", 1))
-    return _result(PASS if ok else FAIL, {"casts": casts, "enemies_damaged": len(damaged), "enemies_damaged_then_gone": len(killed),
-                                          "status_attack_kills_delta": kills_status},
-                   {"min_damaged": a.get("min_damaged", 1)},
-                   source="client casts (scripted, real projectile cast path) vs server enemy HP in /debug/entities",
-                   sampling=f"server {ev['scenario'].get('server_sample_hz')} Hz",
-                   rationale="casts sent through the production input path must damage enemies on the server")
+    ms, me = ev["server"]["metrics_start"], ev["server"]["metrics_end"]
+    span = _combat_status_span(ev)
+    first, end, rows = span["first"], span["end"], span["window"]
+    threshold = {"min_damaged": a.get("min_damaged", 1)}
+    hz = _debug_entities_hz(ev)
+    info = {"casts": casts, "enemies_damaged": len(damaged), "enemies_damaged_then_gone": len(killed),
+            "debug_entities_sample_hz": hz, "status_attack_kills_delta": None, "entity_killed_delta": None,
+            "enemies_killed_by_casters": None}
+    sampling = f"2 metrics scrapes; status 1 Hz; debug entities {hz} Hz"
+    rationale = ("the scripted casters' projectiles must kill or damage enemies on the server: the server's published "
+                 "entity_killed events minus its attack-path kills (enemy-on-player: the enemy AI uses only the attack "
+                 "path) are projectile kills, and players' projectiles hit only mobs; with no bots alive they are the "
+                 "casters' kills. /debug/entities HP is INFO: a one-hit enemy can die between two samples")
+
+    def undecided(why, **detail):
+        return _result(INCONCLUSIVE, info, threshold, source=COMBAT_SOURCE, sampling=sampling, rationale=rationale,
+                       detail={"why": why, **detail})
+
+    if not ms or not me:
+        return undecided("no /metrics scrape at the start or the end of the run: the entity_killed counter cannot be read")
+    # A counter series appears only after its first increment: absent from a non-empty scrape means 0.
+    k_start = _metric_sum(ms, COMBAT_KILL_METRIC, COMBAT_KILL_LABEL) or 0.0
+    k_end = _metric_sum(me, COMBAT_KILL_METRIC, COMBAT_KILL_LABEL) or 0.0
+    info["entity_killed_delta"] = int(k_end - k_start)
+    if first is None or first["attack_kills"] is None or end["attack_kills"] is None:
+        return undecided("/status has no attack_kills reading: enemy-on-player kills cannot be subtracted")
+    kills_status = end["attack_kills"] - first["attack_kills"]
+    info["status_attack_kills_delta"] = kills_status
+    by_casters = info["entity_killed_delta"] - kills_status
+    info["enemies_killed_by_casters"] = by_casters
+    detail = {"attacks_received_delta": (end["attacks_received"] or 0) - (first["attacks_received"] or 0),
+              "enemy_attacks_decided_delta": (end["enemy_attacks_decided"] or 0) - (first["enemy_attacks_decided"] or 0)}
+    if any((r["bots_alive"] or 0) > 0 for r in rows):
+        return undecided("bots were alive: their kills are not attributable to the scripted casters", **detail)
+    streams = {r["event_stream"] for r in rows if r["event_stream"] is not None}
+    if streams and streams != {"redis"}:
+        return undecided(f"the event stream is not publishing (/status event_stream {sorted(streams)}): "
+                         "no entity_killed event is ever published", **detail)
+    if by_casters >= int(a.get("min_damaged", 1)):
+        return _result(PASS, info, threshold, source=COMBAT_SOURCE, sampling=sampling, rationale=rationale, detail=detail)
+    lost = {k: (end[k] or 0) - (first[k] or 0) for k in ("event_publish_failures", "events_dropped")}
+    detail.update(lost)
+    if any(v > 0 for v in lost.values()):
+        return undecided("event publish failures or dropped events rose during the run: the entity_killed counter "
+                         "under-counts, so a low value does not prove the casters killed nothing", **detail)
+    return _result(FAIL, info, threshold, source=COMBAT_SOURCE, sampling=sampling, rationale=rationale, detail=detail)
 
 
 def check_reconnect(ev, a):

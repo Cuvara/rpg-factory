@@ -2130,6 +2130,142 @@ class CastDamageBoundTests(unittest.TestCase):
         self.assertEqual(analyze.check_cast_damage_bound(ev, {})["status"], analyze.INCONCLUSIVE)
 
 
+class CombatEffectTests(unittest.TestCase):
+    """Issue #177: combat_effect is graded from the server's entity_killed counter minus its attack_kills, not from
+    /debug/entities HP. The replay fixture is a trimmed copy of rpg-mmo-server run 20261221T082714Z-S04-xivm (commit
+    525fbef4, server 89d83ad6): 143 casts, 78 entity_killed published (series absent from metrics-start), 5 attack_kills
+    (players killed by enemies), but /debug/entities sampled at ~1.4 Hz and saw 1 enemy damaged (the one-hit enemies died
+    between samples)."""
+
+    FIXTURE = Path(__file__).resolve().parent / "fixtures" / "s04-xivm-combat"
+
+    def _replay(self, **kw):
+        with gzip.open(self.FIXTURE / "entities.ndjson.gz", "rt", encoding="utf-8") as fh:
+            ents = [json.loads(line) for line in fh if line.strip()]
+        ev = _ev(clients=3, duration=40, entities=ents, status=util.read_ndjson(self.FIXTURE / "status.ndjson"),
+                 metrics_start=analyze.parse_prometheus(self.FIXTURE / "metrics-start.txt"),
+                 metrics_end=analyze.parse_prometheus(self.FIXTURE / "metrics-end.txt"), server_sample_hz=5, **kw)
+        for c, casts in zip(ev["clients"], (55, 55, 33)):
+            c["summary"] = {"input": {"casts_planned": casts}}
+        return ev
+
+    def _ev(self, killed_end=20, killed_start=None, attack_kills=(0, 2), status_extra=None, casts=10, metrics=True):
+        """A 40 s run: status rows at 0, 20 and 39.5 s (the end scrape), attack_kills going from/to `attack_kills`."""
+        def row(st, kills, **extra):
+            return {"_st": st, "attack_kills": kills, "bots_alive": 0, "event_stream": "redis",
+                    "event_publish_failures": 0, "events_dropped": 0, **extra}
+        rows = [row(0.5, attack_kills[0]), row(20.0, attack_kills[0]), row(39.5, attack_kills[1])]
+        for r in rows:
+            r.update(status_extra or {})
+        key = 'gameserver_events_published_total{game="g",map_id="m",type="entity_killed"}'
+        other = 'gameserver_kcp_datagrams_dropped_total{game="g",map_id="m",reason="oversize"}'
+        start = {other: 0.0} if killed_start is None else {other: 0.0, key: float(killed_start)}
+        end = {other: 0.0, key: float(killed_end)} if killed_end is not None else {other: 0.0}
+        ev = _ev(clients=1, duration=40, status=rows, metrics_start=start if metrics else {},
+                 metrics_end=end if metrics else {}, server_sample_hz=5)
+        ev["clients"][0]["summary"] = {"input": {"casts_planned": casts}}
+        return ev
+
+    def test_replay_enemies_dying_between_samples_pass_on_the_server_counter(self):
+        ev = self._replay()
+        # The old reading: HP in /debug/entities saw one enemy damaged, below the S04 threshold of 3.
+        old = sum(1 for t in ev["traj"].values()
+                  if t["type"] == "mob" and any((h or 0) < (t.get("max_hp") or 0) for h in t["hp"]))
+        self.assertEqual(old, 1)
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        m = res["measured"]
+        self.assertEqual(m["enemies_killed_by_casters"], 73)   # 78 entity_killed - 5 attack_kills
+        self.assertEqual(m["entity_killed_delta"], 78)
+        self.assertEqual(m["status_attack_kills_delta"], 5)
+        self.assertEqual(m["casts"], 143)
+        self.assertEqual(res["threshold"], {"min_damaged": 3})
+        # /debug/entities stays as INFO, with the rate the sampler really achieved (not the configured 5 Hz).
+        self.assertEqual(m["enemies_damaged"], 1)
+        self.assertEqual(m["enemies_damaged_then_gone"], 1)
+        self.assertLess(m["debug_entities_sample_hz"], 2.0)
+        self.assertEqual(res["detail"]["attacks_received_delta"], res["detail"]["enemy_attacks_decided_delta"])
+        self.assertIn("entity_killed", res["source"])
+        self.assertIn("1.", res["sampling"].split("debug entities")[1])
+
+    def test_series_absent_at_start_counts_zero(self):
+        res = analyze.check_combat_effect(self._ev(killed_end=7, killed_start=None, attack_kills=(0, 2)), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["entity_killed_delta"], 7)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 5)
+        # A series present at the start is a delta, not the end value.
+        res = analyze.check_combat_effect(self._ev(killed_end=7, killed_start=6, attack_kills=(0, 0)), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 1)
+
+    def test_attack_kills_are_subtracted_from_the_first_row_of_the_run(self):
+        # Kills already counted before the scenario (rows 0.5 and 20 s) are not this run's: delta 10 - 4 = 6, not 10 - 7.
+        res = analyze.check_combat_effect(self._ev(killed_end=10, attack_kills=(3, 7)), {"min_damaged": 6})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["status_attack_kills_delta"], 4)
+        self.assertEqual(analyze.check_combat_effect(self._ev(killed_end=10, attack_kills=(3, 7)),
+                                                     {"min_damaged": 7})["status"], analyze.FAIL)
+
+    def test_low_value_without_publish_problems_fails(self):
+        res = analyze.check_combat_effect(self._ev(killed_end=2, attack_kills=(0, 1)), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 1)
+
+    def test_no_cast_fails(self):
+        res = analyze.check_combat_effect(self._ev(casts=0), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL)
+        self.assertEqual(res["measured"], {"casts": 0})
+
+    def test_empty_or_missing_metrics_scrape_is_inconclusive(self):
+        res = analyze.check_combat_effect(self._ev(metrics=False), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("metrics", res["detail"]["why"])
+        ev = self._ev()
+        ev["server"]["metrics_end"] = {}
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_missing_attack_kills_is_inconclusive(self):
+        ev = self._ev()
+        for r in ev["server"]["status"]:
+            r.pop("attack_kills")
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_bots_alive_is_inconclusive_even_above_the_threshold(self):
+        ev = self._ev(killed_end=50, status_extra={})
+        ev["server"]["status"][1]["bots_alive"] = 4
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("bots", res["detail"]["why"])
+
+    def test_event_stream_not_publishing_is_inconclusive(self):
+        for stream in ("off", "none"):
+            res = analyze.check_combat_effect(self._ev(killed_end=None, status_extra={"event_stream": stream}),
+                                              {"min_damaged": 3})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE, (stream, res))
+            self.assertIn("event stream", res["detail"]["why"])
+
+    def test_publish_failures_with_a_low_value_are_inconclusive(self):
+        for key in ("event_publish_failures", "events_dropped"):
+            ev = self._ev(killed_end=1, attack_kills=(0, 0))
+            ev["server"]["status"][2][key] = 3
+            res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE, (key, res))
+            self.assertEqual(res["detail"][key], 3)
+            # The same failures do not void a value that already reaches the threshold: it is a lower bound.
+            ev = self._ev(killed_end=9, attack_kills=(0, 0))
+            ev["server"]["status"][2][key] = 3
+            self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.PASS)
+
+    def test_the_debug_entities_reading_never_decides(self):
+        # Many enemies seen damaged in /debug/entities, but the server counter says nothing was killed: still FAIL.
+        ev = self._ev(killed_end=0, attack_kills=(0, 0))
+        ev["traj"] = analyze.trajectories([{"st": float(i), "ents": [[f"e{i}", "mob", 0.0, 0.0, 5, 16, 0, 2.5]]}
+                                           for i in range(1, 10)])
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_damaged"], 9)
+
+
 class StatusMapBoundsTests(unittest.TestCase):
     def _ev(self, positions, status_map="map_01"):
         status = [{"_st": 1, "map_id": status_map,
