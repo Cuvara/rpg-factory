@@ -93,6 +93,11 @@ class EnvironmentTests(unittest.TestCase):
             self.assertNotIn("GAMESERVER_SNAPSHOT_TRACE", native.native_env(cfg, COMPOSE, {}))
             env = native.native_env(cfg, COMPOSE, {"GAMESERVER_SNAPSHOT_TRACE": stack.SNAPSHOT_TRACE_PATH})
             self.assertEqual(env["GAMESERVER_SNAPSHOT_TRACE"], str(cfg.runs_root / "native" / "snapshot-trace.csv"))
+            # A native run writes a host file: the stack-side store choice never moves it to /trace, whatever the length.
+            long = stack.env_for({"map": "map_01", "snapshot_trace": True, "duration_s": 3600}, cfg)
+            self.assertEqual(long["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+            env = native.native_env(cfg, COMPOSE, long)
+            self.assertEqual(env["GAMESERVER_SNAPSHOT_TRACE"], str(cfg.runs_root / "native" / "snapshot-trace.csv"))
 
     def test_a_tls_nakama_hop_or_a_missing_service_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
@@ -168,8 +173,14 @@ class BuildTests(unittest.TestCase):
             self.assertIn("CS1002", str(ctx.exception))
 
 
+# Container IDs of the scratch compose services in FakeShell (stack.scratch_container_id reads them by label).
+GS_ID = "a1" * 32
+REDIS_ID = "b2" * 32
+
+
 class FakeShell:
-    """Stands in for util.wsl: records every command, answers the few the bring-up reads."""
+    """Stands in for util.wsl: records every command, answers the few the bring-up reads. The label lookup of a
+    compose service answers the ID of its container when `containers` lists it."""
 
     def __init__(self, containers="rpgs-redis\tUp 1 minute\nrpgs-gameserver\tUp 1 minute\n", compose=COMPOSE):
         self.cmds = []
@@ -181,6 +192,10 @@ class FakeShell:
         out = ""
         if "docker ps -a" in command:
             out = self.containers
+        elif "label=com.docker.compose.service=gameserver-dotnet" in command:
+            out = GS_ID + "\n" if "rpgs-gameserver" in self.containers else ""
+        elif "label=com.docker.compose.service=redis" in command:
+            out = REDIS_ID + "\n" if "rpgs-redis" in self.containers else ""
         elif "config --format json" in command:
             out = json.dumps(self.compose)
         return subprocess.CompletedProcess([], 0, out, "")
@@ -248,11 +263,20 @@ class BringUpTests(unittest.TestCase):
                         order.append(command)
                     return orig_call(distro, command, timeout, check)
                 self._ensure_with(d, tracing, order)
-            rm = [o for o in order if "docker rm -f rpgs-gameserver" in o]
-            self.assertEqual(len(rm), 1, order)
+            rm = [o for o in order if "docker rm -f" in o]
+            self.assertEqual(rm, [f"docker rm -f {GS_ID}"], order)
             self.assertIn("redis del servers:id:gs-dotnet-map_01", order)
             self.assertIn("redis srem servers:map:map_01 gs-dotnet-map_01", order)
             self.assertLess(order.index(rm[0]), order.index("redis del servers:id:gs-dotnet-map_01"))
+            self.assertEqual(order[-1], "start")
+
+    def test_no_leftover_container_game_server_means_no_docker_rm(self):
+        with tempfile.TemporaryDirectory() as d:
+            shell = FakeShell(containers="rpgs-redis\tUp 1 minute\n")
+            order = []
+            self._ensure_with(d, shell, order)
+            self.assertEqual(shell.matching("docker rm"), [])
+            self.assertTrue(shell.matching("label=com.docker.compose.service=gameserver-dotnet"))
             self.assertEqual(order[-1], "start")
 
     def _ensure_with(self, d, shell, order, free=None):
@@ -359,9 +383,67 @@ class DispatchTests(unittest.TestCase):
                 ps.assert_called_once_with(77)
             src = cfg.runs_root / "native" / "snapshot-trace.csv"
             _write(src, "tick,t\n1,2\n")
-            out = stack.fetch_snapshot_trace(cfg, Path(d) / "run" / "server" / "snapshot-trace.csv")
+            _write(src.with_name(src.name + ".delivery.csv"), "d\n1\n")
+            run = Path(d) / "run" / "server"
+            out = stack.fetch_snapshot_trace(cfg, run / "snapshot-trace.csv")
             self.assertTrue(out["copied"], out)
-            self.assertEqual((Path(d) / "run" / "server" / "snapshot-trace.csv").read_text(), "tick,t\n1,2\n")
+            self.assertEqual((run / "snapshot-trace.csv").read_text(), "tick,t\n1,2\n")
+            # The sibling files are copied next to it; one that is absent is listed, not an error of the main file.
+            self.assertEqual((run / "snapshot-trace.csv.delivery.csv").read_text(), "d\n1\n")
+            self.assertFalse((run / "snapshot-trace.csv.kcp.csv").exists())
+            self.assertEqual((out["store"], out["missing"]), ("native", ["snapshot-trace.csv.kcp.csv"]))
+            self.assertTrue(out["files"]["snapshot-trace.csv.delivery.csv"]["copied"])
+            self.assertIn("kcp.csv does not exist", out["files"]["snapshot-trace.csv.kcp.csv"]["error"])
+            self.assertIsNone(out["error"])
+            src.unlink()
+            gone = stack.fetch_snapshot_trace(cfg, run / "snapshot-trace.csv")
+            self.assertFalse(gone["copied"])
+            self.assertIn("does not exist", gone["error"])
+            self.assertFalse((run / "snapshot-trace.csv").exists())
+
+    def test_the_consistent_trace_fetch_works_for_a_native_server_and_runs_no_docker(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _cfg(d)
+            src = cfg.runs_root / "native" / "snapshot-trace.csv"
+            _write(src, "tick,t\n1,2\n3,4\n")
+            run = Path(d) / "run" / "server"
+            counters = {"snapshot_trace_rows_written": 2, "snapshot_trace_rows_dropped": 0}
+            with mock.patch.object(stack.util, "wsl") as wsl, mock.patch.object(stack.time, "sleep"):
+                out = stack.fetch_snapshot_trace_consistent(cfg, run / "snapshot-trace.csv", None, lambda: counters)
+            wsl.assert_not_called()
+            self.assertEqual((out["store"], out["copied"], out["fetch_attempts"], out["stable"]), ("native", True, 1, True))
+            self.assertEqual(out["final_status"], counters)
+            self.assertEqual(out["tail_check"], {"snapshot_trace": {
+                "file": "snapshot-trace.csv", "rows_in_file": 2, "complete_last_line": True, "rows_written": 2,
+                "consistent": True}})
+
+    def test_the_trace_sizes_are_the_host_files_and_feed_the_quiet_phase(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _cfg(d)
+            src = cfg.runs_root / "native" / "snapshot-trace.csv"
+            _write(src, "tick,t\n1,2\n")
+            self.assertEqual(native.trace_sizes(cfg), {"": src.stat().st_size, ".delivery.csv": None, ".kcp.csv": None})
+            run = Path(d) / "run" / "server"
+            counters = {"snapshot_trace_rows_written": 1, "snapshot_trace_rows_dropped": 0}
+            with mock.patch.object(stack.time, "sleep"):
+                out = stack.fetch_snapshot_trace_consistent(cfg, run / "snapshot-trace.csv", None, lambda: counters)
+            sizes = {"snapshot-trace.csv": src.stat().st_size, "snapshot-trace.csv.delivery.csv": None,
+                     "snapshot-trace.csv.kcp.csv": None}
+            self.assertEqual((out["sizes_before"], out["sizes_after"], out["quiet"], out["stable"]), (sizes, sizes, True, True))
+            # A file that grows during the copy (a native writer still flushing) is copied again.
+            grown = {"done": False}
+            copy = native.fetch_snapshot_trace
+
+            def growing(c, dest):
+                result = copy(c, dest)
+                if not grown["done"]:
+                    grown["done"] = True
+                    _write(src, "tick,t\n1,2\n3,4\n")
+                return result
+            with mock.patch.object(stack.time, "sleep"), mock.patch.object(native, "fetch_snapshot_trace", growing):
+                again = stack.fetch_snapshot_trace_consistent(cfg, run / "snapshot-trace.csv", None, lambda: counters)
+            self.assertEqual((again["fetch_attempts"], again["stable"]), (2, True))
+            self.assertEqual((run / "snapshot-trace.csv").read_text(), "tick,t\n1,2\n3,4\n")
 
     def test_docker_mode_still_uses_docker_stats(self):
         with tempfile.TemporaryDirectory() as d:

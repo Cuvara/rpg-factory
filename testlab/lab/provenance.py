@@ -146,11 +146,205 @@ def player_record(exe: Path) -> dict:
     }
 
 
-def docker_image_id(cfg, container: str) -> str | None:
-    """Image id the scratch container runs (`docker inspect`). Only `rpgs-*` names are asked for."""
+# The server's snapshot-trace writers: (name, /status counter prefix, evidence file name under server/).
+# The main writer is on whenever the scenario asks for a trace; the two siblings are on when the
+# server reports a written count >= 0 (-1 = writer off, e.g. an older server).
+TRACE_WRITERS = (
+    ("snapshot_trace", "snapshot_trace_rows", "snapshot-trace.csv"),
+    ("snapshot_delivery", "snapshot_delivery_rows", "snapshot-trace.csv.delivery.csv"),
+    ("kcp_sample", "kcp_sample_rows", "snapshot-trace.csv.kcp.csv"),
+)
+TRACE_COUNTER_SOURCE = "server/status.ndjson last sample"
+TRACE_COUNTER_SOURCE_FINAL = "final /status read after the fetch"
+
+
+def _int_counter(status: dict, prefix: str, suffix: str):
+    value = status.get(f"{prefix}_{suffix}")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def trace_counters(status: dict | None) -> dict | None:
+    """The six writer counters of a /status document (only the keys it carries), None when it has none.
+    The runner reads /status around the trace fetch (stack.fetch_snapshot_trace_consistent) and hands this to it."""
+    if not isinstance(status, dict):
+        return None
+    counters = {key: status[key] for _, prefix, _ in TRACE_WRITERS for key in (f"{prefix}_written", f"{prefix}_dropped")
+                if key in status}
+    return counters or None
+
+
+def rows_moved(before: dict | None, after: dict | None) -> dict:
+    """Per writer: rows_written in `after` minus rows_written in `before` (two trace_counters reads), None when either
+    count is unknown. The final trace fetch records it across its last copy (`rows_moved_during_copy`)."""
+    out = {}
+    for name, prefix, _ in TRACE_WRITERS:
+        b = (before or {}).get(f"{prefix}_written") if isinstance(before, dict) else None
+        a = (after or {}).get(f"{prefix}_written") if isinstance(after, dict) else None
+        ints = all(isinstance(v, int) and not isinstance(v, bool) for v in (a, b))
+        out[name] = a - b if ints else None
+    return out
+
+
+def _last_status(run_dir: Path) -> dict:
+    """The last parsable /status sample the probe recorded ({} when there is none)."""
+    for row in util.iter_ndjson_reversed(Path(run_dir) / "server" / "status.ndjson"):
+        if isinstance(row, dict):
+            return row
+    return {}
+
+
+def _count_rows(path: Path) -> tuple[int, bool]:
+    """(complete data rows, the last line is complete) of a CSV with one header line, read in chunks."""
+    newlines, last = 0, b"\n"
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            newlines += chunk.count(b"\n")
+            last = chunk[-1:]
+    return max(0, newlines - 1), last == b"\n"
+
+
+def trace_tail_check(dest: Path, fetch: dict, counters: dict | None) -> dict:
+    """Per writer: do the copied trace files hold every row the writer reported written?
+
+    `dest` is the main file's local path (the siblings sit next to it under fetch["files"] names), `counters` the
+    writer counters read AFTER the copy (None: unknown). The server bumps `rows_written` only after the rows were
+    flushed to the file, so a consistent copy has at least that many complete data rows and ends on a newline.
+    Each entry: file, rows_in_file, complete_last_line, rows_written (None when unknown), consistent. A writer that
+    reports -1 (off) and a file that was not copied have no entry. A partial last line stays in the local copy."""
+    check = {}
+    files = (fetch or {}).get("files") or {}
+    for name, prefix, fname in TRACE_WRITERS:
+        suffix = fname[len(TRACE_WRITERS[0][2]):]
+        entry = next((f for f in files if f.endswith(suffix) and (suffix or not f.endswith((".delivery.csv", ".kcp.csv")))), None)
+        if entry is None or not (files[entry] or {}).get("copied"):
+            continue
+        written = counters.get(f"{prefix}_written") if isinstance(counters, dict) else None
+        written = written if isinstance(written, int) and not isinstance(written, bool) else None
+        if written is not None and written < 0 and name != TRACE_WRITERS[0][0]:
+            continue  # writer off: no file expected
+        try:
+            rows, complete = _count_rows(Path(dest).with_name(entry))
+        except OSError:
+            continue
+        check[name] = {"file": entry, "rows_in_file": rows, "complete_last_line": complete, "rows_written": written,
+                       "consistent": complete and (written is None or written < 0 or rows >= written)}
+    return check
+
+
+# What the quiet-phase final fetch records next to the tail check (stack.fetch_snapshot_trace_consistent).
+QUIET_FETCH_KEYS = ("quiet", "quiet_polls", "sizes_before", "sizes_after", "rows_moved_during_copy", "unstable_reasons")
+
+
+def trace_record(run_dir: Path, fetch: dict | None) -> dict | None:
+    """The run record's `snapshot_trace` block: how the trace files were fetched and what the writers
+    reported (rows written and dropped per writer; None = not reported). None when the run did not fetch a trace.
+    A dropped count above 0 means the trace has holes.
+
+    The counters come from the final /status read the runner made right after the fetch (fetch["final_status"]),
+    which also counts rows dropped after the probe's last sample (finish grace). Without a usable final read
+    (a failed read, a server without the counters) the last sample of server/status.ndjson stands in; `source`
+    says which one was used. `tail_check` (see trace_tail_check), `fetch_attempts`, `stable` and `rows_missing_tail`
+    (rows the writer had written that the copied file does not hold) say whether the copy lost rows at its end.
+    The quiet-phase fetch (stack.fetch_snapshot_trace_consistent) adds `quiet`, `quiet_polls`, `sizes_before`,
+    `sizes_after`, `rows_moved_during_copy` and `unstable_reasons`; a record from before it has none of them."""
+    if fetch is None:
+        return None
+    final = fetch.get("final_status")
+    final = final if isinstance(final, dict) else {}
+    # The main writer is on whenever the scenario traces, so its counters decide whether the final read is usable.
+    main_prefix = TRACE_WRITERS[0][1]
+    use_final = all(_int_counter(final, main_prefix, s) is not None for s in ("written", "dropped"))
+    status, source = (final, TRACE_COUNTER_SOURCE_FINAL) if use_final else (_last_status(run_dir), TRACE_COUNTER_SOURCE)
+    tail = fetch.get("tail_check")
+    block = {
+        "store": fetch.get("store"),
+        "container_path": fetch.get("container_path"),
+        "files": fetch.get("files"),
+        "missing": fetch.get("missing"),
+        "rows_written": {name: _int_counter(status, prefix, "written") for name, prefix, _ in TRACE_WRITERS},
+        "rows_dropped": {name: _int_counter(status, prefix, "dropped") for name, prefix, _ in TRACE_WRITERS},
+        "source": source,
+    }
+    if isinstance(tail, dict):
+        block["tail_check"] = tail
+        block["fetch_attempts"] = fetch.get("fetch_attempts")
+        block["stable"] = fetch.get("stable")
+        block["rows_missing_tail"] = {name: _rows_missing(tail.get(name)) for name, _, _ in TRACE_WRITERS}
+        for key in QUIET_FETCH_KEYS:
+            if key in fetch:
+                block[key] = fetch[key]
+    return block
+
+
+def _rows_missing(entry) -> int | None:
+    """Rows the writer had written that the copied file lacks (None: no tail check for this writer)."""
+    if not isinstance(entry, dict) or entry.get("rows_written") is None or entry.get("rows_in_file") is None:
+        return None
+    return max(0, entry["rows_written"] - entry["rows_in_file"])
+
+
+def trace_problems(block: dict | None, recorded: dict) -> list[str]:
+    """Why a scenario's snapshot trace cannot be trusted: no block, a writer that dropped rows or did
+    not report its counters, a copy that ends short of the rows a writer had written (or on a partial row),
+    a sibling file of a running writer that is not in the manifest, or a last copy that is not a consistent cut
+    (`stable` false in a quiet-phase fetch record: the problem names the rows each writer added across the copy).
+    A record from before the quiet-phase fetch (no `rows_moved_during_copy`) is judged as before."""
+    if not block:
+        return ["provenance.snapshot_trace missing (the trace fetch and the writers' dropped-rows counters are "
+                "not recorded)"]
+    problems = []
+    written, dropped = block.get("rows_written") or {}, block.get("rows_dropped") or {}
+    files = block.get("files") or {}
+    # A block without `tail_check` (a run record from before the consistent fetch) adds nothing here.
+    tail = block.get("tail_check") if isinstance(block.get("tail_check"), dict) else {}
+    for name, _, fname in TRACE_WRITERS:
+        w, d = written.get(name), dropped.get(name)
+        is_main = name == TRACE_WRITERS[0][0]
+        if not is_main and w is not None and w < 0:
+            continue  # writer off: nothing to be dropped, no sibling file expected
+        if w is None or d is None:
+            problems.append(f"provenance.snapshot_trace: the {name} writer's rows_written/rows_dropped counters are "
+                            f"unknown (not in the last /status sample): holes in the trace cannot be ruled out")
+        elif d > 0:
+            problems.append(f"provenance.snapshot_trace: the {name} writer dropped {d} of {w + d} rows: the trace "
+                            f"has holes")
+        entry = tail.get(name)
+        if isinstance(entry, dict) and not entry.get("consistent", True):
+            n, tw = entry.get("rows_in_file"), entry.get("rows_written")
+            if isinstance(n, int) and isinstance(tw, int) and n < tw:
+                problems.append(f"provenance.snapshot_trace: the {name} file holds {n} complete rows but the writer had "
+                                f"written {tw} when the copy ended ({tw - n} rows missing at the end)")
+            if entry.get("complete_last_line") is False:
+                problems.append(f"provenance.snapshot_trace: the {name} file ends with a partial row (the copy raced a "
+                                f"flush)")
+        if not is_main and f"server/{fname}" not in recorded:
+            err = (files.get(fname) or {}).get("error")
+            problems.append(f"evidence file server/{fname} is not in the manifest although the {name} writer was on"
+                            + (f" ({err})" if err else ""))
+    moved = block.get("rows_moved_during_copy")
+    main_missing = TRACE_WRITERS[0][2] in (block.get("missing") or [])
+    if block.get("stable") is False and isinstance(moved, dict) and not main_missing:
+        details = [f"{name}: {moved[name]:+d} rows across the copy" for name, _, _ in TRACE_WRITERS
+                   if isinstance(moved.get(name), int) and not isinstance(moved.get(name), bool) and moved[name] != 0]
+        details += [str(reason) for reason in block.get("unstable_reasons") or []]
+        problems.append("provenance.snapshot_trace: the writers were still writing, or could not be shown to have "
+                        "stopped, when the last copy ended (" + ("; ".join(details) or "no detail recorded")
+                        + "): the trace is not a consistent cut")
+    return problems
+
+
+def docker_image_id(cfg) -> str | None:
+    """Image id the scratch game server container runs (`docker inspect` of the container ID resolved from the compose
+    project and service labels); None when it cannot be read."""
     from . import stack
-    stack.assert_scratch_name(cfg, container)
-    res = remote.shell(cfg, f"docker inspect --format '{{{{.Image}}}}' {container}", timeout=60)
+    try:
+        cid = stack.scratch_container_id(cfg, stack.GAMESERVER_SERVICE, action="inspect its image")
+    except stack.StackError:
+        return None
+    res = remote.shell(cfg, f"docker inspect --format '{{{{.Image}}}}' {cid}", timeout=60)
     out = res.stdout.strip()
     return out if res.returncode == 0 and out.startswith("sha256:") else None
 
@@ -256,6 +450,8 @@ def verify(run_dir: Path, meta: dict, scenario: dict, clients: list[dict]) -> li
         if s.get("run_id") and s["run_id"] != prov.get("run_id"):
             problems.append(f"client-{c['index']}/summary.json belongs to run {s['run_id']}")
     recorded = prov.get("manifest") or {}
+    if scenario.get("snapshot_trace"):
+        problems += trace_problems(prov.get("snapshot_trace"), recorded)
     if recorded:
         # Every file the scenario must produce is in the record (a truncated manifest proves nothing
         # about what it left out), and no evidence file appeared after the run.

@@ -353,14 +353,40 @@ def copy_log(cfg: LabConfig, offset: int, dest: Path) -> dict:
 
 
 def fetch_snapshot_trace(cfg: LabConfig, dest: Path) -> dict:
+    """Copy the trace and its two sibling files (<p>.delivery.csv, <p>.kcp.csv) into the run dir. A missing
+    sibling is listed in `missing`; provenance decides from the writer counters whether it was expected."""
+    from . import stack
     src = _paths(cfg)["trace"]
     dest.parent.mkdir(parents=True, exist_ok=True)
-    ok = src.is_file()
-    if ok:
-        shutil.copyfile(src, dest)
-    return {"container_path": None, "native_path": str(src), "copied": ok, "path": str(dest) if ok else None,
-            "bytes": dest.stat().st_size if ok else None,
-            "error": None if ok else f"{src} does not exist (the server writes it once snapshots flow)"}
+    files = {}
+    for suffix in stack.TRACE_SUFFIXES:
+        name = dest.name + suffix
+        part, local = src.with_name(src.name + suffix), dest.with_name(name)
+        ok = part.is_file()
+        if ok:
+            shutil.copyfile(part, local)
+        else:
+            local.unlink(missing_ok=True)
+        files[name] = {"copied": ok, "bytes": local.stat().st_size if ok else None,
+                       "error": None if ok else f"{part} does not exist (the server writes it once snapshots flow)"}
+    main = files[dest.name]
+    return {"store": "native", "container_path": None, "native_path": str(src), "copied": main["copied"],
+            "path": str(dest) if main["copied"] else None, "bytes": main["bytes"], "error": main["error"],
+            "files": files, "missing": [name for name, entry in files.items() if not entry["copied"]]}
+
+
+def trace_sizes(cfg: LabConfig) -> dict:
+    """The size in place of each trace file the native server writes, by suffix (stack.TRACE_SUFFIXES): bytes, or
+    None for a file that does not exist. Another OSError is raised (the caller records the sizes as unknown)."""
+    from . import stack
+    src = _paths(cfg)["trace"]
+    sizes = {}
+    for suffix in stack.TRACE_SUFFIXES:
+        try:
+            sizes[suffix] = src.with_name(src.name + suffix).stat().st_size
+        except FileNotFoundError:
+            sizes[suffix] = None
+    return sizes
 
 
 def provenance(cfg: LabConfig) -> dict:

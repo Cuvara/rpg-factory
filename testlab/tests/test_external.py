@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -46,6 +47,21 @@ METRICS_PORT = 9502
 GATEWAY_PORT = 9000
 NAKAMA_PORT = 8350
 GAME_PORT = 9300
+# Container IDs the fake docker ps resolves the scratch compose services to (scratch_container_id).
+GS_ID = "a1" * 32
+REDIS_ID = "b2" * 32
+GW_ID = "c3" * 32
+SERVICE_IDS = {"gameserver-dotnet": GS_ID, "redis": REDIS_ID, "gateway": GW_ID}
+
+
+def lookup(service: str) -> str:
+    """The docker ps command stack.scratch_container_id runs for one compose service of the scratch project."""
+    return ("docker ps --all --quiet --no-trunc --filter label=com.docker.compose.project=rpg-mmo-scratch "
+            f"--filter label=com.docker.compose.service={service}")
+
+
+def service_needle(service: str) -> str:
+    return f"label=com.docker.compose.service={service}"
 
 
 class FakeProc:
@@ -73,8 +89,9 @@ class FakeRemote:
         self.popen_exit = None      # (code, stderr): the next forwards process exits at once
         self.popen_ready = True     # False: the forwards process runs but never opens its ports
 
-    def on(self, needle: str, stdout: str = "", code: int = 0, stderr: str = "", effect=None) -> None:
-        """Answer every command that contains `needle` (the newest rule wins)."""
+    def on(self, needle: str, stdout="", code: int = 0, stderr: str = "", effect=None) -> None:
+        """Answer every command that contains `needle` (the newest rule wins). `stdout` may be a callable of the
+        command (evaluated after `effect`) returning the text or a (code, stdout, stderr) tuple."""
         self.rules.insert(0, (needle, stdout, code, stderr, effect))
 
     @staticmethod
@@ -91,7 +108,10 @@ class FakeRemote:
             if needle in command:
                 if effect is not None:
                     effect(argv)
-                return subprocess.CompletedProcess(argv, code, stdout.encode(), stderr.encode())
+                text = stdout(command) if callable(stdout) else stdout
+                if isinstance(text, tuple):             # (code, stdout, stderr) from a callable
+                    code, text, stderr = text
+                return subprocess.CompletedProcess(argv, code, text.encode(), stderr.encode())
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
     def popen(self, argv, **kwargs):
@@ -143,6 +163,9 @@ class ExternalCase(unittest.TestCase):
             patched = mock.patch.object(target, name, value)
             patched.start()
             self.addCleanup(patched.stop)
+        # Each scratch compose service resolves to one container (tests override a service to model 0 or 2).
+        for service, cid in SERVICE_IDS.items():
+            self.fake.on(service_needle(service), stdout=cid + "\n")
         self.cfg = self.make_cfg()
 
     def make_cfg(self, **kw) -> config.LabConfig:
@@ -741,8 +764,11 @@ class LocalModeUnchangedTests(ExternalCase):
     """Local mode keeps its util.wsl commands, its messages and its report keys."""
 
     def wsl_double(self, replies=None):
+        """util.wsl stand-in: `replies` first, then each scratch compose service resolves to its fake ID."""
         calls = []
-        replies = replies or {}
+        replies = dict(replies or {})
+        for service, cid in SERVICE_IDS.items():
+            replies.setdefault(service_needle(service), (0, cid + "\n", ""))
 
         def wsl(distro, command, timeout=600, check=False):
             calls.append((distro, command, timeout))
@@ -758,7 +784,7 @@ class LocalModeUnchangedTests(ExternalCase):
         (cfg.deploy_dir / "stack.sh").write_bytes(content)
         return cfg
 
-    def test_local_commands_are_the_same_wsl_commands_as_before(self):
+    def test_local_commands_are_wsl_commands_that_address_the_container_ids_resolved_from_the_compose_labels(self):
         cfg = self.make_local()
         calls, wsl = self.wsl_double({"docker stats": (0, "1.5%\t10MiB / 1GiB\n", "")})
         with mock.patch.object(util, "wsl", wsl):
@@ -767,16 +793,18 @@ class LocalModeUnchangedTests(ExternalCase):
             stack.docker_stats(cfg)
             stack.image_revision(cfg)
             stack.scratch_containers(cfg)
-            provenance.docker_image_id(cfg, "rpgs-gameserver")
+            provenance.docker_image_id(cfg)
+        gs, redis = ("Ubuntu", lookup("gameserver-dotnet"), 60), ("Ubuntu", lookup("redis"), 60)
         self.assertEqual([(d, c, t) for d, c, t in calls], [
-            ("Ubuntu", "docker exec rpgs-redis sh -c 'redis-cli ${REDIS_PASSWORD:+-a \"$REDIS_PASSWORD\"} "
+            redis,
+            ("Ubuntu", f"docker exec {REDIS_ID} sh -c 'redis-cli ${{REDIS_PASSWORD:+-a \"$REDIS_PASSWORD\"}} "
                        "--no-auth-warning ping'", 30),
-            ("Ubuntu", "docker restart rpgs-gameserver", 120),
-            ("Ubuntu", "docker stats --no-stream --format '{{.CPUPerc}}\t{{.MemUsage}}' rpgs-gameserver", 30),
-            ("Ubuntu", "docker inspect --format '{{ index .Config.Labels \"org.opencontainers.image.revision\" }}' "
-                       "rpgs-gameserver", 60),
+            gs, ("Ubuntu", f"docker restart {GS_ID}", 120),
+            gs, ("Ubuntu", f"docker stats --no-stream --format '{{{{.CPUPerc}}}}\t{{{{.MemUsage}}}}' {GS_ID}", 30),
+            gs, ("Ubuntu", "docker inspect --format '{{ index .Config.Labels \"org.opencontainers.image.revision\" }}' "
+                           + GS_ID, 60),
             ("Ubuntu", "docker ps -a --format '{{.Names}}\t{{.Status}}'", 60),
-            ("Ubuntu", "docker inspect --format '{{.Image}}' rpgs-gameserver", 60),
+            gs, ("Ubuntu", f"docker inspect --format '{{{{.Image}}}}' {GS_ID}", 60),
         ])
         self.assertEqual(self.fake.calls, [])
 
@@ -1016,7 +1044,7 @@ class EnsureExternalTests(ExternalCase):
         self.ensure()
         self.fake.calls.clear()
         record = self.ensure(restart=True)
-        self.assertEqual(self.fake.ran("docker restart"), ["docker restart rpgs-gameserver"])
+        self.assertEqual(self.fake.ran("docker restart"), [f"docker restart {GS_ID}"])
         self.assertIn("docker restart rpgs-gameserver (fresh world for this scenario)", record["actions"])
         self.fake.calls.clear()
         env = stack.env_for({"map": "map_01", "seed": 7}, self.cfg)
@@ -1107,9 +1135,10 @@ class RemoteOperationTests(ExternalCase):
     def test_redis_keys_are_listed_through_docker_exec_on_the_stack_host(self):
         self.fake.on("--scan", stdout="session:aaa\nsession:bbb\n\n")
         self.assertEqual(stack.redis_session_keys(self.cfg), ["session:aaa", "session:bbb"])
-        command = self.fake.commands()[0]
-        self.assertEqual(command, "docker exec rpgs-redis sh -c 'redis-cli ${REDIS_PASSWORD:+-a \"$REDIS_PASSWORD\"} "
-                                  "--no-auth-warning --scan --pattern \"session:*\"'")
+        self.assertEqual(self.fake.commands(), [
+            lookup("redis"),
+            f"docker exec {REDIS_ID} sh -c 'redis-cli ${{REDIS_PASSWORD:+-a \"$REDIS_PASSWORD\"}} "
+            "--no-auth-warning --scan --pattern \"session:*\"'"])
 
     def test_redis_failure_and_unreachable_host_give_no_keys(self):
         self.fake.on("redis-cli", code=1, stderr="no such container")
@@ -1121,30 +1150,56 @@ class RemoteOperationTests(ExternalCase):
         with mock.patch.object(remote, "RUNNER", broken):
             self.assertEqual(stack.redis_cli(self.cfg, "ping"), [])
 
-    def test_redis_stays_scratch_only(self):
-        with self.assertRaises(stack.StackError):
-            stack.redis_cli(self.make_cfg(redis_container="rpg-redis"), "ping")
-        self.assertEqual(self.fake.calls, [])
+    def test_redis_is_the_scratch_project_redis_whatever_container_name_is_configured(self):
+        # The configured name is never a target: the command addresses the ID the compose labels resolve to.
+        self.fake.on("ping", stdout="PONG\n")
+        self.assertEqual(stack.redis_cli(self.make_cfg(redis_container="rpg-redis"), "ping"), ["PONG"])
+        self.assertFalse(any("rpg-redis" in command for command in self.fake.commands()))
+        (exec_command,) = self.fake.ran("docker exec")
+        self.assertTrue(exec_command.startswith(f"docker exec {REDIS_ID} "), exec_command)
+
+    def test_redis_without_a_container_or_with_a_failed_lookup_is_a_failed_probe_without_an_exec(self):
+        for code, out in ((0, ""), (1, "")):
+            self.fake.calls.clear()
+            self.fake.on(service_needle("redis"), stdout=out, code=code, stderr="Cannot connect to the Docker daemon")
+            self.assertEqual(stack.redis_cli(self.cfg, "ping"), [])
+            self.assertEqual(self.fake.ran("docker exec"), [])
+
+    def test_two_redis_containers_in_the_scratch_project_are_refused(self):
+        self.fake.on(service_needle("redis"), stdout=REDIS_ID + "\n" + GW_ID + "\n")
+        with self.assertRaisesRegex(stack.StackError, "2 containers of service redis in compose project rpg-mmo-scratch"):
+            stack.redis_cli(self.cfg, "ping")
+        self.assertEqual(self.fake.ran("docker exec"), [])
 
     def test_docker_stats_parse_cpu_and_memory(self):
         self.fake.on("docker stats", stdout="12.5%\t512MiB / 2GiB\n")
         stats = stack.server_stats(self.cfg)
         self.assertEqual(stats["cpu_pct"], 12.5)
         self.assertEqual(stats["mem_bytes"], 512 * 1024 ** 2)
-        self.assertEqual(self.fake.commands()[0],
-                         "docker stats --no-stream --format '{{.CPUPerc}}\t{{.MemUsage}}' rpgs-gameserver")
+        self.assertEqual(self.fake.commands(), [lookup("gameserver-dotnet"),
+                                                f"docker stats --no-stream --format '{{{{.CPUPerc}}}}\t{{{{.MemUsage}}}}' {GS_ID}"])
         self.fake.on("docker stats", code=1)
         self.assertIsNone(stack.docker_stats(self.cfg))
+        # A sample never raises: no container, two containers or a failed docker ps give None and no stats command.
+        for out, code in (("", 0), (GS_ID + "\n" + GW_ID + "\n", 0), ("", 1)):
+            self.fake.calls.clear()
+            self.fake.on(service_needle("gameserver-dotnet"), stdout=out, code=code)
+            self.assertIsNone(stack.docker_stats(self.cfg))
+            self.assertEqual(self.fake.ran("docker stats"), [])
 
     def test_restart_runs_docker_restart_on_the_scratch_container_only(self):
         stack.restart_gameserver(self.cfg)
-        self.assertEqual(self.fake.commands(), ["docker restart rpgs-gameserver"])
+        self.assertEqual(self.fake.commands(), [lookup("gameserver-dotnet"), f"docker restart {GS_ID}"])
         self.fake.on("docker restart", code=1, stderr=f"{SSH}: refused")
         with self.assertRaises(stack.StackError) as caught:
             stack.restart_gameserver(self.cfg)
         self.assertNotIn(HOST, str(caught.exception))
-        with self.assertRaises(stack.StackError):
+        self.fake.calls.clear()
+        self.fake.on(service_needle("gameserver-dotnet"), stdout="")
+        with self.assertRaisesRegex(stack.StackError, "no container of service gameserver-dotnet in compose project "
+                                                      "rpg-mmo-scratch; refusing to restart it"):
             stack.restart_gameserver(self.make_cfg(gameserver_container="rpg-gameserver"))
+        self.assertEqual(self.fake.ran("docker restart"), [])
 
     def test_scratch_containers_lists_only_scratch_names(self):
         self.fake.on("docker ps -a", stdout="rpg-redis\tUp\nrpgs-redis\tUp 1 minute\nrpgs-gameserver\tExited (0)\n")
@@ -1155,9 +1210,19 @@ class RemoteOperationTests(ExternalCase):
         self.fake.on("docker inspect --format '{{ index", stdout="abcdef1234567\n")
         self.fake.on("docker inspect --format '{{.Image}}'", stdout="sha256:" + "b" * 64 + "\n")
         self.assertEqual(stack.image_revision(self.cfg), "abcdef1234567")
-        self.assertEqual(provenance.docker_image_id(self.cfg, "rpgs-gameserver"), "sha256:" + "b" * 64)
-        self.assertEqual(len(self.fake.calls), 2)
+        self.assertEqual(provenance.docker_image_id(self.cfg), "sha256:" + "b" * 64)
+        self.assertEqual(len(self.fake.calls), 4)
         self.assertTrue(all(call[1][0] == "ssh" for call in self.fake.calls))
+        self.assertEqual([c for c in self.fake.commands() if c.startswith("docker inspect")],
+                         ["docker inspect --format '{{ index .Config.Labels \"org.opencontainers.image.revision\" }}' "
+                          + GS_ID, f"docker inspect --format '{{{{.Image}}}}' {GS_ID}"])
+        # An unresolvable or ambiguous game server leaves both unknown and inspects nothing.
+        for out in ("", GS_ID + "\n" + GW_ID + "\n"):
+            self.fake.calls.clear()
+            self.fake.on(service_needle("gameserver-dotnet"), stdout=out)
+            self.assertIsNone(stack.image_revision(self.cfg))
+            self.assertIsNone(provenance.docker_image_id(self.cfg))
+            self.assertEqual(self.fake.ran("docker inspect"), [])
 
     def test_nakama_module_check_runs_test_f_on_the_stack_host(self):
         stack.check_nakama_module(self.cfg, build=False)
@@ -1199,26 +1264,252 @@ class RemoteOperationTests(ExternalCase):
         stack.check_scenario_supported(self.cfg, {})
 
 
+class ContainerIdTests(ExternalCase):
+    """stack.scratch_container_id: one container of a compose service of the scratch project, by labels, or a refusal."""
+
+    def test_one_match_is_returned_from_a_label_filtered_docker_ps_on_the_stack_host(self):
+        self.assertEqual(stack.scratch_container_id(self.cfg, stack.GAMESERVER_SERVICE, action="x"), GS_ID)
+        self.assertEqual(self.fake.commands(), [lookup("gameserver-dotnet")])
+        self.assertEqual((self.fake.calls[0][1][0], self.fake.calls[0][4]), ("ssh", 60))
+        self.assertEqual(stack.scratch_container_id(self.cfg, stack.REDIS_SERVICE, action="x"), REDIS_ID)
+        self.assertEqual(stack.scratch_container_id(self.cfg, stack.GATEWAY_SERVICE, action="x"), GW_ID)
+
+    def test_the_service_names_are_the_compose_services_not_container_names(self):
+        from lab import native
+        self.assertEqual((stack.GAMESERVER_SERVICE, stack.REDIS_SERVICE, stack.GATEWAY_SERVICE),
+                         (native.SERVICE, "redis", "gateway"))
+        cfg = self.make_cfg(gameserver_container="anything", container_prefix="rpgs-other-")
+        stack.scratch_container_id(cfg, stack.GAMESERVER_SERVICE, action="x")
+        self.assertEqual(self.fake.commands(), [lookup("gameserver-dotnet")])
+
+    def test_no_match_is_refused_unless_missing_is_ok(self):
+        self.fake.on(service_needle("gateway"), stdout="\n")
+        with self.assertRaises(stack.StackError) as caught:
+            stack.scratch_container_id(self.cfg, stack.GATEWAY_SERVICE, action="do it")
+        self.assertEqual(str(caught.exception),
+                         "no container of service gateway in compose project rpg-mmo-scratch; refusing to do it")
+        self.assertNotIsInstance(caught.exception, stack.ContainerLookupError)
+        self.assertIsNone(stack.scratch_container_id(self.cfg, stack.GATEWAY_SERVICE, action="do it", missing_ok=True))
+
+    def test_two_matches_are_refused_even_when_missing_is_ok(self):
+        self.fake.on(service_needle("gameserver-dotnet"), stdout=f"{GS_ID}\n{'d4' * 32}\n")
+        for missing_ok in (False, True):
+            with self.assertRaisesRegex(stack.StackError, "^2 containers of service gameserver-dotnet in compose project "
+                                                          "rpg-mmo-scratch, expected one; refusing to do it$"):
+                stack.scratch_container_id(self.cfg, stack.GAMESERVER_SERVICE, action="do it", missing_ok=missing_ok)
+
+    def test_output_that_is_not_container_ids_is_refused(self):
+        for out in ("rpgs-gameserver\n", "abc\n", GS_ID.upper() + "\n", f"{GS_ID} extra\n"):
+            self.fake.on(service_needle("gameserver-dotnet"), stdout=out)
+            with self.assertRaisesRegex(stack.StackError, "unexpected docker ps output .*refusing to do it", msg=out):
+                stack.scratch_container_id(self.cfg, stack.GAMESERVER_SERVICE, action="do it", missing_ok=True)
+        self.fake.on(service_needle("gameserver-dotnet"), stdout="0123456789ab\n")     # a short ID is an ID
+        self.assertEqual(stack.scratch_container_id(self.cfg, stack.GAMESERVER_SERVICE, action="x"), "0123456789ab")
+
+    def test_a_failed_docker_ps_is_a_redacted_lookup_error(self):
+        self.fake.on(service_needle("redis"), code=255, stderr=f"ssh: connect to host {HOST} port 22: refused")
+        with self.assertRaises(stack.ContainerLookupError) as caught:
+            stack.scratch_container_id(self.cfg, stack.REDIS_SERVICE, action="do it", missing_ok=True)
+        self.assertIn("cannot list the containers of service redis in compose project rpg-mmo-scratch (exit 255",
+                      str(caught.exception))
+        self.assertIn("refusing to do it", str(caught.exception))
+        self.assertNotIn(HOST, str(caught.exception))
+
+        def broken(argv, timeout, data):
+            raise OSError("no ssh")
+        with mock.patch.object(remote, "RUNNER", broken):
+            with self.assertRaisesRegex(stack.ContainerLookupError, "cannot list the containers.*refusing to do it"):
+                stack.scratch_container_id(self.cfg, stack.REDIS_SERVICE, action="do it")
+
+    def test_a_local_lookup_runs_in_wsl_and_a_caller_runner_replaces_remote_shell(self):
+        calls = []
+
+        def wsl(distro, command, timeout=600, check=False):
+            calls.append((distro, command, timeout))
+            return subprocess.CompletedProcess([], 0, GS_ID + "\n", "")
+        with mock.patch.object(util, "wsl", wsl):
+            self.assertEqual(stack.scratch_container_id(self.make_local(), stack.GAMESERVER_SERVICE, action="x"), GS_ID)
+        self.assertEqual(calls, [("Ubuntu", lookup("gameserver-dotnet"), 60)])
+        seen = []
+        shell = lambda command, timeout: seen.append((command, timeout)) or subprocess.CompletedProcess([], 0, REDIS_ID, "")
+        self.assertEqual(stack.scratch_container_id(self.cfg, stack.REDIS_SERVICE, action="x", shell=shell), REDIS_ID)
+        self.assertEqual(seen, [(lookup("redis"), 60)])
+        self.assertEqual(self.fake.calls, [])
+
+
+# Attributes that hold configured container names (or their prefix): no command a lab module runs may use them.
+NAME_ATTRS = {"gameserver_container", "redis_container", "container_prefix"}
+# Calls that run a shell command, and the position of the command argument.
+COMMAND_CALLS = {("remote", "shell"): 1, ("util", "wsl"): 1, (None, "_probe"): 1, (None, "_trace_step"): 1,
+                 ("self", "_sh"): 0}
+TARGETING = re.compile(r"\bdocker (exec|stop|inspect|rm|restart|stats|cp|kill|start|logs|top|pause)\b")
+
+
+def name_uses_in_commands(source: str, filename: str) -> tuple[list, int]:
+    """(file:line of every command expression that reads a configured container name, how many command calls were
+    checked). A command passed as a local variable is checked through its assignments in the same function."""
+    import ast
+    tree = ast.parse(source, filename)
+    found, checked = [], 0
+    for func in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        assigns = {}
+        for node in ast.walk(func):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        assigns.setdefault(target.id, []).append(node.value)
+        for call in [n for n in ast.walk(func) if isinstance(n, ast.Call)]:
+            f = call.func
+            key = ((f.value.id, f.attr) if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
+                   else (None, f.id) if isinstance(f, ast.Name) else None)
+            index = COMMAND_CALLS.get(key)
+            if index is None or len(call.args) <= index:
+                continue
+            checked += 1
+            arg = call.args[index]
+            exprs = [arg] + (assigns.get(arg.id, []) if isinstance(arg, ast.Name) else [])
+            for expr in exprs:
+                if any(isinstance(sub, ast.Attribute) and sub.attr in NAME_ATTRS for sub in ast.walk(expr)):
+                    found.append(f"{filename}:{call.lineno}")
+    return found, checked
+
+
+class NoContainerNameInCommandsTests(ExternalCase):
+    """Every docker command that targets a container addresses a resolved ID, never a configured name."""
+
+    LAB = Path(__file__).resolve().parents[1] / "lab"
+
+    def test_no_command_in_a_lab_module_reads_a_configured_container_name(self):
+        total, found = 0, []
+        for path in sorted(self.LAB.glob("*.py")):
+            uses, checked = name_uses_in_commands(path.read_text(encoding="utf-8"), path.name)
+            found += uses
+            total += checked
+        self.assertEqual(found, [])
+        self.assertGreater(total, 40)        # the scan reached the command calls of the modules
+
+    def test_the_scan_finds_a_bare_name_in_a_command_directly_or_through_a_variable(self):
+        direct = "def f(cfg):\n    remote.shell(cfg, f'docker stop {cfg.gameserver_container}', timeout=1)\n"
+        via = "def f(self):\n    cmd = 'docker inspect ' + self.cfg.redis_container\n    self._sh(cmd)\n"
+        step = "def f(cfg):\n    _trace_step(cfg, 'docker stop x', f'stopping {cfg.gameserver_container}', 1)\n"
+        self.assertEqual(name_uses_in_commands(direct, "d.py"), (["d.py:2"], 1))
+        self.assertEqual(name_uses_in_commands(via, "v.py"), (["v.py:3"], 1))
+        self.assertEqual(name_uses_in_commands(step, "s.py"), ([], 1))     # the step description is not the command
+
+    def drive_external(self) -> list:
+        """Every external call site that targets a container, against the fake stack host."""
+        self.script_healthy()
+        self.fake.on("df -Pk", stdout=TraceBindEnsureTests.DF.format(avail=150_000_000))
+        self.fake.on(".Mounts", stdout="/trace\n")
+        self.fake.on("scp", effect=lambda argv: Path(argv[-1]).write_bytes(b"h\n"))
+        self.fake.on("docker inspect --format '{{.Id}}", stdout=inspect_output())
+        stack.redis_cli(self.cfg, "ping")
+        stack.restart_gameserver(self.cfg)
+        stack.docker_stats(self.cfg)
+        stack.image_revision(self.cfg)
+        provenance.docker_image_id(self.cfg)
+        runner.stack_uptime(self.cfg)
+        stack.fetch_snapshot_trace(self.cfg, self.tmp / "t" / "trace.csv")
+        stack.trace_file_sizes(self.cfg, self.tmp / "t" / "trace.csv")
+        env = stack.env_for({"map": "map_01", "snapshot_trace": True, "clients": 3, "duration_s": 3600}, self.cfg)
+        with mock.patch.object(stack.time, "sleep"):
+            stack.ensure(self.cfg, env, build=False, log_path=self.tmp / "logs" / "stack.log",
+                         force_restart_gameserver=True, trace_estimate=1)
+        return self.fake.commands()
+
+    def drive_local(self) -> list:
+        """The local call sites (WSL), including the native bring-up's container removal and the netem shaper."""
+        from lab import native, netem
+        calls = []
+
+        def wsl(distro, command, timeout=600, check=False):
+            calls.append(command)
+            for service, cid in SERVICE_IDS.items():
+                if service_needle(service) in command:
+                    return subprocess.CompletedProcess([], 0, cid + "\n", "")
+            if "docker inspect -f" in command:
+                return subprocess.CompletedProcess([], 0, "true 4242", "")
+            return subprocess.CompletedProcess([], 0, "", "")
+        local = self.make_local()
+        with mock.patch.object(util, "wsl", wsl):
+            stack.redis_cli(local, "ping")
+            stack.restart_gameserver(local)
+            stack.docker_stats(local)
+            stack.image_revision(local)
+            provenance.docker_image_id(local)
+            stack.fetch_snapshot_trace(local, self.tmp / "l" / "trace.csv")
+            stack.trace_file_sizes(local, self.tmp / "l" / "trace.csv")
+            self.assertEqual(netem.Shaper(local).pid(), 4242)
+            native_cfg = self.make_local(server_mode="native")
+            with mock.patch.object(stack, "health_backing", return_value=True), mock.patch.object(stack, "wait_ready"), \
+                    mock.patch.object(stack, "wait_port_free"), mock.patch.object(stack, "health", return_value={}), \
+                    mock.patch.object(stack, "advertised_game_addr", return_value="127.0.0.1:9300"), \
+                    mock.patch.object(native, "build", return_value={k: "x" for k in (
+                        "kind", "dotnet_sdk", "dotnet_runtime", "source_sha", "source_dirty", "exe_sha256", "dll_sha256",
+                        "build_seconds")}), \
+                    mock.patch.object(native, "compose_config", return_value={"services": {}}), \
+                    mock.patch.object(native, "native_env", return_value={"GAMESERVER_MAP_ID": "map_01"}), \
+                    mock.patch.object(native, "running", return_value=None), \
+                    mock.patch.object(native, "read_state", return_value={}), \
+                    mock.patch.object(native, "stop", return_value=None), \
+                    mock.patch.object(native, "start", return_value=1), \
+                    mock.patch.object(native, "provenance", return_value={}):
+                stack.ensure(native_cfg, {"GAMESERVER_MAP_ID": "map_01"}, build=False, log_path=self.tmp / "n.log",
+                             force_restart_gameserver=True)
+        return calls
+
+    def test_every_targeting_command_of_every_call_site_addresses_a_resolved_container_id(self):
+        ids = set(SERVICE_IDS.values())
+        commands = self.drive_external() + self.drive_local()
+        targeting = [c for c in commands if TARGETING.search(c)]
+        verbs = {TARGETING.search(c).group(1) for c in targeting}
+        self.assertEqual(verbs, {"exec", "stop", "inspect", "rm", "restart", "stats"})
+        for command in targeting:
+            for name in ("rpgs-gameserver", "rpgs-redis", "rpgs-gateway"):
+                self.assertNotIn(name, command)
+            self.assertTrue(ids & set(shlex.split(command)), command)
+
+
+TRACE_NAMES = ("trace.csv", "trace.csv.delivery.csv", "trace.csv.kcp.csv")
+
+
 class SnapshotTraceTests(ExternalCase):
+    """fetch_snapshot_trace: three files, read where the server wrote them, never `docker cp`."""
+
     def copy_effect(self, argv):
         Path(argv[-1]).write_bytes(b"tick,seq\n1,1\n")
 
-    def test_the_trace_is_copied_through_a_remote_temp_file_that_is_removed(self):
+    def exec_commands(self):
+        return self.fake.ran(f"docker exec {GS_ID} cat")
+
+    def test_the_three_files_are_read_with_docker_exec_cat_through_remote_temp_files_that_are_removed(self):
         self.fake.on("scp", effect=self.copy_effect)
+        # The stock game server's /tmp is a tmpfs: docker cp cannot read it (issue 178), exec cat can.
+        self.fake.on("docker cp", code=1, stderr="Error response from daemon: Could not find the file")
         dest = self.tmp / "run" / "trace.csv"
         result = stack.fetch_snapshot_trace(self.cfg, dest)
-        self.assertTrue(result["copied"])
-        self.assertEqual((result["host"], result["bytes"], result["path"]), ("server", 13, str(dest)))
+        self.assertTrue(result["copied"], result)
+        self.assertEqual((result["store"], result["host"], result["bytes"], result["path"]), ("tmpfs", "server", 13, str(dest)))
+        self.assertEqual(result["container_path"], stack.SNAPSHOT_TRACE_PATH)
         self.assertIsNone(result["error"])
-        cp = self.fake.ran("docker cp")[0]
-        tmp_file = cp.split(" ")[-1]
-        self.assertTrue(cp.startswith(f"docker cp rpgs-gameserver:{stack.SNAPSHOT_TRACE_PATH} /tmp/testlab-trace-"))
-        scp = self.fake.calls[1][1]
-        self.assertEqual(scp[0], "scp")
-        self.assertEqual(scp[-2:], [f"{SSH}:{tmp_file}", str(dest)])
-        self.assertEqual(self.fake.commands()[-1], f"rm -f {tmp_file}")
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(list(result["files"]), list(TRACE_NAMES))
+        self.assertTrue(all(entry == {"copied": True, "bytes": 13, "error": None} for entry in result["files"].values()))
+        self.assertEqual(self.fake.ran("docker cp"), [])
+        cats = self.exec_commands()
+        self.assertEqual(len(cats), 3)
+        for cat, suffix in zip(cats, stack.TRACE_SUFFIXES):
+            self.assertRegex(cat, rf"^docker exec {GS_ID} cat {stack.SNAPSHOT_TRACE_PATH}{suffix.replace('.', r'[.]')} "
+                                  r"> /tmp/testlab-trace-[0-9a-f]{12}[.]csv$")
+        scps = [call[1] for call in self.fake.calls if call[1][0] == "scp"]
+        self.assertEqual([scp[-1] for scp in scps], [str(self.tmp / "run" / name) for name in TRACE_NAMES])
+        tmp_files = [cat.split(" > ")[1] for cat in cats]
+        self.assertEqual([scp[-2] for scp in scps], [f"{SSH}:{tmp}" for tmp in tmp_files])
+        self.assertEqual(self.fake.commands()[-1], f"rm -f {tmp_files[-1]}")
+        self.assertEqual({c for c in self.fake.commands() if c.startswith("rm -f")}, {f"rm -f {tmp}" for tmp in tmp_files})
+        self.assertTrue(all((self.tmp / "run" / name).exists() for name in TRACE_NAMES))
 
-    def test_the_temp_file_is_removed_when_the_copy_fails(self):
+    def test_the_temp_files_are_removed_when_the_copy_fails(self):
         self.fake.on("scp", code=1, stderr=f"{SSH}: Connection reset")
         dest = self.tmp / "trace.csv"
         result = stack.fetch_snapshot_trace(self.cfg, dest)
@@ -1226,8 +1517,10 @@ class SnapshotTraceTests(ExternalCase):
         self.assertIsNone(result["path"])
         self.assertIn("Connection reset", result["error"])
         self.assertNotIn(HOST, result["error"])
+        self.assertEqual(result["missing"], list(TRACE_NAMES))
+        self.assertEqual(len([c for c in self.fake.commands() if c.startswith("rm -f /tmp/testlab-trace-")]), 3)
         self.assertTrue(self.fake.commands()[-1].startswith("rm -f /tmp/testlab-trace-"))
-        self.assertFalse(dest.exists())
+        self.assertFalse(any((self.tmp / name).exists() for name in TRACE_NAMES))
 
     def test_the_temp_file_is_removed_when_ssh_dies_during_the_copy(self):
         def dying(argv):
@@ -1238,24 +1531,654 @@ class SnapshotTraceTests(ExternalCase):
         self.assertIn("timed out", result["error"])
         self.assertTrue(self.fake.commands()[-1].startswith("rm -f /tmp/testlab-trace-"))
 
-    def test_a_missing_trace_in_the_container_is_reported_and_nothing_is_copied(self):
-        self.fake.on("docker cp", code=1, stderr=f"{SSH}: no such file")
+    def test_a_missing_main_file_fails_clearly_and_siblings_are_still_fetched(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        self.fake.on(f"cat {stack.SNAPSHOT_TRACE_PATH} >", code=1,
+                     stderr=f"cat: can't open '{stack.SNAPSHOT_TRACE_PATH}': No such file or directory")
+        dest = self.tmp / "run" / "trace.csv"
+        result = stack.fetch_snapshot_trace(self.cfg, dest)
+        self.assertFalse(result["copied"])
+        self.assertIsNone(result["path"])
+        self.assertEqual(result["missing"], ["trace.csv"])
+        for part in ("server/trace.csv", stack.SNAPSHOT_TRACE_PATH, "is not in rpgs-gameserver", "exit 1", "No such file"):
+            self.assertIn(part, result["error"])
+        self.assertNotIn(HOST, result["error"])
+        self.assertFalse(dest.exists())
+        self.assertTrue(result["files"]["trace.csv.delivery.csv"]["copied"])
+        # The failed file is not copied from the stack host.
+        self.assertEqual(len([call for call in self.fake.calls if call[1][0] == "scp"]), 2)
+
+    def test_a_missing_sibling_is_listed_and_keeps_the_main_trace_copied(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        self.fake.on(".kcp.csv >", code=1, stderr="cat: can't open: No such file or directory")
+        dest = self.tmp / "trace.csv"
+        result = stack.fetch_snapshot_trace(self.cfg, dest)
+        self.assertTrue(result["copied"])
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["missing"], ["trace.csv.kcp.csv"])
+        entry = result["files"]["trace.csv.kcp.csv"]
+        self.assertFalse(entry["copied"])
+        self.assertIn(stack.SNAPSHOT_TRACE_PATH + ".kcp.csv", entry["error"])
+        self.assertFalse((self.tmp / "trace.csv.kcp.csv").exists())
+        self.assertTrue((self.tmp / "trace.csv.delivery.csv").exists())
+
+    def test_a_partial_local_file_is_deleted_when_the_copy_fails(self):
+        def partial_then_fail(argv):
+            Path(argv[-1]).write_bytes(b"tick,se")
+        self.fake.on("scp", code=1, stderr="lost connection", effect=partial_then_fail)
         result = stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv")
         self.assertFalse(result["copied"])
-        self.assertNotIn(HOST, result["error"])
-        self.assertEqual([c for c in self.fake.commands() if c.startswith("scp")], [])
-        self.assertTrue(self.fake.commands()[-1].startswith("rm -f /tmp/testlab-trace-"))
+        self.assertFalse(any((self.tmp / name).exists() for name in TRACE_NAMES))
 
-    def test_local_trace_copy_still_uses_docker_cp_into_wsl_paths(self):
+    def test_a_bind_store_is_copied_from_the_host_directory_without_docker(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        dest = self.tmp / "run" / "trace.csv"
+        result = stack.fetch_snapshot_trace(self.cfg, dest, stack.TRACE_BIND_PATH)
+        self.assertTrue(result["copied"], result)
+        self.assertEqual((result["store"], result["container_path"], result["host"]),
+                         ("bind", stack.TRACE_BIND_PATH, "server"))
+        self.assertEqual(result["missing"], [])
+        scps = [call[1] for call in self.fake.calls]
+        self.assertTrue(all(argv[0] == "scp" for argv in scps))
+        host_files = [f"{SSH}:{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}" for suffix in stack.TRACE_SUFFIXES]
+        self.assertEqual([argv[-2] for argv in scps], host_files)
+        self.assertEqual([argv[-1] for argv in scps], [str(self.tmp / "run" / name) for name in TRACE_NAMES])
+        self.assertEqual(self.fake.ran("docker"), [])
+
+    def test_a_bind_store_with_a_missing_file_reports_it(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        self.fake.on(".delivery.csv", code=1, stderr=f"scp: {DEPLOY}/.testlab-trace/x: No such file or directory ({SSH})")
+        result = stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv", stack.TRACE_BIND_PATH)
+        self.assertTrue(result["copied"])
+        self.assertEqual(result["missing"], ["trace.csv.delivery.csv"])
+        self.assertIn("No such file", result["files"]["trace.csv.delivery.csv"]["error"])
+        self.assertNotIn(HOST, result["files"]["trace.csv.delivery.csv"]["error"])
+        self.fake.on("scp", code=1, stderr="No such file or directory")
+        gone = stack.fetch_snapshot_trace(self.cfg, self.tmp / "other.csv", stack.TRACE_BIND_PATH)
+        self.assertFalse(gone["copied"])
+        self.assertIn("server/other.csv", gone["error"])
+        self.assertIn(stack.TRACE_BIND_PATH, gone["error"])
+
+    def test_the_default_path_is_the_tmpfs_path(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        result = stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv", None)
+        self.assertEqual((result["store"], result["container_path"]), ("tmpfs", stack.SNAPSHOT_TRACE_PATH))
+
+    def test_local_trace_copy_uses_docker_exec_cat_into_wsl_paths_not_docker_cp(self):
         cfg = self.make_local()
         dest = self.tmp / "trace.csv"
-        done = subprocess.CompletedProcess([], 1, "", "no such file")
-        with mock.patch.object(util, "wsl", return_value=done) as wsl:
+        done = subprocess.CompletedProcess([], 1, "", "cat: can't open: No such file or directory")
+        found = subprocess.CompletedProcess([], 0, GS_ID + "\n", "")
+        with mock.patch.object(util, "wsl", side_effect=lambda distro, command, **kw: found if "docker ps" in command else done) as wsl:
             result = stack.fetch_snapshot_trace(cfg, dest)
-        self.assertEqual(wsl.call_args[0][1],
-                         f"docker cp rpgs-gameserver:{stack.SNAPSHOT_TRACE_PATH} '{util.to_wsl_path(dest)}'")
+        commands = [call[0][1] for call in wsl.call_args_list]
+        self.assertEqual(commands[0], lookup("gameserver-dotnet"))
+        self.assertEqual(commands[1:], [
+            f"docker exec {GS_ID} cat {stack.SNAPSHOT_TRACE_PATH}{suffix} > "
+            f"'{util.to_wsl_path(self.tmp / ('trace.csv' + suffix))}'" for suffix in stack.TRACE_SUFFIXES])
+        self.assertFalse(any("docker cp" in command for command in commands))
         self.assertNotIn("host", result)
+        self.assertFalse(result["copied"])
+        self.assertIn("is not in rpgs-gameserver", result["error"])
         self.assertEqual(self.fake.calls, [])
+
+    def test_a_bind_path_is_refused_for_a_local_stack(self):
+        with self.assertRaisesRegex(stack.StackError, "external"):
+            stack.fetch_snapshot_trace(self.make_local(), self.tmp / "trace.csv", stack.TRACE_BIND_PATH)
+
+
+    def test_the_container_id_is_resolved_once_before_the_exec_cat_of_a_tmpfs_trace(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv")
+        commands = self.fake.commands()
+        lookups = [i for i, c in enumerate(commands) if c == lookup("gameserver-dotnet")]
+        self.assertEqual(len(lookups), 1)          # the three files come from one container
+        self.assertLess(lookups[0], min(i for i, c in enumerate(commands) if c.startswith("docker exec")))
+        self.assertEqual(len(self.exec_commands()), 3)
+
+    def test_no_or_two_scratch_game_servers_or_a_failed_lookup_refuse_the_read(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        for out, code, message in (("", 0, "no container of service gameserver-dotnet in compose project rpg-mmo-scratch; "
+                                            "refusing to read the snapshot trace from it"),
+                                   (GS_ID + "\n" + GW_ID + "\n", 0, "2 containers of service gameserver-dotnet in compose "
+                                                                    "project rpg-mmo-scratch, expected one; refusing to read"),
+                                   ("", 1, "cannot list the containers of service gameserver-dotnet in compose project "
+                                           "rpg-mmo-scratch \\(exit 1: Cannot connect\\); refusing to read"),
+                                   ("rpgs-gameserver\n", 0, "unexpected docker ps output .*refusing to read")):
+            self.fake.calls.clear()
+            self.fake.on(service_needle("gameserver-dotnet"), stdout=out, code=code, stderr="Cannot connect")
+            with self.assertRaisesRegex(stack.StackError, message):
+                stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv")
+            self.assertEqual(self.fake.ran("docker exec"), [])
+            self.assertEqual([call for call in self.fake.calls if call[1][0] == "scp"], [])
+
+
+class ConsistentTraceFetchTests(ExternalCase):
+    """fetch_snapshot_trace_consistent: a quiet phase over the counters and the sizes in place, the copy, a re-read,
+    a bounded recopy, and INCONCLUSIVE with the row delta when the copy never stood still.
+
+    The fake stack host models the three files in place (self.place, by suffix; None = absent) and the writer
+    counters (self.read); `docker exec <ID> stat` reports the sizes, `docker exec <ID> cat` snapshots a file into a
+    temporary file that scp then writes locally, and self.on_copy(name) runs after each local copy (a flush during
+    the copy)."""
+
+    MAIN = "snapshot-trace.csv"
+    DELIVERY = MAIN + ".delivery.csv"
+    KCP = MAIN + ".kcp.csv"
+
+    def setUp(self):
+        super().setUp()
+        self.place = {"": self.csv(5), ".delivery.csv": self.csv(3), ".kcp.csv": None}
+        self.tmp_files = {}
+        self.copies = []
+        self.on_copy = lambda name: None
+        self.fake.on(f"docker exec {GS_ID} stat", stdout=self.stat_reply)
+        self.fake.on(f"docker exec {GS_ID} cat", stdout=self.cat_reply)
+        self.fake.on("scp", effect=self.scp_effect)
+        self.dest = self.tmp / "run" / self.MAIN
+        sleeper = mock.patch.object(stack.time, "sleep")
+        self.sleep = sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    @staticmethod
+    def csv(rows: int, partial: bool = False) -> bytes:
+        return b"tick,seq\n" + b"1,1\n" * rows + (b"1,2" if partial else b"")
+
+    @staticmethod
+    def counters(main: int, delivery: int = 3, kcp: int = -1, dropped: int = 0) -> dict:
+        return {"snapshot_trace_rows_written": main, "snapshot_trace_rows_dropped": dropped,
+                "snapshot_delivery_rows_written": delivery, "snapshot_delivery_rows_dropped": -1 if delivery < 0 else 0,
+                "kcp_sample_rows_written": kcp, "kcp_sample_rows_dropped": -1 if kcp < 0 else 0}
+
+    def suffix_of(self, path: str) -> str:
+        base = path.rsplit("/", 1)[1]
+        return base[len("testlab-snapshot-trace.csv"):]
+
+    def stat_reply(self, command: str):
+        lines, missing = [], []
+        for path in shlex.split(command)[6:] if command.startswith("docker") else shlex.split(command)[3:]:
+            data = self.place[self.suffix_of(path)]
+            (missing if data is None else lines).append(path if data is None else f"{path} {len(data)}")
+        err = "".join(f"stat: can't stat '{path}': No such file or directory\n" for path in missing)
+        return (1 if missing else 0, "".join(line + "\n" for line in lines), err)
+
+    def cat_reply(self, command: str):
+        parts = shlex.split(command)
+        path, tmp = parts[4], parts[6]
+        data = self.place[self.suffix_of(path)]
+        if data is None:
+            return (1, "", f"cat: can't open '{path}': No such file or directory")
+        self.tmp_files[tmp] = data
+        return (0, "", "")
+
+    def scp_effect(self, argv):
+        source, local = argv[-2].split(":", 1)[1], Path(argv[-1])
+        data = self.tmp_files.get(source)
+        if data is None:      # a bind-store copy reads the host directory directly
+            data = self.place[self.suffix_of(source)]
+        local.write_bytes(data)
+        self.copies.append(local.name)
+        self.on_copy(local.name)
+
+    def fetch(self, read_counters, container_path=None, **kw):
+        return stack.fetch_snapshot_trace_consistent(self.cfg, self.dest, container_path, read_counters, **kw)
+
+    def problems(self, result) -> list:
+        recorded = {f"server/{self.DELIVERY}", f"server/{self.KCP}"}
+        return provenance.trace_problems(provenance.trace_record(self.tmp, result), recorded)
+
+    def test_the_wait_spans_more_than_one_flush_interval_of_the_server_writers(self):
+        self.assertEqual(stack.TRACE_FLUSH_INTERVAL_S, 0.25)       # CsvTraceWriter.FlushIntervalMs
+        self.assertGreater(stack.TRACE_QUIET_WAIT_S, stack.TRACE_FLUSH_INTERVAL_S)
+        self.assertGreater(stack.TRACE_QUIET_POLL_S, stack.TRACE_FLUSH_INTERVAL_S)
+
+    def test_quiet_writers_give_one_stable_copy_and_no_problem(self):
+        result = self.fetch(lambda: self.counters(5))
+        self.assertTrue(result["copied"], result)
+        self.assertEqual((result["fetch_attempts"], result["stable"], result["quiet"], result["quiet_polls"]),
+                         (1, True, True, 1))
+        sizes = {self.MAIN: len(self.csv(5)), self.DELIVERY: len(self.csv(3)), self.KCP: None}
+        self.assertEqual((result["sizes_before"], result["sizes_after"]), (sizes, sizes))
+        self.assertEqual(result["rows_moved_during_copy"], {"snapshot_trace": 0, "snapshot_delivery": 0, "kcp_sample": 0})
+        self.assertEqual(result["unstable_reasons"], [])
+        self.assertEqual(result["final_status"], self.counters(5))
+        self.assertEqual(result["missing"], [self.KCP])
+        # The off sibling (written -1) has no entry; the other two are exact.
+        self.assertEqual(result["tail_check"], {
+            "snapshot_trace": {"file": self.MAIN, "rows_in_file": 5, "complete_last_line": True, "rows_written": 5,
+                               "consistent": True},
+            "snapshot_delivery": {"file": self.DELIVERY, "rows_in_file": 3, "complete_last_line": True, "rows_written": 3,
+                                  "consistent": True}})
+        self.assertEqual(self.sleep.call_args_list, [mock.call(stack.TRACE_QUIET_WAIT_S), mock.call(stack.TRACE_QUIET_POLL_S)])
+        self.assertEqual(self.problems(result), [])
+        block = provenance.trace_record(self.tmp, result)
+        for key in provenance.QUIET_FETCH_KEYS:
+            self.assertEqual(block[key], result[key], key)
+        self.assertEqual(block["rows_dropped"], {"snapshot_trace": 0, "snapshot_delivery": 0, "kcp_sample": -1})
+
+    def test_counters_that_move_across_the_first_copy_repeat_it_after_a_new_quiet_phase(self):
+        state = {"main": 5}
+
+        def flush(name):          # the writer flushes a sixth row while the first copy runs
+            if name == self.MAIN and state["main"] == 5:
+                state["main"] = 6
+                self.place[""] = self.csv(6)
+        self.on_copy = flush
+        result = self.fetch(lambda: self.counters(state["main"]))
+        self.assertEqual((result["fetch_attempts"], result["stable"], result["quiet"]), (2, True, True))
+        self.assertEqual(self.copies.count(self.MAIN), 2)
+        self.assertEqual(self.dest.read_bytes(), self.csv(6))
+        self.assertEqual(result["final_status"], self.counters(6))
+        self.assertEqual(result["tail_check"]["snapshot_trace"]["rows_in_file"], 6)
+        self.assertEqual(result["rows_moved_during_copy"]["snapshot_trace"], 0)
+        self.assertEqual(self.sleep.call_count, 4)                   # each copy after its own wait and poll
+        self.assertEqual(self.problems(result), [])
+
+    def test_a_file_that_grows_across_the_copy_with_unchanged_counters_is_copied_again(self):
+        grown = {"done": False}
+
+        def grow(name):
+            if name == self.DELIVERY and not grown["done"]:
+                grown["done"] = True
+                self.place[".delivery.csv"] = self.csv(4)
+        self.on_copy = grow
+        result = self.fetch(lambda: self.counters(5, delivery=4))
+        self.assertEqual((result["fetch_attempts"], result["stable"]), (2, True))
+        self.assertEqual((self.tmp / "run" / self.DELIVERY).read_bytes(), self.csv(4))
+        self.assertEqual(result["sizes_after"][self.DELIVERY], len(self.csv(4)))
+        self.assertEqual(self.problems(result), [])
+
+    def test_writers_that_never_stop_are_bounded_and_graded_inconclusive_with_the_row_delta(self):
+        state = {"main": 5}
+
+        def read():                # every read finds one more row written (and in the file)
+            state["main"] += 1
+            self.place[""] = self.csv(state["main"])
+            return self.counters(state["main"])
+        result = self.fetch(read)
+        self.assertEqual((result["fetch_attempts"], result["stable"], result["quiet"], result["quiet_polls"]),
+                         (stack.TRACE_FETCH_MAX_COPIES, False, False, stack.TRACE_QUIET_MAX_POLLS))
+        self.assertEqual(self.copies.count(self.MAIN), stack.TRACE_FETCH_MAX_COPIES)
+        self.assertEqual(self.sleep.call_count, stack.TRACE_FETCH_MAX_COPIES * (1 + stack.TRACE_QUIET_MAX_POLLS))
+        self.assertEqual(result["rows_moved_during_copy"], {"snapshot_trace": 1, "snapshot_delivery": 0, "kcp_sample": 0})
+        self.assertIn("the writer counters moved across the copy", result["unstable_reasons"])
+        problems = self.problems(result)
+        cut = [p for p in problems if "not a consistent cut" in p]
+        self.assertEqual(len(cut), 1, problems)
+        for part in ("provenance.snapshot_trace: the writers were still writing", "snapshot_trace: +1 rows across the copy",
+                     f"did not go quiet within {stack.TRACE_QUIET_MAX_POLLS} polls"):
+            self.assertIn(part, cut[0])
+        block = provenance.trace_record(self.tmp, result)
+        self.assertEqual((block["stable"], block["fetch_attempts"], block["rows_moved_during_copy"]["snapshot_trace"]),
+                         (False, 3, 1))
+
+    def test_a_quiet_phase_that_never_settles_still_copies_once_and_is_not_stable(self):
+        calls = {"n": 0}
+
+        def read():                # moves during the quiet phase only, then stands still at its last value
+            calls["n"] += 1
+            return self.counters(min(calls["n"], 1 + stack.TRACE_QUIET_MAX_POLLS), delivery=3)
+        self.place[""] = self.csv(20)
+        result = self.fetch(read)
+        self.assertEqual((result["quiet"], result["quiet_polls"], result["fetch_attempts"], result["stable"]),
+                         (False, stack.TRACE_QUIET_MAX_POLLS, 1, False))
+        self.assertTrue(result["copied"])
+        self.assertEqual(result["rows_moved_during_copy"]["snapshot_trace"], 0)
+        self.assertEqual(result["unstable_reasons"],
+                         [f"the writers did not go quiet within {stack.TRACE_QUIET_MAX_POLLS} polls 0.5 s apart"])
+        cut = [p for p in self.problems(result) if "not a consistent cut" in p]
+        self.assertEqual(len(cut), 1)
+        self.assertNotIn("rows across the copy", cut[0])
+
+    def test_unreadable_file_sizes_are_recorded_as_unknown_and_the_copy_is_not_stable(self):
+        self.fake.on(f"docker exec {GS_ID} stat", code=126, stderr="OCI runtime exec failed: stat: not found")
+        result = self.fetch(lambda: self.counters(5))
+        self.assertTrue(result["copied"])
+        self.assertEqual((result["quiet"], result["stable"], result["fetch_attempts"]), (False, False, 1))
+        self.assertEqual((result["sizes_before"], result["sizes_after"]), (None, None))
+        self.assertIn("the trace file sizes in place could not be read", result["unstable_reasons"])
+        self.assertTrue(any("not a consistent cut" in p for p in self.problems(result)))
+
+    def test_stat_output_gives_sizes_absent_files_and_failures(self):
+        paths = {"a": "/tmp/a", "b": "/tmp/b c"}
+        done = subprocess.CompletedProcess([], 0, "/tmp/a 12\n/tmp/b c 0\n", "")
+        self.assertEqual(stack._stat_sizes(paths, done), {"a": 12, "b": 0})
+        partial = subprocess.CompletedProcess([], 1, "/tmp/a 12\n", "stat: can't stat '/tmp/b c': No such file or directory")
+        self.assertEqual(stack._stat_sizes(paths, partial), {"a": 12, "b": None})
+        none = subprocess.CompletedProcess([], 1, "", "stat: cannot statx '/tmp/a': No such file or directory")
+        self.assertEqual(stack._stat_sizes(paths, none), {"a": None, "b": None})
+        for failed in (subprocess.CompletedProcess([], 1, "", "Error response from daemon: container is not running"),
+                       subprocess.CompletedProcess([], 126, "", "OCI runtime exec failed")):
+            self.assertIsNone(stack._stat_sizes(paths, failed))
+
+    def test_a_failed_container_lookup_leaves_the_sizes_unknown_without_raising(self):
+        self.fake.on(service_needle("gameserver-dotnet"), code=1, stderr="Cannot connect to the Docker daemon")
+        self.assertIsNone(stack.trace_file_sizes(self.cfg, self.dest))
+        self.assertEqual(self.fake.ran("stat -c"), [])
+
+    def test_a_missing_main_file_is_not_retried_keeps_its_clear_error_and_adds_no_cut_problem(self):
+        self.place[""] = None
+        result = self.fetch(lambda: self.counters(5))
+        self.assertFalse(result["copied"])
+        self.assertEqual((result["fetch_attempts"], result["stable"], result["tail_check"]), (1, False, {}))
+        for part in ("server/snapshot-trace.csv", "is not in rpgs-gameserver", "No such file"):
+            self.assertIn(part, result["error"])
+        self.assertEqual(result["sizes_after"][self.MAIN], None)
+        self.assertFalse(any("not a consistent cut" in p for p in self.problems(result)))
+
+    def test_unreadable_counters_still_record_the_rows_in_the_file_and_are_not_stable(self):
+        for read in (lambda: None, lambda: (_ for _ in ()).throw(OSError("no ssh")), None):
+            self.sleep.reset_mock()
+            result = self.fetch(read)
+            entry = result["tail_check"]["snapshot_trace"]
+            self.assertEqual((entry["rows_written"], entry["rows_in_file"], entry["consistent"]), (None, 5, True))
+            self.assertEqual((result["fetch_attempts"], result["stable"], result["quiet"]), (1, False, False))
+            self.assertIn("the writer counters could not be read", result["unstable_reasons"])
+            self.assertNotIn("final_status", result)
+            self.assertEqual(result["rows_moved_during_copy"],
+                             {"snapshot_trace": None, "snapshot_delivery": None, "kcp_sample": None})
+
+    def test_a_partial_last_row_is_still_flagged_by_the_tail_check_without_a_recopy(self):
+        self.place[""] = self.csv(4, partial=True)
+        result = self.fetch(lambda: self.counters(4))
+        self.assertEqual((result["fetch_attempts"], result["stable"]), (1, True))
+        entry = result["tail_check"]["snapshot_trace"]
+        self.assertEqual((entry["complete_last_line"], entry["rows_in_file"], entry["consistent"]), (False, 4, False))
+        problems = self.problems(result)
+        self.assertTrue(any("snapshot_trace file ends with a partial row" in p for p in problems), problems)
+
+    def test_the_fetch_never_stops_the_server_and_addresses_only_the_resolved_container_id(self):
+        self.fetch(lambda: self.counters(5))
+        for needle in ("docker stop", "docker pause", "docker restart", "docker kill", "docker cp"):
+            self.assertEqual(self.fake.ran(needle), [], needle)
+        execs = self.fake.ran("docker exec")
+        self.assertTrue(execs)
+        self.assertTrue(all(command.startswith(f"docker exec {GS_ID} ") for command in execs), execs)
+        self.assertFalse(any("rpgs-gameserver" in command for command in self.fake.commands()))
+
+    def test_a_bind_store_reads_its_sizes_on_the_host_directory_without_docker(self):
+        self.place[".kcp.csv"] = b"tick\n"          # scp of the host directory has no missing-file model here
+        self.fake.on("stat -c", stdout=self.stat_reply)
+        result = self.fetch(lambda: self.counters(5), stack.TRACE_BIND_PATH)
+        self.assertEqual((result["store"], result["stable"], result["fetch_attempts"]), ("bind", True, 1))
+        self.assertEqual(self.fake.ran("docker"), [])
+        stats = self.fake.ran("stat -c")
+        self.assertTrue(stats)
+        self.assertTrue(all(shlex.quote(f"{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv") in c for c in stats))
+
+
+class TraceStoreTests(ExternalCase):
+    """The store is chosen by the scenario's size; the choice is part of the env, so of its hash."""
+
+    def scenario(self, name="S01", **overrides):
+        from lab import scenarios
+        return {**scenarios.load(name, overrides), "snapshot_trace": True}
+
+    def test_the_estimate_is_bytes_per_player_second_times_players_seconds_and_margin(self):
+        sc = {"clients": 3, "bots": {"players": 2}, "duration_s": 100, "start_delay_s": 3, "finish_grace_s": 7}
+        self.assertEqual(stack.trace_estimate_bytes(sc), 3000 * 5 * 110 * 2)
+        defaults = stack.trace_estimate_bytes({})
+        self.assertEqual(defaults, 3000 * 3 * (30 + 3 + stack.FINISH_GRACE_DEFAULT_S) * 2)
+
+    def test_an_s01_sized_run_keeps_the_tmpfs_and_a_one_hour_s09_gets_the_bind_mount(self):
+        s01 = self.scenario("S01")
+        s09 = self.scenario("S09", duration_s=3600)
+        self.assertLessEqual(stack.trace_estimate_bytes(s01), stack.TRACE_TMPFS_BUDGET)
+        self.assertGreater(stack.trace_estimate_bytes(s09), stack.TRACE_TMPFS_BUDGET)
+        self.assertEqual(stack.trace_store(s01, self.cfg), "tmpfs")
+        self.assertEqual(stack.trace_store(s09, self.cfg), "bind")
+        self.assertEqual(stack.trace_store(self.scenario("S09"), self.cfg), "tmpfs")      # the 300 s default fits
+        self.assertEqual(stack.env_for(s01, self.cfg)["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+        self.assertEqual(stack.env_for(s09, self.cfg)["GAMESERVER_SNAPSHOT_TRACE"], stack.TRACE_BIND_PATH)
+
+    def test_bots_count_as_players(self):
+        sc = {"snapshot_trace": True, "clients": 3, "duration_s": 300, "bots": {"players": 40}}
+        self.assertEqual(stack.trace_store(sc, self.cfg), "bind")
+        self.assertEqual(stack.trace_store({**sc, "bots": None}, self.cfg), "tmpfs")
+
+    def test_a_scenario_without_a_trace_has_no_trace_env(self):
+        self.assertNotIn("GAMESERVER_SNAPSHOT_TRACE", stack.env_for({**self.scenario("S09", duration_s=3600),
+                                                                      "snapshot_trace": False}, self.cfg))
+
+    def test_the_env_hash_differs_per_store(self):
+        short = stack.env_for(self.scenario("S09"), self.cfg)
+        long = stack.env_for(self.scenario("S09", duration_s=3600), self.cfg)
+        self.assertNotEqual(stack._env_hash(short), stack._env_hash(long))
+        self.assertNotEqual(stack._env_hash({**short, "GAMESERVER_SNAPSHOT_TRACE": stack.TRACE_BIND_PATH}),
+                            stack._env_hash(short))
+
+    def test_a_local_run_over_the_tmpfs_budget_is_refused_with_the_numbers(self):
+        local = self.make_local()
+        with self.assertRaises(stack.StackError) as caught:
+            stack.env_for(self.scenario("S09", duration_s=3600), local)
+        self.assertRegex(str(caught.exception), r"estimated at \d+\.\d MiB, over the 8 MiB budget")
+        self.assertEqual(stack.env_for(self.scenario("S01"), local)["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+
+    def test_a_native_run_is_never_refused(self):
+        native_cfg = self.make_local(server_mode="native")
+        self.assertEqual(stack.trace_store(self.scenario("S09", duration_s=3600), native_cfg), "native")
+        self.assertEqual(stack.env_for(self.scenario("S09", duration_s=3600), native_cfg)["GAMESERVER_SNAPSHOT_TRACE"],
+                         stack.SNAPSHOT_TRACE_PATH)
+
+
+class ReadStatusTests(ExternalCase):
+    """stack.read_status: one /status document, read on the stack host in external mode."""
+
+    def test_an_external_read_curls_the_status_endpoint_on_the_stack_host(self):
+        self.fake.on("/status", stdout='{"ok": true, "snapshot_trace_rows_written": 5}')
+        self.assertEqual(stack.read_status(self.cfg), {"ok": True, "snapshot_trace_rows_written": 5})
+        self.assertEqual(len(self.fake.ran(f"curl -fsS http://127.0.0.1:{self.cfg.status_port}/status")), 1)
+
+    def test_a_failed_or_unparsable_read_is_none(self):
+        self.fake.on("/status", code=22, stderr="curl: (22) 503")
+        self.assertIsNone(stack.read_status(self.cfg))
+        self.fake.on("/status", stdout="<html>")
+        self.assertIsNone(stack.read_status(self.cfg))
+        self.fake.on("/status", stdout="[1, 2]")
+        self.assertIsNone(stack.read_status(self.cfg))
+
+    def test_a_local_read_uses_the_status_url(self):
+        local = self.make_local()
+        with mock.patch.object(stack.util, "http_json", return_value={"ok": True}) as get:
+            self.assertEqual(stack.read_status(local), {"ok": True})
+        self.assertEqual(get.call_args.args[0], local.status_url)
+
+
+class TraceBindEnsureTests(ExternalCase):
+    """ensure() of an external stack whose trace is bind-mounted: override, stop, rm, up, inspect, in that order."""
+
+    DF = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 200000000 1000 {avail} 1% /srv\n"
+
+    def setUp(self):
+        super().setUp()
+        self.script_healthy()
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=150_000_000))      # 150 GB in KiB
+        self.fake.on(".Mounts", stdout="/trace\n/var/run\n")
+        self.sc = {"map": "map_01", "snapshot_trace": True, "clients": 3, "duration_s": 3600}
+        self.env = stack.env_for(self.sc, self.cfg)
+        self.estimate = stack.trace_estimate_bytes(self.sc)
+
+    def ensure(self, env=None, estimate="default", restart=True, cfg=None):
+        env = self.env if env is None else env
+        estimate = self.estimate if estimate == "default" else estimate
+        with mock.patch.object(stack.time, "sleep"):
+            return stack.ensure(cfg or self.cfg, env, build=False, log_path=self.tmp / "logs" / "stack.log",
+                                force_restart_gameserver=restart, trace_estimate=estimate)
+
+    def index(self, needle, start=0):
+        commands = self.fake.commands()
+        return next(i for i, c in enumerate(commands) if i >= start and needle in c)
+
+    def test_the_override_is_written_the_server_stopped_its_files_removed_and_started_with_the_mount_in_order(self):
+        self.assertEqual(self.env["GAMESERVER_SNAPSHOT_TRACE"], stack.TRACE_BIND_PATH)
+        record = self.ensure()
+        qdir = shlex.quote(DEPLOY + "/.testlab-trace")
+        up_stack = self.index("stack.sh --scratch up")
+        order = [self.index(f"mkdir -p {qdir} && chmod 0777 {qdir}", up_stack), self.index("df -Pk"),
+                 self.index(f"cat > {shlex.quote(DEPLOY + '/.testlab-trace.override.yml')}"),
+                 self.index(f"docker stop {GS_ID}"), self.index("rm -f", self.index("docker stop")),
+                 self.index("docker compose"), self.index(".Mounts")]
+        self.assertEqual(order, sorted(order))
+        self.assertGreater(order[0], up_stack)
+        self.assertEqual(self.fake.ran("docker restart"), [])
+        host_files = " ".join(shlex.quote(f"{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}")
+                              for suffix in stack.TRACE_SUFFIXES)
+        self.assertEqual(self.fake.commands()[order[4]], f"rm -f {host_files}")
+        self.assertEqual(self.fake.commands()[order[5]],
+                         f"cd {shlex.quote(DEPLOY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
+                         "-f .testlab-trace.override.yml --env-file .env.scratch --profile realtime up -d --no-deps "
+                         "--no-build gameserver-dotnet")
+        override = next(call[2] for call in self.fake.calls if "testlab-trace.override.yml" in call[3] and call[2]).decode()
+        self.assertEqual(override, "services:\n  gameserver-dotnet:\n    volumes:\n      - ./.testlab-trace:/trace:rw\n")
+        self.assertEqual(record["snapshot_trace_store"], {"store": "bind", "host_dir": "<deploy dir>/.testlab-trace",
+                                                          "estimate_bytes": self.estimate, "free_bytes": 150_000_000 * 1024})
+        self.assertTrue(any(a.startswith("trace store bind:") for a in record["actions"]))
+        self.assertNotIn(REMOTE_DIR, json.dumps(record["snapshot_trace_store"]))
+
+    def test_no_tls_dir_in_the_scratch_env_file_keeps_the_compose_files_to_the_base_and_the_override(self):
+        record = self.ensure()
+        probe = self.fake.ran("TLS_DIR")
+        self.assertEqual(len(probe), 1)
+        self.assertIn(". ./.env.scratch", probe[0])
+        up = self.fake.ran("docker compose")[0]
+        self.assertNotIn(stack.TLS_OVERLAY_NAME, up)
+        self.assertFalse(any("TLS overlay" in a for a in record["actions"]))
+
+    def test_a_non_empty_tls_dir_adds_the_tls_overlay_between_the_base_file_and_the_override(self):
+        self.fake.on("TLS_DIR", stdout="tls\n")
+        record = self.ensure()
+        self.assertEqual(self.fake.ran("docker compose"), [
+            f"cd {shlex.quote(DEPLOY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
+            "-f docker-compose.tls.yml -f .testlab-trace.override.yml --env-file .env.scratch --profile realtime "
+            "up -d --no-deps --no-build gameserver-dotnet"])
+        self.assertTrue(any("TLS overlay" in a for a in record["actions"]))
+        # The probe runs before the compose up, after the server is stopped and the old files are removed.
+        self.assertLess(self.index("TLS_DIR"), self.index("docker compose"))
+
+    def test_a_failing_tls_probe_stops_the_run_before_the_server_is_recreated(self):
+        self.fake.on("TLS_DIR", code=1, stderr=f"{SSH}: .env.scratch: No such file or directory")
+        with self.assertRaises(stack.StackError) as caught:
+            self.ensure()
+        self.assertIn("reading TLS_DIR of the scratch env file", str(caught.exception))
+        self.assertNotIn(HOST, str(caught.exception))
+        self.assertEqual(self.fake.ran("docker compose"), [])
+
+    def test_a_reused_stack_gets_the_mount_again_because_a_later_up_recreates_the_server_without_it(self):
+        self.ensure()
+        self.fake.calls.clear()
+        record = self.ensure()
+        self.assertEqual(self.fake.ran("stack.sh --scratch up"), [])
+        self.assertEqual(len(self.fake.ran(f"docker stop {GS_ID}")), 1)
+        self.assertEqual(len(self.fake.ran("docker compose")), 1)
+        self.assertEqual(record["snapshot_trace_store"]["store"], "bind")
+        self.assertEqual(self.fake.ran("docker restart"), [])
+
+    def test_the_run_is_refused_when_the_stack_host_has_less_than_twice_the_estimate_free(self):
+        avail_kib = (2 * self.estimate - 1) // 1024
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=avail_kib))
+        with self.assertRaisesRegex(stack.StackError, r"MiB free, \d+ MiB needed"):
+            self.ensure()
+        self.assertEqual(self.fake.ran("docker stop"), [])
+        self.assertEqual(self.fake.ran("docker compose"), [])
+        self.assertEqual(self.fake.ran("rm -f"), [])
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=(2 * self.estimate) // 1024 + 1))
+        self.ensure()
+
+    def test_an_unreadable_df_refuses_the_run(self):
+        self.fake.on("df -Pk", stdout="df: weird\n")
+        with self.assertRaisesRegex(stack.StackError, "free space"):
+            self.ensure()
+        self.assertEqual(self.fake.ran("docker stop"), [])
+
+    def test_without_an_estimate_a_fixed_minimum_must_be_free(self):
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=(stack.TRACE_MIN_FREE_BYTES - 1024) // 1024))
+        with self.assertRaisesRegex(stack.StackError, "MiB free"):
+            self.ensure(estimate=None)
+
+    def test_a_server_started_without_the_mount_fails_the_run(self):
+        self.fake.on(".Mounts", stdout="/var/run\n")
+        with self.assertRaisesRegex(stack.StackError, "without a /trace mount"):
+            self.ensure()
+
+    def test_a_failing_step_names_itself_and_redacts_the_host(self):
+        self.fake.on("docker compose", code=1, stderr=f"{SSH}: no configuration file provided")
+        with self.assertRaises(stack.StackError) as caught:
+            self.ensure()
+        self.assertIn("starting gameserver-dotnet with the trace mount", str(caught.exception))
+        self.assertNotIn(HOST, str(caught.exception))
+        self.fake.on("docker compose", code=0)
+        self.fake.on("docker stop", code=1, stderr="No such container")
+        with self.assertRaisesRegex(stack.StackError, "stopping rpgs-gameserver failed"):
+            self.ensure()
+
+    def test_the_container_id_is_resolved_before_docker_stop_and_again_before_the_mounts_are_read(self):
+        self.ensure()
+        commands = self.fake.commands()
+        lookups = [i for i, c in enumerate(commands) if c == lookup("gameserver-dotnet") and i > self.index("df -Pk")]
+        self.assertEqual(len(lookups), 2)
+        self.assertLess(lookups[0], self.index(f"docker stop {GS_ID}"))
+        self.assertLess(self.index("docker compose"), lookups[1])
+        self.assertLess(lookups[1], self.index(".Mounts"))
+
+    def test_the_recreated_container_is_inspected_by_its_new_id(self):
+        new_id = "d4" * 32
+        self.fake.on("docker compose", effect=lambda argv: self.fake.on(service_needle("gameserver-dotnet"),
+                                                                        stdout=new_id + "\n"))
+        self.ensure()
+        self.assertEqual(len(self.fake.ran(f"docker stop {GS_ID}")), 1)
+        (inspect,) = self.fake.ran(".Mounts")
+        self.assertTrue(inspect.endswith(" " + new_id), inspect)
+        self.assertNotIn(GS_ID, inspect)
+
+    def test_no_or_two_scratch_game_servers_or_a_failed_lookup_refuse_before_docker_stop(self):
+        for out, code, message in (("", 0, "no container of service gameserver-dotnet in compose project rpg-mmo-scratch; "
+                                            "refusing to stop it"),
+                                   (GS_ID + "\n" + "d4" * 32 + "\n", 0, "2 containers of service gameserver-dotnet in "
+                                                                       "compose project rpg-mmo-scratch, expected one; "
+                                                                       "refusing to stop it"),
+                                   ("", 1, "cannot list the containers of service gameserver-dotnet .*refusing to stop it")):
+            self.fake.calls.clear()
+            self.fake.on(service_needle("gameserver-dotnet"), stdout=out, code=code, stderr="Cannot connect")
+            with self.assertRaisesRegex(stack.StackError, message):
+                self.ensure()
+            for needle in ("docker stop", "docker compose", "rm -f", ".Mounts", "docker exec"):
+                self.assertEqual(self.fake.ran(needle), [], needle)
+
+    def test_a_recreated_server_that_is_not_one_scratch_container_is_not_inspected_for_mounts(self):
+        self.fake.on("docker compose", effect=lambda argv: self.fake.on(service_needle("gameserver-dotnet"), stdout=""))
+        with self.assertRaisesRegex(stack.StackError, "no container of service gameserver-dotnet in compose project "
+                                                      "rpg-mmo-scratch; refusing to inspect it"):
+            self.ensure()
+        self.assertEqual(len(self.fake.ran(f"docker stop {GS_ID}")), 1)
+        self.assertEqual(self.fake.ran(".Mounts"), [])
+
+    def test_a_tmpfs_trace_still_restarts_the_container_and_records_the_store(self):
+        env = stack.env_for({"map": "map_01", "snapshot_trace": True, "clients": 3, "duration_s": 30}, self.cfg)
+        self.assertEqual(env["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+        # The first ensure runs stack.sh up (a fresh start, no restart); the second reuses the healthy stack, and
+        # only a reused stack needs the restart for a fresh world.
+        self.ensure(env=env, estimate=1234)
+        self.assertEqual(self.fake.ran("docker restart"), [])
+        self.fake.calls.clear()
+        record = self.ensure(env=env, estimate=1234)
+        self.assertEqual(self.fake.ran("stack.sh --scratch up"), [])
+        self.assertEqual(len(self.fake.ran(f"docker restart {GS_ID}")), 1)
+        for needle in ("df -Pk", "docker stop", "docker compose", ".testlab-trace", "TLS_DIR"):
+            self.assertEqual(self.fake.ran(needle), [], needle)
+        self.assertEqual(record["snapshot_trace_store"], {"store": "tmpfs", "estimate_bytes": 1234})
+
+    def test_a_scenario_without_a_trace_does_nothing_extra(self):
+        env = stack.env_for({"map": "map_01"}, self.cfg)
+        record = self.ensure(env=env, estimate=None, restart=False)
+        self.assertNotIn("snapshot_trace_store", record)
+        self.assertEqual(self.fake.ran("docker stop"), [])
+
+    def test_down_removes_the_override_and_the_trace_files(self):
+        stack.down(self.cfg)
+        self.assertEqual(self.fake.commands(), [
+            f"cd {shlex.quote(DEPLOY)} && ./stack.sh --scratch down",
+            f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')} {shlex.quote(DEPLOY + '/.testlab-trace.override.yml')} "
+            f"{shlex.quote(DEPLOY + '/.testlab-trace/testlab-snapshot-trace.csv')}*"])
 
 
 class DownExternalTests(ExternalCase):
@@ -1270,7 +2193,9 @@ class DownExternalTests(ExternalCase):
         self.assertFalse(self.forwards.held)
         self.assertEqual(self.fake.procs[0].returncode, -9)
         self.assertEqual(self.fake.commands(), [f"cd {shlex.quote(DEPLOY)} && ./stack.sh --scratch down",
-                                                f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')}"])
+                                                f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')} "
+                                                f"{shlex.quote(DEPLOY + '/.testlab-trace.override.yml')} "
+                                                f"{shlex.quote(DEPLOY + '/.testlab-trace/testlab-snapshot-trace.csv')}*"])
         self.assertFalse((stack_dir / "state-external.json").exists())
         self.assertTrue((stack_dir / "state.json").exists())
 
@@ -1309,8 +2234,13 @@ def started(seconds_ago: int) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(NOW - seconds_ago)) + ".123456789Z"
 
 
-def inspect_line(name: str, status: str = "running", ago: int = 3600, health: str = "healthy", restarts: int = 0) -> str:
-    return f"/{name}|{status}|{started(ago)}|{health}|{restarts}\n"
+NAME_IDS = {"rpgs-gameserver": GS_ID, "rpgs-gateway": GW_ID}
+
+
+def inspect_line(name: str, status: str = "running", ago: int = 3600, health: str = "healthy", restarts: int = 0,
+                 cid: str | None = None) -> str:
+    """One line of the `docker inspect` stack_uptime runs (the container ID first, then its name)."""
+    return f"{cid or NAME_IDS[name]}|/{name}|{status}|{started(ago)}|{health}|{restarts}\n"
 
 
 def inspect_output(**kw) -> str:
@@ -1644,15 +2574,18 @@ class PreflightSoakCliTests(CliCase):
 
 
 class StackUptimeTests(ExternalCase):
-    def test_both_scratch_containers_are_read_with_one_docker_inspect_on_the_stack_host(self):
+    def test_both_scratch_containers_are_resolved_and_read_with_one_docker_inspect_on_the_stack_host(self):
         self.fake.on("docker inspect", stdout=inspect_output(ago=3600))
         records = runner.stack_uptime(self.cfg)
         self.assertEqual([r["name"] for r in records], ["rpgs-gameserver", "rpgs-gateway"])
         self.assertTrue(all(r["found"] and r["status"] == "running" and r["health"] == "healthy" for r in records))
         self.assertEqual([r["uptime_s"] for r in records], [3600.0, 3600.0])
-        self.assertEqual(len(self.fake.ran("docker inspect")), 1)
-        self.assertIn("rpgs-gameserver rpgs-gateway", self.fake.ran("docker inspect")[0])
-        self.assertEqual(self.fake.calls[0][1][0], "ssh")
+        self.assertEqual(self.fake.commands()[:2], [lookup("gameserver-dotnet"), lookup("gateway")])
+        (inspect,) = self.fake.ran("docker inspect")
+        self.assertIn(f"{{{{.Id}}}}|{{{{.Name}}}}|", inspect)
+        self.assertIn(f"{GS_ID} {GW_ID} 2>/dev/null", inspect)
+        self.assertNotIn("rpgs-", inspect)
+        self.assertTrue(all(call[1][0] == "ssh" for call in self.fake.calls))
 
     def test_a_missing_container_is_a_record_with_found_false(self):
         self.fake.on("docker inspect", stdout=f"{NOW}\n" + inspect_line("rpgs-gameserver"))
@@ -1660,6 +2593,25 @@ class StackUptimeTests(ExternalCase):
         self.assertTrue(records[0]["found"])
         self.assertEqual(records[1], {"name": "rpgs-gateway", "found": False, "status": None, "health": None,
                                       "restart_count": None, "uptime_s": None})
+        # A service without any container is not inspected at all; its record is named after the configured name.
+        self.fake.calls.clear()
+        self.fake.on(service_needle("gateway"), stdout="")
+        records = runner.stack_uptime(self.cfg)
+        self.assertTrue(records[0]["found"])
+        self.assertEqual((records[1]["name"], records[1]["found"]), ("rpgs-gateway", False))
+        self.assertNotIn(GW_ID, self.fake.ran("docker inspect")[0])
+        # No container at all: no docker inspect, both records found false.
+        self.fake.calls.clear()
+        self.fake.on(service_needle("gameserver-dotnet"), stdout="")
+        self.assertEqual([r["found"] for r in runner.stack_uptime(self.cfg)], [False, False])
+        self.assertEqual(self.fake.ran("docker inspect"), [])
+
+    def test_an_ambiguous_or_unlistable_service_gives_none_without_an_inspect(self):
+        for out, code in ((GW_ID + "\n" + "d4" * 32 + "\n", 0), ("", 1)):
+            self.fake.calls.clear()
+            self.fake.on(service_needle("gateway"), stdout=out, code=code)
+            self.assertIsNone(runner.stack_uptime(self.cfg))
+            self.assertEqual(self.fake.ran("docker inspect"), [])
 
     def test_state_health_and_restart_count_are_parsed(self):
         self.fake.on("docker inspect", stdout=f"{NOW}\n" + inspect_line("rpgs-gameserver", status="restarting", ago=5,
@@ -1684,10 +2636,15 @@ class StackUptimeTests(ExternalCase):
         self.assertIsNone(runner._parse_docker_time("garbage"))
         self.assertEqual(runner._parse_docker_time("2026-12-20T08:00:00.5Z"), NOW - 3600)
 
-    def test_a_non_scratch_prefix_is_refused_before_any_command_runs(self):
-        with self.assertRaises(stack.StackError):
-            runner.stack_uptime(self.make_cfg(container_prefix="rpg-", gameserver_container="rpg-gameserver"))
-        self.assertEqual(self.fake.calls, [])
+    def test_a_configured_name_is_never_a_target_only_the_label_of_a_missing_container(self):
+        # A misconfigured prefix cannot widen anything: the targets are the scratch project's compose services.
+        self.fake.on("docker inspect", stdout=inspect_output())
+        cfg = self.make_cfg(container_prefix="rpg-", gameserver_container="rpg-gameserver")
+        records = runner.stack_uptime(cfg)
+        self.assertEqual([r["name"] for r in records], ["rpgs-gameserver", "rpgs-gateway"])    # docker's .Name
+        for command in self.fake.commands():
+            self.assertNotIn("rpg-gameserver", command)
+            self.assertNotIn("rpg-gateway", command)
 
 
 class HostPreflightTests(ExternalCase):
@@ -1913,6 +2870,78 @@ class RunnerExternalTests(ExternalCase):
             for secret in (SSH, HOST, KEY, IP):
                 self.assertNotIn(secret, text, f"{secret!r} leaked into {name}")
         self.assertIn(result["outcome"], ("INCONCLUSIVE", "FAIL"))
+
+    def test_a_traced_run_reads_status_around_the_fetch_and_records_the_counters_read_after_it(self):
+        order = []
+        status = {"ok": True, "current_tick": 9, "snapshot_trace_rows_written": 900, "snapshot_trace_rows_dropped": 3,
+                  "snapshot_delivery_rows_written": -1, "snapshot_delivery_rows_dropped": -1}
+
+        def fake_status(cfg_):
+            order.append("status")
+            return status
+
+        def fake_fetch(cfg_, dest, container_path=None):
+            order.append("fetch")
+            return {"store": "tmpfs", "container_path": container_path, "copied": True, "path": str(dest), "bytes": 1,
+                    "error": None, "files": {}, "missing": []}
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(stack, "read_status", fake_status), \
+                    mock.patch.object(stack, "compose_forwards", return_value=True), \
+                    mock.patch.object(stack, "fetch_snapshot_trace", fake_fetch):
+                runner.run(cfg, "S01", quiet=True, overrides={"snapshot_trace": True})
+            meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
+        # The counters are read twice in the quiet phase before the copy (equal: quiet at the first poll) and once
+        # after it; the ones after it are the recorded final status.
+        self.assertEqual(order, ["status", "status", "fetch", "status"])
+        self.assertEqual((meta["snapshot_trace"]["quiet"], meta["snapshot_trace"]["stable"]), (True, True))
+        self.assertEqual(meta["snapshot_trace"]["final_status"],
+                         {"snapshot_trace_rows_written": 900, "snapshot_trace_rows_dropped": 3,
+                          "snapshot_delivery_rows_written": -1, "snapshot_delivery_rows_dropped": -1})
+        block = meta["provenance"]["snapshot_trace"]
+        self.assertEqual(block["source"], provenance.TRACE_COUNTER_SOURCE_FINAL)
+        self.assertEqual((block["rows_written"]["snapshot_trace"], block["rows_dropped"]["snapshot_trace"]), (900, 3))
+
+    def test_the_recorded_final_counters_are_the_ones_read_after_the_copy(self):
+        fetched = []
+
+        def fake_status(cfg_):
+            # 900 rows before the copy, 950 after it (the writer flushed during the copy)
+            return {"snapshot_trace_rows_written": 950 if fetched else 900, "snapshot_trace_rows_dropped": 0}
+
+        def fake_fetch(cfg_, dest, container_path=None):
+            fetched.append(dest)
+            return {"store": "tmpfs", "container_path": container_path, "copied": True, "path": str(dest), "bytes": 1,
+                    "error": None, "files": {}, "missing": []}
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(stack, "read_status", fake_status), \
+                    mock.patch.object(stack, "compose_forwards", return_value=True), \
+                    mock.patch.object(stack, "fetch_snapshot_trace", fake_fetch):
+                runner.run(cfg, "S01", quiet=True, overrides={"snapshot_trace": True})
+            meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
+        # attempt 1: before 900, after 950 (not stable); attempt 2: before 950, after 950 (stable)
+        self.assertEqual(len(fetched), 2)
+        self.assertEqual(meta["snapshot_trace"]["fetch_attempts"], 2)
+        self.assertTrue(meta["snapshot_trace"]["stable"])
+        self.assertEqual(meta["snapshot_trace"]["final_status"]["snapshot_trace_rows_written"], 950)
+        self.assertEqual(meta["provenance"]["snapshot_trace"]["rows_written"]["snapshot_trace"], 950)
+        self.assertEqual(meta["provenance"]["snapshot_trace"]["source"], provenance.TRACE_COUNTER_SOURCE_FINAL)
+
+    def test_a_failing_status_read_does_not_stop_the_fetch_and_leaves_the_last_sample_to_provenance(self):
+        def broken(cfg_):
+            raise OSError("no ssh")
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(stack, "read_status", broken), \
+                    mock.patch.object(stack, "compose_forwards", return_value=True), \
+                    mock.patch.object(stack, "fetch_snapshot_trace",
+                                      return_value={"store": "tmpfs", "copied": True, "files": {}, "missing": []}) as fetch:
+                runner.run(cfg, "S01", quiet=True, overrides={"snapshot_trace": True})
+            meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
+        fetch.assert_called_once()
+        self.assertNotIn("final_status", meta["snapshot_trace"])
+        self.assertEqual(meta["provenance"]["snapshot_trace"]["source"], provenance.TRACE_COUNTER_SOURCE)
 
     def test_a_local_run_record_says_local_and_keeps_the_wsl_keepalive_wording(self):
         with tempfile.TemporaryDirectory() as d:

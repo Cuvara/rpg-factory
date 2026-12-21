@@ -117,7 +117,7 @@ choice nobody has measured against. Treat the policy limits as policy, not as va
 | S03 | `render_jumps` | `render_jumps` | max_remote_per_client_min | `2.0` | policy, unvalidated (2.0); S14: 0, the only teleports are the scripted respawns |
 | S03 | `snapshots` | `snapshot_cadence` | max_gap_ms | `250` | policy, unvalidated |
 | S04 | `spawn_overlap` | `spawn_overlap` | min_distance | `0.5` | policy, unvalidated (rpg-mmo-server#469 report) |
-| S04 | `combat` | `combat_effect` | min_damaged | `3` | policy, unvalidated |
+| S04 | `combat` | `combat_effect` | min_damaged | `3` | policy, unvalidated; counts enemies killed by the scripted casters: /metrics entity_killed delta minus /status attack_kills delta (rpg-factory#177) |
 | S04 | `render_jumps` | `render_jumps` | max_local | `0` | policy, unvalidated: any local major jump is a defect |
 | S04 | `render_jumps` | `render_jumps` | max_remote_per_client_min | `2.0` | policy, unvalidated (2.0); S14: 0, the only teleports are the scripted respawns |
 | S04 | `snapshots` | `snapshot_cadence` | max_gap_ms | `250` | policy, unvalidated |
@@ -233,7 +233,7 @@ choice nobody has measured against. Treat the policy limits as policy, not as va
 | S14 | `render_jumps` | `render_jumps` | max_remote_per_client_min | `0` | policy, unvalidated (2.0); S14: 0, the only teleports are the scripted respawns |
 | S14 | `remote_player_divergence` | `position_divergence` | p95 | `0.35` | policy, unvalidated (remote 0.35, local 0.5) |
 | S14 | `remote_player_divergence` | `position_divergence` | max | `1.0` | policy, unvalidated (remote 1.0, local 1.5) |
-| S15 | `combat` | `combat_effect` | min_damaged | `1` | policy, unvalidated |
+| S15 | `combat` | `combat_effect` | min_damaged | `1` | policy, unvalidated; counts enemies killed by the scripted casters: /metrics entity_killed delta minus /status attack_kills delta (rpg-factory#177) |
 | S16 | `server_alive` | `server_alive` | max_failed_probes | `0` | definition: every /status probe of the run is answered |
 | S16 | `server_alive` | `server_alive` | max_gap_s | `5.0` | policy, unvalidated: 5 probe periods of the 1 Hz /status sampler |
 | S16 | `malformed` | `malformed_input` | oversize_length.expect | `closes` | contract: WireProtocol.DecodeAsync / DecodeBody throw on a bad length or body (the read loop ends and the connection closes); OnMessageReceived ignores an undefined type; InputHandler refuses what ValidationLogic forbids |

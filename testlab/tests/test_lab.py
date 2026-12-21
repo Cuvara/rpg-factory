@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lab import analyze, scenarios, util  # noqa: E402
+from lab import analyze, provenance, scenarios, util  # noqa: E402
 
 
 def _scenario(**kw):
@@ -768,17 +768,52 @@ class ScratchIsolationTests(unittest.TestCase):
             for bad in ("rpg-", "rpg", ""):
                 self.assertEqual(stack.scratch_containers(self._cfg(d, container_prefix=bad)), {}, bad)
 
-    def test_actions_on_a_non_scratch_container_are_refused(self):
+    def test_actions_target_only_the_scratch_project_container_whatever_names_are_configured(self):
         from unittest import mock
         from lab import stack
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl") as wsl:
+        cid = "e5" * 32
+        calls = []
+
+        def wsl(distro, command, timeout=600, check=False):
+            calls.append(command)
+            if command.startswith("docker ps --all --quiet"):
+                return __import__("subprocess").CompletedProcess([], 0, cid + "\n", "")
+            return __import__("subprocess").CompletedProcess([], 0, "", "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl", wsl):
             cfg = self._cfg(d, gameserver_container="rpg-gameserver", redis_container="rpg-redis")
-            for fn in (stack.restart_gameserver, stack.down, stack.docker_stats,
-                       lambda c: stack.redis_cli(c, "ping"),
-                       lambda c: stack.fetch_snapshot_trace(c, Path(d) / "t.csv")):
-                with self.assertRaises(stack.StackError):
+            stack.restart_gameserver(cfg)
+            stack.docker_stats(cfg)
+            stack.redis_cli(cfg, "ping")
+            stack.fetch_snapshot_trace(cfg, Path(d) / "t.csv")
+            # stack.sh down still refuses a misconfigured prefix before it runs anything.
+            with self.assertRaises(stack.StackError):
+                stack.down(cfg)
+        lookups = [c for c in calls if c.startswith("docker ps --all --quiet")]
+        self.assertTrue(lookups)
+        self.assertTrue(all("--filter label=com.docker.compose.project=rpg-mmo-scratch --filter "
+                            "label=com.docker.compose.service=" in c for c in lookups))
+        actions = [c for c in calls if c not in lookups]
+        self.assertEqual(len(actions), 6)           # restart, stats, redis-cli, three exec cat
+        for command in actions:
+            self.assertNotIn("rpg-gameserver", command)
+            self.assertNotIn("rpg-redis", command)
+            self.assertTrue(command.startswith("docker ") and cid in command.split(), command)
+
+    def test_an_absent_scratch_container_refuses_an_action_and_runs_nothing_against_a_name(self):
+        from unittest import mock
+        from lab import stack
+        empty = __import__("subprocess").CompletedProcess([], 0, "", "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl", return_value=empty) as wsl:
+            cfg = self._cfg(d)
+            for fn in (stack.restart_gameserver, lambda c: stack.fetch_snapshot_trace(c, Path(d) / "t.csv")):
+                with self.assertRaisesRegex(stack.StackError, "no container of service gameserver-dotnet in compose "
+                                                              "project rpg-mmo-scratch"):
                     fn(cfg)
-            wsl.assert_not_called()
+            self.assertEqual(stack.redis_cli(cfg, "ping"), [])
+            self.assertIsNone(stack.docker_stats(cfg))
+            commands = [call.args[1] for call in wsl.call_args_list]
+        self.assertTrue(commands)
+        self.assertTrue(all(c.startswith("docker ps --all --quiet") for c in commands), commands)
 
     def test_clear_session_keys_deletes_only_session_keys_of_the_scratch_redis(self):
         from unittest import mock
@@ -793,11 +828,22 @@ class ScratchIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(stack, "redis_cli", side_effect=fake):
             self.assertEqual(stack.clear_session_keys(self._cfg(d)), 2)
         self.assertEqual(calls[1], "del session:aaaa-1 session:bbbb-2")
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl") as wsl:
-            cfg = self._cfg(d, redis_container="rpg-redis")
-            with self.assertRaises(stack.StackError):
-                stack.clear_session_keys(cfg)          # the normal backend's Redis is never touched
-            wsl.assert_not_called()
+        # The normal backend's Redis is never touched: only the scratch project's Redis, by its ID, whatever name is
+        # configured.
+        subprocess = __import__("subprocess")
+        rid = "f6" * 32
+        seen = []
+
+        def wsl(distro, command, timeout=600, check=False):
+            seen.append(command)
+            if "label=com.docker.compose.service=redis" in command:
+                return subprocess.CompletedProcess([], 0, rid + "\n", "")
+            return subprocess.CompletedProcess([], 0, "session:aaaa-1\n" if "--scan" in command else "", "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl", wsl):
+            self.assertEqual(stack.clear_session_keys(self._cfg(d, redis_container="rpg-redis")), 1)
+        execs = [c for c in seen if c.startswith("docker exec")]
+        self.assertEqual(len(execs), 2)
+        self.assertTrue(all(c.startswith(f"docker exec {rid} ") and "rpg-redis" not in c for c in execs), execs)
 
     def test_wsl_keepalive_holds_a_wsl_session_and_ends_it(self):
         from unittest import mock
@@ -840,6 +886,18 @@ class ScratchIsolationTests(unittest.TestCase):
             _write(compose, compose.read_text() + "      GAMESERVER_SNAPSHOT_TRACE: ${GAMESERVER_SNAPSHOT_TRACE:-}\n")
             self.assertTrue(stack.compose_forwards(cfg, "GAMESERVER_SNAPSHOT_TRACE"))
 
+    def test_a_local_trace_over_the_tmpfs_budget_is_refused_and_a_short_one_keeps_the_tmpfs(self):
+        from lab import stack
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._cfg(d, server_repo=Path(d))
+            short = {"map": "map_01", "snapshot_trace": True, "duration_s": 30}
+            self.assertEqual(stack.env_for(short, cfg)["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+            with self.assertRaisesRegex(stack.StackError, "external stack"):
+                stack.env_for({**short, "duration_s": 3600}, cfg)
+            # No trace requested: the length of the run does not matter.
+            self.assertNotIn("GAMESERVER_SNAPSHOT_TRACE",
+                             stack.env_for({"map": "map_01", "duration_s": 3600}, cfg))
+
 
 class CleanupTests(unittest.TestCase):
     """Every run stops its players on success, failure, timeout and Ctrl-C; every invocation stops
@@ -855,13 +913,33 @@ class CleanupTests(unittest.TestCase):
                                server_repo=Path(d) / "server", client_project=Path(d) / "client")
         stopped = []
 
+        self.launch_monos = []
+
         def fake_launch(cfg_, sc, p, plan, control):
+            self.launch_monos.append(util.mono())
             p.proc, p.pid = None, 4242
             p.history.append({"event": "launch", "pid": 4242})
 
+        class PollCounts(dict):
+            """`counts` of a probe whose first /status row appears only after `polls` reads of the count (the real probe
+            records its first row up to a second after start); `appeared` is the mono time of the row."""
+            polls, reads, appeared = 0, 0, None
+
+            def get(self, key, default=None):
+                if key == "status":
+                    self.reads += 1
+                    if self.polls is not None and self.reads > self.polls:
+                        self.appeared = self.appeared or util.mono()
+                        return 1
+                    return 0
+                return super().get(key, default)
+
+        probe_counts = self.probe_counts = PollCounts({"entities": 0})
+        probe_counts.polls = getattr(self, "status_polls", 0)
+
         class FakeProbe:
             def __init__(self, cfg_, out, entity_hz):
-                self.out, self.start_mono, self.counts = out, None, {"entities": 0}
+                self.out, self.start_mono, self.counts = out, None, probe_counts
                 out.mkdir(parents=True, exist_ok=True)
 
             def scrape_metrics(self, name):
@@ -975,6 +1053,40 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(stopped, [0, 1, 2])
             self.assertEqual(res["outcome"], analyze.INCONCLUSIVE)
             self.assertIn("timeout", self._run_json(cfg)["harness_error"])
+
+    def _marks(self, meta):
+        return {m["event"]: m["mono"] for m in meta["timeline"]}
+
+    def test_clients_launching_is_marked_after_the_first_status_row_and_before_the_first_launch(self):
+        from lab import runner
+        with tempfile.TemporaryDirectory() as d:
+            self.status_polls = 3   # the probe's first /status row appears only after three reads of its count
+            cfg, stopped = self._patched_run(d, None)
+            runner.run(cfg, "S01", quiet=True)
+            marks = self._marks(self._run_json(cfg))
+            self.assertGreater(self.probe_counts.reads, 3)   # the runner waited for the row
+            self.assertIsNotNone(self.probe_counts.appeared)
+            self.assertLessEqual(marks["metrics_start"], self.probe_counts.appeared)
+            self.assertLessEqual(self.probe_counts.appeared, marks["clients_launching"])
+            self.assertEqual(len(self.launch_monos), 3)
+            self.assertLessEqual(marks["clients_launching"], min(self.launch_monos))
+            self.assertLessEqual(max(self.launch_monos), marks["clients_launched"])
+            order = [m["event"] for m in self._run_json(cfg)["timeline"]]
+            self.assertLess(order.index("metrics_start"), order.index("clients_launching"))
+            self.assertLess(order.index("clients_launching"), order.index("clients_launched"))
+
+    def test_a_probe_without_a_status_row_is_not_fatal(self):
+        from lab import runner
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            self.status_polls = None   # no /status row ever
+            cfg, stopped = self._patched_run(d, None)
+            with mock.patch.object(runner, "PROBE_FIRST_STATUS_WAIT_S", 0.05):
+                runner.run(cfg, "S01", quiet=True)
+            meta = self._run_json(cfg)
+            self.assertIsNone(meta["harness_error"])
+            self.assertIn("clients_launching", self._marks(meta))   # the combat check then has no baseline: INCONCLUSIVE
+            self.assertEqual(len(self.launch_monos), 3)
 
     def test_every_invocation_stops_the_scratch_stack(self):
         from unittest import mock
@@ -2130,6 +2242,319 @@ class CastDamageBoundTests(unittest.TestCase):
         self.assertEqual(analyze.check_cast_damage_bound(ev, {})["status"], analyze.INCONCLUSIVE)
 
 
+class CombatEffectTests(unittest.TestCase):
+    """Issue #177: combat_effect is graded from the server's entity_killed counter minus its attack_kills, not from
+    /debug/entities HP. The replay fixture is a trimmed copy of rpg-mmo-server run 20261221T082714Z-S04-xivm (commit
+    525fbef4, server 89d83ad6): 143 casts, 78 entity_killed published (series absent from metrics-start), 5 attack_kills
+    (players killed by enemies), but /debug/entities sampled at ~1.4 Hz and saw 1 enemy damaged (the one-hit enemies died
+    between samples)."""
+
+    FIXTURE = Path(__file__).resolve().parent / "fixtures" / "s04-xivm-combat"
+
+    @staticmethod
+    def _timeline(scrape_st, event="metrics_end", start_mono=1000.0, launching=900.0):
+        """What runner.py records in run.json: `metrics_start` after the metrics-start scrape, `clients_launching` right
+        before the first client launch (`launching` mono, None = not recorded), `clients_launched` after the last one,
+        `start_scheduled` with the probe clock, `metrics_end` right after the scrape."""
+        marks = [{"event": "metrics_start", "mono": 890.0}]
+        if launching is not None:
+            marks.append({"event": "clients_launching", "mono": launching})
+            marks.append({"event": "clients_launched", "mono": launching + 10.0})
+        marks.append({"event": "start_scheduled", "mono": start_mono - 20.0, "start_mono": start_mono})
+        if scrape_st is not None:
+            marks.append({"event": event, "mono": start_mono + scrape_st})
+        return marks
+
+    def _replay(self, **kw):
+        with gzip.open(self.FIXTURE / "entities.ndjson.gz", "rt", encoding="utf-8") as fh:
+            ents = [json.loads(line) for line in fh if line.strip()]
+        status = util.read_ndjson(self.FIXTURE / "status.ndjson")
+        # The recorded rows carry no `_mono` (the fixture predates it): rows before the scenario clock (`_st` null) were
+        # sampled while the clients launched, the first two before the first launch (mark at 961.5), the rest by `_st`.
+        for i, r in enumerate(status):
+            r["_mono"] = 960.0 + i if r["_st"] is None else 1000.0 + r["_st"]
+        ev = _ev(clients=3, duration=40, entities=ents, status=status,
+                 metrics_start=analyze.parse_prometheus(self.FIXTURE / "metrics-start.txt"),
+                 metrics_end=analyze.parse_prometheus(self.FIXTURE / "metrics-end.txt"), server_sample_hz=5, **kw)
+        for c, casts in zip(ev["clients"], (55, 55, 33)):
+            c["summary"] = {"input": {"casts_planned": casts}}
+        # The run's metrics-end scrape (first row at or after is st 40.51); the first launch is at 961.5.
+        ev["meta"] = {"timeline": self._timeline(40.1, launching=961.5)}
+        return ev
+
+    def _ev(self, killed_end=20, killed_start=None, attack_kills=(0, 2), status_extra=None, casts=10, metrics=True,
+            scrape_st=39.0, event="metrics_end", launching=900.0):
+        """A 40 s run: status rows before the first launch (mono 895, scenario clock not started), at 20 and at 39.5 s,
+        attack_kills going from/to `attack_kills`; the first launch is at mono 900 and the metrics-end scrape at
+        `scrape_st` (39 s: the last row is the first one sampled after it)."""
+        def row(st, kills, **extra):
+            return {"_st": st, "_mono": 895.0 if st is None else 1000.0 + st, "attack_kills": kills, "bots_alive": 0,
+                    "event_stream": "redis", "event_publish_failures": 0, "events_dropped": 0, **extra}
+        rows = [row(None, attack_kills[0]), row(20.0, attack_kills[0]), row(39.5, attack_kills[1])]
+        for r in rows:
+            r.update(status_extra or {})
+        key = 'gameserver_events_published_total{game="g",map_id="m",type="entity_killed"}'
+        other = 'gameserver_kcp_datagrams_dropped_total{game="g",map_id="m",reason="oversize"}'
+        start = {other: 0.0} if killed_start is None else {other: 0.0, key: float(killed_start)}
+        end = {other: 0.0, key: float(killed_end)} if killed_end is not None else {other: 0.0}
+        ev = _ev(clients=1, duration=40, status=rows, metrics_start=start if metrics else {},
+                 metrics_end=end if metrics else {}, server_sample_hz=5)
+        ev["clients"][0]["summary"] = {"input": {"casts_planned": casts}}
+        ev["meta"] = {"timeline": self._timeline(scrape_st, event, launching=launching)}
+        return ev
+
+    def test_replay_enemies_dying_between_samples_pass_on_the_server_counter(self):
+        ev = self._replay()
+        # The old reading: HP in /debug/entities saw one enemy damaged, below the S04 threshold of 3.
+        old = sum(1 for t in ev["traj"].values()
+                  if t["type"] == "mob" and any((h or 0) < (t.get("max_hp") or 0) for h in t["hp"]))
+        self.assertEqual(old, 1)
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        m = res["measured"]
+        self.assertEqual(m["enemies_killed_by_casters"], 73)   # 78 entity_killed - 5 attack_kills
+        self.assertEqual(m["entity_killed_delta"], 78)
+        self.assertEqual(m["status_attack_kills_delta"], 5)
+        self.assertAlmostEqual(res["detail"]["status_end_st"], 40.507, places=2)   # first row at or after the scrape (40.1 s)
+        self.assertEqual(m["casts"], 143)
+        self.assertEqual(res["threshold"], {"min_damaged": 3})
+        # /debug/entities stays as INFO, with the rate the sampler really achieved (not the configured 5 Hz).
+        self.assertEqual(m["enemies_damaged"], 1)
+        self.assertEqual(m["enemies_damaged_then_gone"], 1)
+        self.assertLess(m["debug_entities_sample_hz"], 2.0)
+        self.assertEqual(res["detail"]["attacks_received_delta"], res["detail"]["enemy_attacks_decided_delta"])
+        self.assertIn("entity_killed", res["source"])
+        self.assertIn("1.", res["sampling"].split("debug entities")[1])
+
+    def test_series_absent_at_start_counts_zero(self):
+        res = analyze.check_combat_effect(self._ev(killed_end=7, killed_start=None, attack_kills=(0, 2)), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["entity_killed_delta"], 7)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 5)
+        # A series present at the start is a delta, not the end value.
+        res = analyze.check_combat_effect(self._ev(killed_end=7, killed_start=6, attack_kills=(0, 0)), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 1)
+
+    def test_attack_kills_are_subtracted_from_the_first_row_of_the_run(self):
+        # Kills already counted before the scenario (the pre-launch row and the 20 s row) are not this run's: delta 10 - 4 = 6, not 10 - 7.
+        res = analyze.check_combat_effect(self._ev(killed_end=10, attack_kills=(3, 7)), {"min_damaged": 6})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["status_attack_kills_delta"], 4)
+        self.assertEqual(analyze.check_combat_effect(self._ev(killed_end=10, attack_kills=(3, 7)),
+                                                     {"min_damaged": 7})["status"], analyze.FAIL)
+
+    def test_sole_status_row_is_inconclusive(self):
+        # One row sampled after the end scrape is no baseline (it came after the first launch): the attack_kills delta
+        # would be 0 over an unknown span, so a high entity_killed delta must not PASS on it.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0))
+        ev["server"]["status"] = ev["server"]["status"][-1:]
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("at or before the clients_launching mark", res["detail"]["why"])
+        self.assertIsNone(res["measured"]["enemies_killed_by_casters"])
+        # A sole pre-launch row is a baseline but never also the end: baseline and end are distinct rows.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0), scrape_st=-100.0)   # every later row is "after" the scrape
+        ev["server"]["status"] = ev["server"]["status"][:1]
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("after the baseline", res["detail"]["why"])
+
+    def test_stale_end_row_is_inconclusive(self):
+        # Every row is older than the metrics-end scrape (st 39.0): the old fallback to the last row graded 50 - 0 = PASS
+        # although attack_kills rose by up to 40 after that row.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0), scrape_st=39.0)
+        ev["server"]["status"] = ev["server"]["status"][:2]   # rows at 0.5 and 20 s
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("at or after the metrics-end scrape", res["detail"]["why"])
+        self.assertEqual(res["detail"]["metrics_end_scrape_st"], 39.0)
+        # A row just before the scrape is still stale.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0), scrape_st=39.6)
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_missing_baseline_is_inconclusive(self):
+        ev = self._ev(killed_end=50)
+        ev["server"]["status"] = []
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("baseline", res["detail"]["why"])
+        # A first row without attack_kills is no baseline either, even when later rows have it.
+        ev = self._ev(killed_end=50)
+        ev["server"]["status"][0].pop("attack_kills")
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("attack_kills", res["detail"]["why"])
+
+    def test_baseline_is_the_last_row_at_or_before_the_first_launch(self):
+        # Two rows before the launch (mono 880, 890): the later one is the baseline, with its own attack_kills.
+        ev = self._ev(killed_end=10, attack_kills=(3, 7))
+        rows = ev["server"]["status"]
+        early = dict(rows[0], _mono=880.0, attack_kills=1)
+        rows.insert(0, early)
+        res = analyze.check_combat_effect(ev, {"min_damaged": 6})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["status_attack_kills_delta"], 4)   # 7 - 3, not 7 - 1
+        # A row exactly at the mark counts as before the first launch.
+        ev = self._ev(killed_end=10, attack_kills=(3, 7))
+        ev["server"]["status"][0]["_mono"] = 900.0
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 6})["status"], analyze.PASS)
+
+    def test_baseline_after_the_first_launch_is_never_used(self):
+        # Only row at/before the first launch is gone: the rows in the launch gap (after clients_launching, before
+        # clients_launched) and the scenario rows already include kills of the metrics window. A high entity_killed
+        # delta must not PASS on them.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0))
+        ev["server"]["status"][0]["_mono"] = 905.0   # between clients_launching (900) and clients_launched (910)
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("at or before the clients_launching mark", res["detail"]["why"])
+        self.assertIsNone(res["measured"]["enemies_killed_by_casters"])
+        # Even a row 1 ms after the mark, and even when an earlier row without `_mono` exists.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0))
+        ev["server"]["status"][0]["_mono"] = 900.001
+        ev["server"]["status"].insert(0, {"_st": None, "attack_kills": 0, "bots_alive": 0, "event_stream": "redis"})
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_no_clients_launching_mark_is_inconclusive(self):
+        for ev in (self._ev(killed_end=50, launching=None), self._ev(killed_end=50)):
+            if ev["meta"]["timeline"][1]["event"] == "clients_launching":
+                ev["meta"] = {"timeline": [m for m in ev["meta"]["timeline"] if m["event"] != "clients_launching"]}
+            res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+            self.assertIn("clients_launching mark", res["detail"]["why"])
+        # A mark without a number is no mark.
+        ev = self._ev(killed_end=50)
+        for m in ev["meta"]["timeline"]:
+            if m["event"] == "clients_launching":
+                m["mono"] = None
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_status_rows_without_mono_are_inconclusive(self):
+        ev = self._ev(killed_end=50)
+        for r in ev["server"]["status"]:
+            r.pop("_mono")
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("`_mono`", res["detail"]["why"])
+        self.assertIsNone(res["measured"]["enemies_killed_by_casters"])
+
+    def test_unknown_scrape_time_is_inconclusive(self):
+        no_end_mark = self._ev(killed_end=50, scrape_st=None)
+        no_timeline = self._ev(killed_end=50)
+        no_timeline["meta"] = {}   # a run record without marks
+        res = analyze.check_combat_effect(no_end_mark, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("metrics_end mark", res["detail"]["why"])
+        res = analyze.check_combat_effect(no_timeline, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("clients_launching mark", res["detail"]["why"])
+
+    def test_valid_bracket_passes_and_fails_on_the_delta(self):
+        # Baseline row before the first launch, end row after the scrape (39.5 s >= 39.0): the delta is exact.
+        ev = self._ev(killed_end=12, attack_kills=(2, 4))
+        res = analyze.check_combat_effect(ev, {"min_damaged": 10})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 10)   # 12 entity_killed - (4 - 2) attack_kills
+        self.assertIsNone(res["detail"]["status_baseline_st"])   # sampled before the scenario clock started
+        self.assertEqual(res["detail"]["status_end_st"], 39.5)
+        res = analyze.check_combat_effect(ev, {"min_damaged": 11})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 10)
+
+    def test_late_end_scrape_uses_its_own_mark(self):
+        # metrics_end_late (scraped in the cleanup, after the loop): the same bracket rule applies.
+        res = analyze.check_combat_effect(self._ev(killed_end=9, attack_kills=(0, 0), event="metrics_end_late"),
+                                          {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        res = analyze.check_combat_effect(self._ev(killed_end=9, attack_kills=(0, 0), scrape_st=45.0,
+                                                   event="metrics_end_late"), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+
+    def test_low_value_without_publish_problems_fails(self):
+        res = analyze.check_combat_effect(self._ev(killed_end=2, attack_kills=(0, 1)), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 1)
+
+    def test_no_cast_fails(self):
+        res = analyze.check_combat_effect(self._ev(casts=0), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL)
+        self.assertEqual(res["measured"], {"casts": 0})
+
+    def test_empty_or_missing_metrics_scrape_is_inconclusive(self):
+        res = analyze.check_combat_effect(self._ev(metrics=False), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("metrics", res["detail"]["why"])
+        ev = self._ev()
+        ev["server"]["metrics_end"] = {}
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_missing_attack_kills_is_inconclusive(self):
+        ev = self._ev()
+        for r in ev["server"]["status"]:
+            r.pop("attack_kills")
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_bots_alive_is_inconclusive_even_above_the_threshold(self):
+        ev = self._ev(killed_end=50, status_extra={})
+        ev["server"]["status"][1]["bots_alive"] = 4
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("bots", res["detail"]["why"])
+
+    def test_bots_alive_before_the_scenario_window_is_inconclusive(self):
+        # The gate reads every status row of the run: bots alive only before the window still kill mobs in the span.
+        ev = self._ev(killed_end=50)
+        ev["server"]["status"].insert(0, {"_st": -2.0, "attack_kills": 0, "bots_alive": 4, "event_stream": "redis",
+                                          "event_publish_failures": 0, "events_dropped": 0})
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("bots", res["detail"]["why"])
+        self.assertEqual(res["detail"]["bots_alive_max"], 4)
+
+    def test_event_stream_missing_from_every_row_is_inconclusive(self):
+        # No event_stream reading is no evidence that entity_killed events are published, even above the threshold.
+        ev = self._ev(killed_end=50)
+        for r in ev["server"]["status"]:
+            r.pop("event_stream")
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("event_stream", res["detail"]["why"])
+        # One redis row is enough evidence while no row names another value.
+        ev = self._ev(killed_end=50)
+        for r in ev["server"]["status"][2:]:
+            r.pop("event_stream")
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.PASS)
+
+    def test_event_stream_not_publishing_is_inconclusive(self):
+        for stream in ("off", "none"):
+            res = analyze.check_combat_effect(self._ev(killed_end=None, status_extra={"event_stream": stream}),
+                                              {"min_damaged": 3})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE, (stream, res))
+            self.assertIn("event stream", res["detail"]["why"])
+
+    def test_publish_failures_with_a_low_value_are_inconclusive(self):
+        for key in ("event_publish_failures", "events_dropped"):
+            ev = self._ev(killed_end=1, attack_kills=(0, 0))
+            ev["server"]["status"][2][key] = 3
+            res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE, (key, res))
+            self.assertEqual(res["detail"][key], 3)
+            # The same failures do not void a value that already reaches the threshold: it is a lower bound.
+            ev = self._ev(killed_end=9, attack_kills=(0, 0))
+            ev["server"]["status"][2][key] = 3
+            self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.PASS)
+
+    def test_the_debug_entities_reading_never_decides(self):
+        # Many enemies seen damaged in /debug/entities, but the server counter says nothing was killed: still FAIL.
+        ev = self._ev(killed_end=0, attack_kills=(0, 0))
+        ev["traj"] = analyze.trajectories([{"st": float(i), "ents": [[f"e{i}", "mob", 0.0, 0.0, 5, 16, 0, 2.5]]}
+                                           for i in range(1, 10)])
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_damaged"], 9)
+
+
 class StatusMapBoundsTests(unittest.TestCase):
     def _ev(self, positions, status_map="map_01"):
         status = [{"_st": 1, "map_id": status_map,
@@ -2227,13 +2652,17 @@ class ImageRevisionTests(unittest.TestCase):
     def test_image_revision_reads_the_label(self):
         from unittest import mock
         from lab import stack
+        cid = "0a" * 32
         with tempfile.TemporaryDirectory() as d:
             cfg = self._cfg(d)
             for out, want in ((self.SHA + "\n", self.SHA), ("<no value>\n", None), ("", None)):
                 done = __import__("subprocess").CompletedProcess([], 0, out, "")
-                with mock.patch.object(stack.util, "wsl", return_value=done) as wsl:
+                found = __import__("subprocess").CompletedProcess([], 0, cid + "\n", "")
+                with mock.patch.object(stack.util, "wsl",
+                                       side_effect=lambda distro, command, **kw: found if "docker ps" in command else done) as wsl:
                     self.assertEqual(stack.image_revision(cfg), want)
                 self.assertIn("org.opencontainers.image.revision", wsl.call_args[0][1])
+                self.assertTrue(wsl.call_args[0][1].endswith(" " + cid))
 
     def _status(self, d, **server):
         run = _run_dir(Path(d))
@@ -5282,6 +5711,440 @@ class F29ProcSamplerTests(unittest.TestCase):
         for verb in ("Stop-Process", "Start-Process", "Set-", "Remove-", "New-Item", "Out-File", "Add-Content"):
             self.assertNotIn(verb, text)
         self.assertIn("Get-Process", text)
+
+
+# --- Snapshot-trace block of the run provenance (lab/provenance.py) ---
+
+MAIN = "snapshot-trace.csv"
+DELIVERY = "snapshot-trace.csv.delivery.csv"
+KCP = "snapshot-trace.csv.kcp.csv"
+SIBLINGS = (DELIVERY, KCP)
+
+# A healthy last /status sample: all three writers on, nothing dropped.
+OK_STATUS = {"snapshot_trace_rows_written": 5000, "snapshot_trace_rows_dropped": 0,
+             "snapshot_delivery_rows_written": 4000, "snapshot_delivery_rows_dropped": 0,
+             "kcp_sample_rows_written": 300, "kcp_sample_rows_dropped": 0}
+
+
+def _fetch(missing=(), error="cat: can't open: No such file or directory", store="tmpfs"):
+    """The result shape of stack.fetch_snapshot_trace: three files, the missing siblings listed."""
+    files = {MAIN: {"copied": True, "bytes": 100, "error": None}}
+    for name in SIBLINGS:
+        if name in missing:
+            files[name] = {"copied": False, "bytes": 0, "error": error}
+        else:
+            files[name] = {"copied": True, "bytes": 50, "error": None}
+    return {"store": store, "container_path": "/tmp/testlab-snapshot-trace.csv", "copied": True,
+            "path": "server/snapshot-trace.csv", "bytes": 100, "error": None, "files": files,
+            "missing": list(missing)}
+
+
+def _status_lines(*rows) -> str:
+    return "".join(json.dumps(r) + "\n" for r in rows)
+
+
+def _trace_run_dir(root: Path, *, status=OK_STATUS, status_text=None, fetch=None, with_fetch=True,
+             scenario_kw=None, siblings=SIBLINGS, run_id="20260101T000000Z-T-abcd"):
+    """A finished zero-client run directory whose provenance record carries the snapshot_trace block.
+    Returns (run_dir, scenario)."""
+    run = root / run_id
+    sc = _scenario(**{"clients": 0, "snapshot_trace": True, **(scenario_kw or {})})
+    _write(run / "scenario.json", json.dumps(sc))
+    for rel in provenance.expected_inventory(sc)[1:]:  # [0] is scenario.json, written above
+        _write(run / rel, "{}\n")
+    _write(run / "server" / MAIN, "t,row\n1,2\n")
+    for name in siblings:
+        _write(run / "server" / name, "t,row\n1,2\n")
+    if status_text is None:
+        status_text = _status_lines({"_mono": 1.0, "current_tick": 10}, dict(status or {}, _mono=2.0))
+    _write(run / "server" / "status.ndjson", status_text)
+    prov = {
+        "schema": provenance.SCHEMA, "run_id": run_id,
+        "factory": {"sha": "f" * 40}, "server": {"sha": "s" * 40, "image_id": "sha256:" + "i" * 64},
+        "client": {"sha": "c" * 40}, "netcode": {"embedded": False, "sha": None},
+        "player": {"exe_sha256": "e" * 64, "managed_sha256": "m" * 64},
+        "scenario": {"id": sc["id"], "version": sc["version"], "sha256": provenance.sha256_file(run / "scenario.json")},
+        "host_quiet": {"load_start": {"cpu_load_pct": 5}, "load_end": {"cpu_load_pct": 6}},
+        "started_utc": "20260101T000000Z", "ended_utc": "20260101T000100Z",
+    }
+    if with_fetch:
+        prov["snapshot_trace"] = provenance.trace_record(run, fetch if fetch is not None else _fetch())
+    prov["manifest"] = provenance.manifest(run)
+    meta = {"run_id": run_id, "provenance": prov}
+    _write(run / "run.json", json.dumps(meta))
+    return run, sc
+
+
+def _verify(run: Path, sc: dict) -> list[str]:
+    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+    return provenance.verify(run, meta, sc, [])
+
+
+def _trace_problems(run: Path, sc: dict) -> list[str]:
+    return [p for p in _verify(run, sc) if "snapshot_trace" in p or "snapshot-trace" in p]
+
+
+class TraceRecordTests(unittest.TestCase):
+    def test_none_when_the_run_fetched_no_trace(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(provenance.trace_record(Path(d), None))
+
+    def test_reads_the_counters_of_the_last_parsable_sample(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d)
+            early = dict(OK_STATUS, snapshot_trace_rows_written=10)
+            late = dict(OK_STATUS, snapshot_trace_rows_written=9000, snapshot_trace_rows_dropped=7)
+            # A cut-short last line (a killed probe) is skipped: the last parsable sample counts.
+            _write(run / "server" / "status.ndjson", _status_lines(early, late) + '{"snapshot_trace_rows_wri')
+            rec = provenance.trace_record(run, _fetch())
+            self.assertEqual(rec["rows_written"], {"snapshot_trace": 9000, "snapshot_delivery": 4000, "kcp_sample": 300})
+            self.assertEqual(rec["rows_dropped"], {"snapshot_trace": 7, "snapshot_delivery": 0, "kcp_sample": 0})
+            self.assertEqual(rec["source"], "server/status.ndjson last sample")
+
+    def test_the_final_status_read_wins_over_the_last_sample_and_names_its_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d)
+            _write(run / "server" / "status.ndjson", _status_lines(OK_STATUS))
+            # Rows were dropped after the probe's last sample (the finish grace): only the final read sees them.
+            final = dict(OK_STATUS, snapshot_trace_rows_written=5100, snapshot_trace_rows_dropped=12)
+            rec = provenance.trace_record(run, dict(_fetch(), final_status=final))
+            self.assertEqual(rec["rows_written"]["snapshot_trace"], 5100)
+            self.assertEqual(rec["rows_dropped"], {"snapshot_trace": 12, "snapshot_delivery": 0, "kcp_sample": 0})
+            self.assertEqual(rec["source"], provenance.TRACE_COUNTER_SOURCE_FINAL)
+            self.assertNotEqual(provenance.TRACE_COUNTER_SOURCE_FINAL, provenance.TRACE_COUNTER_SOURCE)
+
+    def test_a_final_status_without_the_main_counters_falls_back_to_the_last_sample(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d)
+            _write(run / "server" / "status.ndjson", _status_lines(dict(OK_STATUS, snapshot_trace_rows_dropped=4)))
+            for final in ({}, None, "x", {"kcp_sample_rows_written": 9}, {"snapshot_trace_rows_written": 5},
+                          {"snapshot_trace_rows_written": 5, "snapshot_trace_rows_dropped": "0"}):
+                rec = provenance.trace_record(run, dict(_fetch(), final_status=final))
+                self.assertEqual(rec["rows_dropped"]["snapshot_trace"], 4, final)
+                self.assertEqual(rec["source"], provenance.TRACE_COUNTER_SOURCE, final)
+
+    def test_a_dropped_row_seen_only_by_the_final_read_makes_the_provenance_inconclusive(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=dict(OK_STATUS, snapshot_trace_rows_dropped=2)))
+            problems = _trace_problems(run, sc)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("snapshot_trace writer dropped 2", problems[0])
+
+    def test_trace_counters_keeps_only_the_six_writer_counters(self):
+        status = dict(OK_STATUS, current_tick=7, ok=True)
+        self.assertEqual(provenance.trace_counters(status), OK_STATUS)
+        self.assertEqual(provenance.trace_counters({"snapshot_trace_rows_dropped": 1}), {"snapshot_trace_rows_dropped": 1})
+        for none in (None, {}, {"current_tick": 1}, "x", []):
+            self.assertIsNone(provenance.trace_counters(none), none)
+
+    def test_carries_the_fetch_result(self):
+        with tempfile.TemporaryDirectory() as d:
+            _write(Path(d) / "server" / "status.ndjson", _status_lines(OK_STATUS))
+            fetch = _fetch(missing=[KCP], store="bind")
+            rec = provenance.trace_record(Path(d), fetch)
+            self.assertEqual(rec["store"], "bind")
+            self.assertEqual(rec["container_path"], fetch["container_path"])
+            self.assertEqual(rec["files"], fetch["files"])
+            self.assertEqual(rec["missing"], [KCP])
+
+    def test_absent_counters_are_none_not_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            _write(Path(d) / "server" / "status.ndjson", _status_lines({"current_tick": 5}))
+            rec = provenance.trace_record(Path(d), _fetch())
+            self.assertEqual(set(rec["rows_written"].values()), {None})
+            self.assertEqual(set(rec["rows_dropped"].values()), {None})
+
+    def test_no_status_file_gives_none_counters(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = provenance.trace_record(Path(d), _fetch())
+            self.assertEqual(set(rec["rows_dropped"].values()), {None})
+            self.assertEqual(set(rec["rows_written"]), {"snapshot_trace", "snapshot_delivery", "kcp_sample"})
+
+    def test_a_non_integer_counter_is_not_a_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            _write(Path(d) / "server" / "status.ndjson",
+                   _status_lines(dict(OK_STATUS, snapshot_trace_rows_dropped="0", kcp_sample_rows_dropped=True)))
+            rec = provenance.trace_record(Path(d), _fetch())
+            self.assertIsNone(rec["rows_dropped"]["snapshot_trace"])
+            self.assertIsNone(rec["rows_dropped"]["kcp_sample"])
+
+
+class TraceTailCheckTests(unittest.TestCase):
+    """provenance.trace_tail_check / trace_record / trace_problems: rows the copy lost at the end."""
+
+    @staticmethod
+    def _csv(rows: int, partial: bool = False) -> bytes:
+        return b"tick,seq\n" + b"1,1\n" * rows + (b"1,2" if partial else b"")
+
+    def _copy(self, d, main=None, delivery=None, kcp=None):
+        """Write the files a fetch copied; returns (dest, fetch) in the shape of stack.fetch_snapshot_trace."""
+        dest = Path(d) / "server" / MAIN
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        files = {}
+        for name, data in ((MAIN, main), (DELIVERY, delivery), (KCP, kcp)):
+            if data is None:
+                files[name] = {"copied": False, "bytes": None, "error": "missing"}
+            else:
+                (dest.parent / name).write_bytes(data)
+                files[name] = {"copied": True, "bytes": len(data), "error": None}
+        return dest, dict(_fetch(), files=files)
+
+    def test_rows_are_the_complete_data_lines_after_the_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(5), delivery=self._csv(0), kcp=b"")
+            check = provenance.trace_tail_check(dest, fetch, OK_STATUS)
+        self.assertEqual({k: v["rows_in_file"] for k, v in check.items()},
+                         {"snapshot_trace": 5, "snapshot_delivery": 0, "kcp_sample": 0})
+        self.assertEqual({k: v["rows_written"] for k, v in check.items()},
+                         {"snapshot_trace": 5000, "snapshot_delivery": 4000, "kcp_sample": 300})
+        self.assertEqual({k: v["file"] for k, v in check.items()}, {"snapshot_trace": MAIN, "snapshot_delivery": DELIVERY,
+                                                                    "kcp_sample": KCP})
+
+    def test_a_file_with_at_least_the_written_rows_and_a_complete_last_line_is_consistent(self):
+        with tempfile.TemporaryDirectory() as d:
+            # More rows in the file than the counter says is fine: rows_written is bumped after the flush.
+            dest, fetch = self._copy(d, main=self._csv(12), delivery=self._csv(4), kcp=self._csv(3))
+            check = provenance.trace_tail_check(dest, fetch, dict(OK_STATUS, snapshot_trace_rows_written=10,
+                                                                  snapshot_delivery_rows_written=4,
+                                                                  kcp_sample_rows_written=3))
+        self.assertTrue(all(entry["consistent"] and entry["complete_last_line"] for entry in check.values()), check)
+
+    def test_a_file_short_of_the_written_rows_or_ending_on_a_partial_line_is_inconsistent(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(9), delivery=self._csv(4, partial=True), kcp=self._csv(3))
+            check = provenance.trace_tail_check(dest, fetch, dict(OK_STATUS, snapshot_trace_rows_written=10,
+                                                                  snapshot_delivery_rows_written=4,
+                                                                  kcp_sample_rows_written=3))
+        self.assertFalse(check["snapshot_trace"]["consistent"])
+        self.assertTrue(check["snapshot_trace"]["complete_last_line"])
+        self.assertFalse(check["snapshot_delivery"]["consistent"])
+        self.assertFalse(check["snapshot_delivery"]["complete_last_line"])
+        self.assertTrue(check["kcp_sample"]["consistent"])
+
+    def test_unknown_counters_leave_rows_written_none_and_judge_only_the_last_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(3), delivery=self._csv(2, partial=True))
+            for counters in (None, {}, "x"):
+                check = provenance.trace_tail_check(dest, fetch, counters)
+                self.assertIsNone(check["snapshot_trace"]["rows_written"], counters)
+                self.assertTrue(check["snapshot_trace"]["consistent"], counters)
+                self.assertFalse(check["snapshot_delivery"]["consistent"], counters)
+
+    def test_an_off_sibling_and_a_file_that_was_not_copied_have_no_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(3), delivery=self._csv(1))
+            off = dict(OK_STATUS, snapshot_delivery_rows_written=-1, kcp_sample_rows_written=-1)
+            self.assertEqual(list(provenance.trace_tail_check(dest, fetch, off)), ["snapshot_trace"])
+            # delivery is on but its file was not copied: no entry either (the manifest check names it)
+            fetch["files"][DELIVERY] = {"copied": False, "bytes": None, "error": "missing"}
+            self.assertEqual(list(provenance.trace_tail_check(dest, fetch, OK_STATUS)), ["snapshot_trace"])
+
+    def test_the_block_carries_the_tail_check_the_attempts_and_the_rows_missing(self):
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 4990, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": False},
+                "snapshot_delivery": {"file": DELIVERY, "rows_in_file": 4001, "complete_last_line": True,
+                                      "rows_written": 4000, "consistent": True}}
+        with tempfile.TemporaryDirectory() as d:
+            rec = provenance.trace_record(Path(d), dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                        fetch_attempts=3, stable=False))
+        self.assertEqual(rec["tail_check"], tail)
+        self.assertEqual((rec["fetch_attempts"], rec["stable"]), (3, False))
+        self.assertEqual(rec["rows_missing_tail"], {"snapshot_trace": 10, "snapshot_delivery": 0, "kcp_sample": None})
+
+    def test_a_record_without_a_tail_check_has_no_tail_keys_and_no_new_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d))
+            block = json.loads((run / "run.json").read_text(encoding="utf-8"))["provenance"]["snapshot_trace"]
+            self.assertNotIn("tail_check", block)
+            self.assertNotIn("rows_missing_tail", block)
+            self.assertEqual(_verify(run, sc), [])
+
+    def test_missing_rows_make_the_provenance_inconclusive_and_name_the_count(self):
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 4990, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": False}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            problems = _trace_problems(run, sc)
+            res = analyze.check_provenance(analyze.load_evidence(run), {})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("snapshot_trace file holds 4990 complete rows but the writer had written 5000 when the copy ended "
+                      "(10 rows missing at the end)", problems[0])
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE)
+
+    def test_a_partial_last_row_is_a_problem(self):
+        tail = {"kcp_sample": {"file": KCP, "rows_in_file": 300, "complete_last_line": False, "rows_written": 300,
+                               "consistent": False}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            problems = _trace_problems(run, sc)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("kcp_sample file ends with a partial row", problems[0])
+
+    def test_an_unstable_copy_whose_files_are_consistent_is_not_a_problem(self):
+        # A record from before the quiet-phase fetch (no rows_moved_during_copy) is judged as before.
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 5003, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": True}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            self.assertEqual(_verify(run, sc), [])
+
+    QUIET = {"quiet": True, "quiet_polls": 1, "sizes_before": {MAIN: 100}, "sizes_after": {MAIN: 100},
+             "rows_moved_during_copy": {"snapshot_trace": 0, "snapshot_delivery": 0, "kcp_sample": 0},
+             "unstable_reasons": []}
+    TAIL = {"snapshot_trace": {"file": MAIN, "rows_in_file": 5000, "complete_last_line": True, "rows_written": 5000,
+                               "consistent": True}}
+
+    def test_a_stable_quiet_phase_copy_carries_its_record_and_is_not_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            fetch = dict(_fetch(), final_status=OK_STATUS, tail_check=self.TAIL, fetch_attempts=1, stable=True, **self.QUIET)
+            run, sc = _trace_run_dir(Path(d), fetch=fetch)
+            self.assertEqual(_verify(run, sc), [])
+            block = json.loads((run / "run.json").read_text(encoding="utf-8"))["provenance"]["snapshot_trace"]
+        for key, value in self.QUIET.items():
+            self.assertEqual(block[key], value, key)
+        self.assertEqual(block["rows_dropped"], {"snapshot_trace": 0, "snapshot_delivery": 0, "kcp_sample": 0})
+
+    def test_a_quiet_phase_copy_that_never_stood_still_is_inconclusive_and_names_the_row_delta(self):
+        moved = dict(self.QUIET, quiet=False, quiet_polls=8,
+                     rows_moved_during_copy={"snapshot_trace": 12, "snapshot_delivery": 0, "kcp_sample": 1},
+                     unstable_reasons=["the writers did not go quiet within 8 polls 0.5 s apart",
+                                       "the writer counters moved across the copy"])
+        with tempfile.TemporaryDirectory() as d:
+            fetch = dict(_fetch(), final_status=OK_STATUS, tail_check=self.TAIL, fetch_attempts=3, stable=False, **moved)
+            run, sc = _trace_run_dir(Path(d), fetch=fetch)
+            problems = _trace_problems(run, sc)
+            res = analyze.check_provenance(analyze.load_evidence(run), {})
+        self.assertEqual(len(problems), 1, problems)
+        for part in ("provenance.snapshot_trace: the writers were still writing", "snapshot_trace: +12 rows across the copy",
+                     "kcp_sample: +1 rows across the copy", "did not go quiet within 8 polls",
+                     "the trace is not a consistent cut"):
+            self.assertIn(part, problems[0])
+        self.assertNotIn("snapshot_delivery:", problems[0])
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE)
+
+    def test_an_unstable_quiet_phase_copy_without_a_known_delta_still_is_a_problem(self):
+        unknown = dict(self.QUIET, quiet=False, rows_moved_during_copy={"snapshot_trace": None, "snapshot_delivery": None,
+                                                                          "kcp_sample": None},
+                       unstable_reasons=["the writer counters could not be read"])
+        with tempfile.TemporaryDirectory() as d:
+            fetch = dict(_fetch(), final_status=OK_STATUS, tail_check=self.TAIL, fetch_attempts=1, stable=False, **unknown)
+            run, sc = _trace_run_dir(Path(d), fetch=fetch)
+            problems = _trace_problems(run, sc)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("(the writer counters could not be read): the trace is not a consistent cut", problems[0])
+
+    def test_a_missing_main_file_adds_no_consistent_cut_problem(self):
+        block = {"rows_written": dict.fromkeys(("snapshot_trace", "snapshot_delivery", "kcp_sample"), 1),
+                 "rows_dropped": dict.fromkeys(("snapshot_trace", "snapshot_delivery", "kcp_sample"), 0),
+                 "files": {}, "missing": [MAIN], "stable": False, "rows_moved_during_copy": {"snapshot_trace": 3}}
+        recorded = {f"server/{DELIVERY}", f"server/{KCP}"}
+        self.assertEqual(provenance.trace_problems(block, recorded), [])
+        self.assertEqual(len(provenance.trace_problems(dict(block, missing=[]), recorded)), 1)
+
+    def test_rows_moved_is_the_written_delta_per_writer(self):
+        before = {"snapshot_trace_rows_written": 10, "snapshot_delivery_rows_written": -1, "kcp_sample_rows_written": 4}
+        after = {"snapshot_trace_rows_written": 13, "snapshot_delivery_rows_written": -1, "kcp_sample_rows_written": True}
+        self.assertEqual(provenance.rows_moved(before, after), {"snapshot_trace": 3, "snapshot_delivery": 0, "kcp_sample": None})
+        self.assertEqual(provenance.rows_moved(None, after), dict.fromkeys(("snapshot_trace", "snapshot_delivery",
+                                                                           "kcp_sample")))
+
+
+class TraceVerifyTests(unittest.TestCase):
+    def test_a_complete_trace_record_has_no_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d))
+            self.assertEqual(_verify(run, sc), [])
+
+    def test_a_scenario_without_snapshot_trace_is_unaffected(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), with_fetch=False, scenario_kw={"snapshot_trace": False},
+                               status={"snapshot_trace_rows_dropped": 99})
+            self.assertEqual(_verify(run, sc), [])
+
+    def test_a_missing_block_is_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), with_fetch=False)
+            problems = _trace_problems(run, sc)
+            self.assertEqual(len(problems), 1)
+            self.assertIn("provenance.snapshot_trace missing", problems[0])
+
+    def test_main_writer_dropped_rows_name_the_writer_and_the_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), status=dict(OK_STATUS, snapshot_trace_rows_dropped=37))
+            problems = _trace_problems(run, sc)
+            self.assertEqual(len(problems), 1)
+            self.assertIn("snapshot_trace writer dropped 37", problems[0])
+
+    def test_each_sibling_writer_drop_is_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), status=dict(OK_STATUS, snapshot_delivery_rows_dropped=2,
+                                                    kcp_sample_rows_dropped=5))
+            text = "\n".join(_trace_problems(run, sc))
+            self.assertIn("snapshot_delivery writer dropped 2", text)
+            self.assertIn("kcp_sample writer dropped 5", text)
+
+    def test_unknown_counters_are_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            # The last /status sample has no trace counters at all (probe failed, or a server without them).
+            run, sc = _trace_run_dir(Path(d), status_text=_status_lines({"current_tick": 5}))
+            problems = _trace_problems(run, sc)
+            self.assertTrue(any("snapshot_trace writer's rows_written/rows_dropped counters are unknown" in p
+                                for p in problems), problems)
+
+    def test_missing_status_file_makes_the_counters_unknown(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), status_text="")
+            self.assertTrue(any("counters are unknown" in p for p in _trace_problems(run, sc)))
+
+    def test_a_writer_that_is_off_has_no_drops_and_needs_no_sibling(self):
+        with tempfile.TemporaryDirectory() as d:
+            off = dict(OK_STATUS, snapshot_delivery_rows_written=-1, snapshot_delivery_rows_dropped=-1,
+                       kcp_sample_rows_written=-1, kcp_sample_rows_dropped=-1)
+            run, sc = _trace_run_dir(Path(d), status=off, siblings=(),
+                               fetch=_fetch(missing=SIBLINGS))
+            self.assertEqual(_verify(run, sc), [])
+
+    def test_an_expected_sibling_missing_from_the_manifest_is_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            # Both siblings' writers report rows, but the delivery file never reached the run directory.
+            run, sc = _trace_run_dir(Path(d), siblings=(KCP,), fetch=_fetch(missing=[DELIVERY], error="cat: no such file"))
+            problems = _trace_problems(run, sc)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn(f"server/{DELIVERY} is not in the manifest", problems[0])
+            self.assertIn("snapshot_delivery writer was on", problems[0])
+            self.assertIn("cat: no such file", problems[0])
+
+    def test_a_fetched_sibling_that_is_in_the_manifest_is_fine(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d))
+            meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+            for name in SIBLINGS:
+                self.assertIn(f"server/{name}", meta["provenance"]["manifest"])
+            self.assertEqual(_trace_problems(run, sc), [])
+
+    def test_a_trimmed_manifest_that_omits_a_sibling_is_caught(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d))
+            meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+            meta["provenance"]["manifest"].pop(f"server/{KCP}")
+            _write(run / "run.json", json.dumps(meta))
+            self.assertTrue(any(f"server/{KCP} is not in the manifest" in p for p in _trace_problems(run, sc)))
+
+    def test_dropped_rows_make_the_provenance_check_inconclusive(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, _ = _trace_run_dir(Path(d), status=dict(OK_STATUS, snapshot_trace_rows_dropped=1))
+            res = analyze.check_provenance(analyze.load_evidence(run), {})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE)
+            self.assertTrue(any("dropped 1" in p for p in res["detail"]["problems"]))
+
+    def test_a_clean_trace_run_passes_the_provenance_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, _ = _trace_run_dir(Path(d))
+            res = analyze.check_provenance(analyze.load_evidence(run), {})
+            self.assertEqual(res["status"], analyze.PASS, res["detail"]["problems"])
 
 
 if __name__ == "__main__":
