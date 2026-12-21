@@ -2237,6 +2237,30 @@ class CombatEffectTests(unittest.TestCase):
         self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
         self.assertIn("bots", res["detail"]["why"])
 
+    def test_bots_alive_before_the_scenario_window_is_inconclusive(self):
+        # The gate reads every status row of the run: bots alive only before the window still kill mobs in the span.
+        ev = self._ev(killed_end=50)
+        ev["server"]["status"].insert(0, {"_st": -2.0, "attack_kills": 0, "bots_alive": 4, "event_stream": "redis",
+                                          "event_publish_failures": 0, "events_dropped": 0})
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("bots", res["detail"]["why"])
+        self.assertEqual(res["detail"]["bots_alive_max"], 4)
+
+    def test_event_stream_missing_from_every_row_is_inconclusive(self):
+        # No event_stream reading is no evidence that entity_killed events are published, even above the threshold.
+        ev = self._ev(killed_end=50)
+        for r in ev["server"]["status"]:
+            r.pop("event_stream")
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("event_stream", res["detail"]["why"])
+        # One redis row is enough evidence while no row names another value.
+        ev = self._ev(killed_end=50)
+        for r in ev["server"]["status"][1:]:
+            r.pop("event_stream")
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.PASS)
+
     def test_event_stream_not_publishing_is_inconclusive(self):
         for stream in ("off", "none"):
             res = analyze.check_combat_effect(self._ev(killed_end=None, status_extra={"event_stream": stream}),

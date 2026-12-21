@@ -1667,6 +1667,7 @@ def _combat_status_span(ev):
     lo, hi = _window(ev)
     first = end = last = None
     window = []
+    bots_max = 0
     for r in ev["server"]["status"]:
         row = {k: r.get(k) for k in keys}
         if first is None:
@@ -1674,9 +1675,10 @@ def _combat_status_span(ev):
         if end is None and row["_st"] is not None and row["_st"] >= end_st:
             end = row
         last = row
+        bots_max = max(bots_max, row["bots_alive"] or 0)
         if row["_st"] is not None and lo <= row["_st"] <= hi:
             window.append(row)
-    return {"first": first, "end": end or last, "window": window}
+    return {"first": first, "end": end or last, "window": window, "bots_alive_max": bots_max}
 
 
 def _debug_entities_hz(ev):
@@ -1739,12 +1741,17 @@ def check_combat_effect(ev, a):
     info["enemies_killed_by_casters"] = by_casters
     detail = {"attacks_received_delta": (end["attacks_received"] or 0) - (first["attacks_received"] or 0),
               "enemy_attacks_decided_delta": (end["enemy_attacks_decided"] or 0) - (first["enemy_attacks_decided"] or 0)}
-    if any((r["bots_alive"] or 0) > 0 for r in rows):
-        return undecided("bots were alive: their kills are not attributable to the scripted casters", **detail)
+    # Every status row of the run counts: bots alive before the scenario window still kill mobs inside the metrics span.
+    if span["bots_alive_max"] > 0:
+        return undecided("bots were alive during the run: their kills are not attributable to the scripted casters",
+                         bots_alive_max=span["bots_alive_max"], **detail)
+    # Evidence, not absence of a bad value: the stream must be reported as redis, or no entity_killed event is published.
     streams = {r["event_stream"] for r in rows if r["event_stream"] is not None}
-    if streams and streams != {"redis"}:
-        return undecided(f"the event stream is not publishing (/status event_stream {sorted(streams)}): "
-                         "no entity_killed event is ever published", **detail)
+    if streams != {"redis"}:
+        why = (f"the event stream is not publishing (/status event_stream {sorted(streams)}): no entity_killed event "
+               "is ever published" if streams else
+               "/status reports no event_stream in the scenario window: the entity_killed counter cannot be trusted")
+        return undecided(why, **detail)
     if by_casters >= int(a.get("min_damaged", 1)):
         return _result(PASS, info, threshold, source=COMBAT_SOURCE, sampling=sampling, rationale=rationale, detail=detail)
     lost = {k: (end[k] or 0) - (first[k] or 0) for k in ("event_publish_failures", "events_dropped")}
