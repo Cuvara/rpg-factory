@@ -93,6 +93,11 @@ class EnvironmentTests(unittest.TestCase):
             self.assertNotIn("GAMESERVER_SNAPSHOT_TRACE", native.native_env(cfg, COMPOSE, {}))
             env = native.native_env(cfg, COMPOSE, {"GAMESERVER_SNAPSHOT_TRACE": stack.SNAPSHOT_TRACE_PATH})
             self.assertEqual(env["GAMESERVER_SNAPSHOT_TRACE"], str(cfg.runs_root / "native" / "snapshot-trace.csv"))
+            # A native run writes a host file: the stack-side store choice never moves it to /trace, whatever the length.
+            long = stack.env_for({"map": "map_01", "snapshot_trace": True, "duration_s": 3600}, cfg)
+            self.assertEqual(long["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+            env = native.native_env(cfg, COMPOSE, long)
+            self.assertEqual(env["GAMESERVER_SNAPSHOT_TRACE"], str(cfg.runs_root / "native" / "snapshot-trace.csv"))
 
     def test_a_tls_nakama_hop_or_a_missing_service_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
@@ -359,9 +364,23 @@ class DispatchTests(unittest.TestCase):
                 ps.assert_called_once_with(77)
             src = cfg.runs_root / "native" / "snapshot-trace.csv"
             _write(src, "tick,t\n1,2\n")
-            out = stack.fetch_snapshot_trace(cfg, Path(d) / "run" / "server" / "snapshot-trace.csv")
+            _write(src.with_name(src.name + ".delivery.csv"), "d\n1\n")
+            run = Path(d) / "run" / "server"
+            out = stack.fetch_snapshot_trace(cfg, run / "snapshot-trace.csv")
             self.assertTrue(out["copied"], out)
-            self.assertEqual((Path(d) / "run" / "server" / "snapshot-trace.csv").read_text(), "tick,t\n1,2\n")
+            self.assertEqual((run / "snapshot-trace.csv").read_text(), "tick,t\n1,2\n")
+            # The sibling files are copied next to it; one that is absent is listed, not an error of the main file.
+            self.assertEqual((run / "snapshot-trace.csv.delivery.csv").read_text(), "d\n1\n")
+            self.assertFalse((run / "snapshot-trace.csv.kcp.csv").exists())
+            self.assertEqual((out["store"], out["missing"]), ("native", ["snapshot-trace.csv.kcp.csv"]))
+            self.assertTrue(out["files"]["snapshot-trace.csv.delivery.csv"]["copied"])
+            self.assertIn("kcp.csv does not exist", out["files"]["snapshot-trace.csv.kcp.csv"]["error"])
+            self.assertIsNone(out["error"])
+            src.unlink()
+            gone = stack.fetch_snapshot_trace(cfg, run / "snapshot-trace.csv")
+            self.assertFalse(gone["copied"])
+            self.assertIn("does not exist", gone["error"])
+            self.assertFalse((run / "snapshot-trace.csv").exists())
 
     def test_docker_mode_still_uses_docker_stats(self):
         with tempfile.TemporaryDirectory() as d:

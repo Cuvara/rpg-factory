@@ -840,6 +840,18 @@ class ScratchIsolationTests(unittest.TestCase):
             _write(compose, compose.read_text() + "      GAMESERVER_SNAPSHOT_TRACE: ${GAMESERVER_SNAPSHOT_TRACE:-}\n")
             self.assertTrue(stack.compose_forwards(cfg, "GAMESERVER_SNAPSHOT_TRACE"))
 
+    def test_a_local_trace_over_the_tmpfs_budget_is_refused_and_a_short_one_keeps_the_tmpfs(self):
+        from lab import stack
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._cfg(d, server_repo=Path(d))
+            short = {"map": "map_01", "snapshot_trace": True, "duration_s": 30}
+            self.assertEqual(stack.env_for(short, cfg)["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+            with self.assertRaisesRegex(stack.StackError, "external stack"):
+                stack.env_for({**short, "duration_s": 3600}, cfg)
+            # No trace requested: the length of the run does not matter.
+            self.assertNotIn("GAMESERVER_SNAPSHOT_TRACE",
+                             stack.env_for({"map": "map_01", "duration_s": 3600}, cfg))
+
 
 class CleanupTests(unittest.TestCase):
     """Every run stops its players on success, failure, timeout and Ctrl-C; every invocation stops

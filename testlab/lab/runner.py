@@ -291,7 +291,8 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         log(f"stack: ensuring scratch stack ({len(env)} settings, build={build_server})")
         # A trace must start with this run: a reused server would hold earlier runs' rows.
         meta["stack"] = stack.ensure(cfg, env, build=build_server, log_path=run_dir / "stack-up.log",
-                                     force_restart_gameserver=bool(sc["fresh_server"] or sc.get("snapshot_trace")))
+                                     force_restart_gameserver=bool(sc["fresh_server"] or sc.get("snapshot_trace")),
+                                     trace_estimate=stack.trace_estimate_bytes(sc) if sc.get("snapshot_trace") else None)
         for action in meta["stack"]["actions"]:
             log("stack: " + action)
         if cfg.external:
@@ -477,7 +478,8 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
                 meta["native_server_log"] = {"copied": False, "error": f"{type(exc).__name__}: {exc}"}
         if sc.get("snapshot_trace") and meta.get("stack"):
             try:
-                meta["snapshot_trace"] = stack.fetch_snapshot_trace(cfg, run_dir / "server" / "snapshot-trace.csv")
+                meta["snapshot_trace"] = stack.fetch_snapshot_trace(cfg, run_dir / "server" / "snapshot-trace.csv",
+                                                                    env.get("GAMESERVER_SNAPSHOT_TRACE"))
                 log(f"snapshot trace: {meta['snapshot_trace']}")
             except Exception as exc:  # the record must still be written
                 meta["snapshot_trace"] = {"copied": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -532,6 +534,8 @@ def _provenance(cfg: LabConfig, meta: dict, run_dir: Path, server_image: str | N
         "started_utc": meta.get("started_utc"),
         "ended_utc": meta.get("ended_utc"),
         "manifest": provenance.manifest(run_dir),
+        # The fetched files, the store, and the server writers' rows written/dropped counters (a dropped row is a hole).
+        "snapshot_trace": provenance.trace_record(run_dir, meta.get("snapshot_trace")),
     }
 
 
