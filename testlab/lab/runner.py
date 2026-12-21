@@ -477,12 +477,20 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
             except Exception as exc:  # the record must still be written
                 meta["native_server_log"] = {"copied": False, "error": f"{type(exc).__name__}: {exc}"}
         if sc.get("snapshot_trace") and meta.get("stack"):
+            # One /status read right before the fetch: the writers' counters then include rows dropped after the
+            # probe's last sample (the finish grace). A failed read leaves the last sample to provenance.
+            try:
+                final_counters = provenance.trace_counters(stack.read_status(cfg))
+            except Exception:  # the fetch must still run
+                final_counters = None
             try:
                 meta["snapshot_trace"] = stack.fetch_snapshot_trace(cfg, run_dir / "server" / "snapshot-trace.csv",
                                                                     env.get("GAMESERVER_SNAPSHOT_TRACE"))
                 log(f"snapshot trace: {meta['snapshot_trace']}")
             except Exception as exc:  # the record must still be written
                 meta["snapshot_trace"] = {"copied": False, "error": f"{type(exc).__name__}: {exc}"}
+            if final_counters:
+                meta["snapshot_trace"]["final_status"] = final_counters
         meta["harness_error"] = harness_error
         meta["ended_utc"] = util.utc_stamp()
         try:

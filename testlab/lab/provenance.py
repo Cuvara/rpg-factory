@@ -155,6 +155,22 @@ TRACE_WRITERS = (
     ("kcp_sample", "kcp_sample_rows", "snapshot-trace.csv.kcp.csv"),
 )
 TRACE_COUNTER_SOURCE = "server/status.ndjson last sample"
+TRACE_COUNTER_SOURCE_FINAL = "final /status read before the fetch"
+
+
+def _int_counter(status: dict, prefix: str, suffix: str):
+    value = status.get(f"{prefix}_{suffix}")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def trace_counters(status: dict | None) -> dict | None:
+    """The six writer counters of a /status document (only the keys it carries), None when it has none.
+    The runner reads /status once right before the fetch and hands this to the fetch record."""
+    if not isinstance(status, dict):
+        return None
+    counters = {key: status[key] for _, prefix, _ in TRACE_WRITERS for key in (f"{prefix}_written", f"{prefix}_dropped")
+                if key in status}
+    return counters or None
 
 
 def _last_status(run_dir: Path) -> dict:
@@ -167,24 +183,30 @@ def _last_status(run_dir: Path) -> dict:
 
 def trace_record(run_dir: Path, fetch: dict | None) -> dict | None:
     """The run record's `snapshot_trace` block: how the trace files were fetched and what the writers
-    reported at the last /status sample (rows written and dropped per writer; None = not reported).
-    None when the run did not fetch a trace. A dropped count above 0 means the trace has holes."""
+    reported (rows written and dropped per writer; None = not reported). None when the run did not fetch a trace.
+    A dropped count above 0 means the trace has holes.
+
+    The counters come from the final /status read the runner made right before the fetch (fetch["final_status"]),
+    which also counts rows dropped after the probe's last sample (finish grace). Without a usable final read
+    (a failed read, a server without the counters) the last sample of server/status.ndjson stands in; `source`
+    says which one was used."""
     if fetch is None:
         return None
-    status = _last_status(run_dir)
-
-    def counter(prefix: str, suffix: str):
-        value = status.get(f"{prefix}_{suffix}")
-        return value if isinstance(value, int) and not isinstance(value, bool) else None
+    final = fetch.get("final_status")
+    final = final if isinstance(final, dict) else {}
+    # The main writer is on whenever the scenario traces, so its counters decide whether the final read is usable.
+    main_prefix = TRACE_WRITERS[0][1]
+    use_final = all(_int_counter(final, main_prefix, s) is not None for s in ("written", "dropped"))
+    status, source = (final, TRACE_COUNTER_SOURCE_FINAL) if use_final else (_last_status(run_dir), TRACE_COUNTER_SOURCE)
 
     return {
         "store": fetch.get("store"),
         "container_path": fetch.get("container_path"),
         "files": fetch.get("files"),
         "missing": fetch.get("missing"),
-        "rows_written": {name: counter(prefix, "written") for name, prefix, _ in TRACE_WRITERS},
-        "rows_dropped": {name: counter(prefix, "dropped") for name, prefix, _ in TRACE_WRITERS},
-        "source": TRACE_COUNTER_SOURCE,
+        "rows_written": {name: _int_counter(status, prefix, "written") for name, prefix, _ in TRACE_WRITERS},
+        "rows_dropped": {name: _int_counter(status, prefix, "dropped") for name, prefix, _ in TRACE_WRITERS},
+        "source": source,
     }
 
 

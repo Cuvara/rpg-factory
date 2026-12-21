@@ -5469,12 +5469,6 @@ OK_STATUS = {"snapshot_trace_rows_written": 5000, "snapshot_trace_rows_dropped":
              "kcp_sample_rows_written": 300, "kcp_sample_rows_dropped": 0}
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-
-
 def _fetch(missing=(), error="cat: can't open: No such file or directory", store="tmpfs"):
     """The result shape of stack.fetch_snapshot_trace: three files, the missing siblings listed."""
     files = {MAIN: {"copied": True, "bytes": 100, "error": None}}
@@ -5492,7 +5486,7 @@ def _status_lines(*rows) -> str:
     return "".join(json.dumps(r) + "\n" for r in rows)
 
 
-def _run_dir(root: Path, *, status=OK_STATUS, status_text=None, fetch=None, with_fetch=True,
+def _trace_run_dir(root: Path, *, status=OK_STATUS, status_text=None, fetch=None, with_fetch=True,
              scenario_kw=None, siblings=SIBLINGS, run_id="20260101T000000Z-T-abcd"):
     """A finished zero-client run directory whose provenance record carries the snapshot_trace block.
     Returns (run_dir, scenario)."""
@@ -5550,6 +5544,42 @@ class TraceRecordTests(unittest.TestCase):
             self.assertEqual(rec["rows_dropped"], {"snapshot_trace": 7, "snapshot_delivery": 0, "kcp_sample": 0})
             self.assertEqual(rec["source"], "server/status.ndjson last sample")
 
+    def test_the_final_status_read_wins_over_the_last_sample_and_names_its_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d)
+            _write(run / "server" / "status.ndjson", _status_lines(OK_STATUS))
+            # Rows were dropped after the probe's last sample (the finish grace): only the final read sees them.
+            final = dict(OK_STATUS, snapshot_trace_rows_written=5100, snapshot_trace_rows_dropped=12)
+            rec = provenance.trace_record(run, dict(_fetch(), final_status=final))
+            self.assertEqual(rec["rows_written"]["snapshot_trace"], 5100)
+            self.assertEqual(rec["rows_dropped"], {"snapshot_trace": 12, "snapshot_delivery": 0, "kcp_sample": 0})
+            self.assertEqual(rec["source"], provenance.TRACE_COUNTER_SOURCE_FINAL)
+            self.assertNotEqual(provenance.TRACE_COUNTER_SOURCE_FINAL, provenance.TRACE_COUNTER_SOURCE)
+
+    def test_a_final_status_without_the_main_counters_falls_back_to_the_last_sample(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d)
+            _write(run / "server" / "status.ndjson", _status_lines(dict(OK_STATUS, snapshot_trace_rows_dropped=4)))
+            for final in ({}, None, "x", {"kcp_sample_rows_written": 9}, {"snapshot_trace_rows_written": 5},
+                          {"snapshot_trace_rows_written": 5, "snapshot_trace_rows_dropped": "0"}):
+                rec = provenance.trace_record(run, dict(_fetch(), final_status=final))
+                self.assertEqual(rec["rows_dropped"]["snapshot_trace"], 4, final)
+                self.assertEqual(rec["source"], provenance.TRACE_COUNTER_SOURCE, final)
+
+    def test_a_dropped_row_seen_only_by_the_final_read_makes_the_provenance_inconclusive(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=dict(OK_STATUS, snapshot_trace_rows_dropped=2)))
+            problems = _trace_problems(run, sc)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("snapshot_trace writer dropped 2", problems[0])
+
+    def test_trace_counters_keeps_only_the_six_writer_counters(self):
+        status = dict(OK_STATUS, current_tick=7, ok=True)
+        self.assertEqual(provenance.trace_counters(status), OK_STATUS)
+        self.assertEqual(provenance.trace_counters({"snapshot_trace_rows_dropped": 1}), {"snapshot_trace_rows_dropped": 1})
+        for none in (None, {}, {"current_tick": 1}, "x", []):
+            self.assertIsNone(provenance.trace_counters(none), none)
+
     def test_carries_the_fetch_result(self):
         with tempfile.TemporaryDirectory() as d:
             _write(Path(d) / "server" / "status.ndjson", _status_lines(OK_STATUS))
@@ -5585,32 +5615,32 @@ class TraceRecordTests(unittest.TestCase):
 class TraceVerifyTests(unittest.TestCase):
     def test_a_complete_trace_record_has_no_problem(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d))
+            run, sc = _trace_run_dir(Path(d))
             self.assertEqual(_verify(run, sc), [])
 
     def test_a_scenario_without_snapshot_trace_is_unaffected(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d), with_fetch=False, scenario_kw={"snapshot_trace": False},
+            run, sc = _trace_run_dir(Path(d), with_fetch=False, scenario_kw={"snapshot_trace": False},
                                status={"snapshot_trace_rows_dropped": 99})
             self.assertEqual(_verify(run, sc), [])
 
     def test_a_missing_block_is_a_problem(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d), with_fetch=False)
+            run, sc = _trace_run_dir(Path(d), with_fetch=False)
             problems = _trace_problems(run, sc)
             self.assertEqual(len(problems), 1)
             self.assertIn("provenance.snapshot_trace missing", problems[0])
 
     def test_main_writer_dropped_rows_name_the_writer_and_the_count(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d), status=dict(OK_STATUS, snapshot_trace_rows_dropped=37))
+            run, sc = _trace_run_dir(Path(d), status=dict(OK_STATUS, snapshot_trace_rows_dropped=37))
             problems = _trace_problems(run, sc)
             self.assertEqual(len(problems), 1)
             self.assertIn("snapshot_trace writer dropped 37", problems[0])
 
     def test_each_sibling_writer_drop_is_a_problem(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d), status=dict(OK_STATUS, snapshot_delivery_rows_dropped=2,
+            run, sc = _trace_run_dir(Path(d), status=dict(OK_STATUS, snapshot_delivery_rows_dropped=2,
                                                     kcp_sample_rows_dropped=5))
             text = "\n".join(_trace_problems(run, sc))
             self.assertIn("snapshot_delivery writer dropped 2", text)
@@ -5619,28 +5649,28 @@ class TraceVerifyTests(unittest.TestCase):
     def test_unknown_counters_are_a_problem(self):
         with tempfile.TemporaryDirectory() as d:
             # The last /status sample has no trace counters at all (probe failed, or a server without them).
-            run, sc = _run_dir(Path(d), status_text=_status_lines({"current_tick": 5}))
+            run, sc = _trace_run_dir(Path(d), status_text=_status_lines({"current_tick": 5}))
             problems = _trace_problems(run, sc)
             self.assertTrue(any("snapshot_trace writer's rows_written/rows_dropped counters are unknown" in p
                                 for p in problems), problems)
 
     def test_missing_status_file_makes_the_counters_unknown(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d), status_text="")
+            run, sc = _trace_run_dir(Path(d), status_text="")
             self.assertTrue(any("counters are unknown" in p for p in _trace_problems(run, sc)))
 
     def test_a_writer_that_is_off_has_no_drops_and_needs_no_sibling(self):
         with tempfile.TemporaryDirectory() as d:
             off = dict(OK_STATUS, snapshot_delivery_rows_written=-1, snapshot_delivery_rows_dropped=-1,
                        kcp_sample_rows_written=-1, kcp_sample_rows_dropped=-1)
-            run, sc = _run_dir(Path(d), status=off, siblings=(),
+            run, sc = _trace_run_dir(Path(d), status=off, siblings=(),
                                fetch=_fetch(missing=SIBLINGS))
             self.assertEqual(_verify(run, sc), [])
 
     def test_an_expected_sibling_missing_from_the_manifest_is_a_problem(self):
         with tempfile.TemporaryDirectory() as d:
             # Both siblings' writers report rows, but the delivery file never reached the run directory.
-            run, sc = _run_dir(Path(d), siblings=(KCP,), fetch=_fetch(missing=[DELIVERY], error="cat: no such file"))
+            run, sc = _trace_run_dir(Path(d), siblings=(KCP,), fetch=_fetch(missing=[DELIVERY], error="cat: no such file"))
             problems = _trace_problems(run, sc)
             self.assertEqual(len(problems), 1, problems)
             self.assertIn(f"server/{DELIVERY} is not in the manifest", problems[0])
@@ -5649,7 +5679,7 @@ class TraceVerifyTests(unittest.TestCase):
 
     def test_a_fetched_sibling_that_is_in_the_manifest_is_fine(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d))
+            run, sc = _trace_run_dir(Path(d))
             meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
             for name in SIBLINGS:
                 self.assertIn(f"server/{name}", meta["provenance"]["manifest"])
@@ -5657,7 +5687,7 @@ class TraceVerifyTests(unittest.TestCase):
 
     def test_a_trimmed_manifest_that_omits_a_sibling_is_caught(self):
         with tempfile.TemporaryDirectory() as d:
-            run, sc = _run_dir(Path(d))
+            run, sc = _trace_run_dir(Path(d))
             meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
             meta["provenance"]["manifest"].pop(f"server/{KCP}")
             _write(run / "run.json", json.dumps(meta))
@@ -5665,14 +5695,14 @@ class TraceVerifyTests(unittest.TestCase):
 
     def test_dropped_rows_make_the_provenance_check_inconclusive(self):
         with tempfile.TemporaryDirectory() as d:
-            run, _ = _run_dir(Path(d), status=dict(OK_STATUS, snapshot_trace_rows_dropped=1))
+            run, _ = _trace_run_dir(Path(d), status=dict(OK_STATUS, snapshot_trace_rows_dropped=1))
             res = analyze.check_provenance(analyze.load_evidence(run), {})
             self.assertEqual(res["status"], analyze.INCONCLUSIVE)
             self.assertTrue(any("dropped 1" in p for p in res["detail"]["problems"]))
 
     def test_a_clean_trace_run_passes_the_provenance_check(self):
         with tempfile.TemporaryDirectory() as d:
-            run, _ = _run_dir(Path(d))
+            run, _ = _trace_run_dir(Path(d))
             res = analyze.check_provenance(analyze.load_evidence(run), {})
             self.assertEqual(res["status"], analyze.PASS, res["detail"]["problems"])
 

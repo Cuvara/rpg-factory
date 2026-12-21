@@ -4,4 +4,4 @@
 
 ### Changed
 
-- **Testlab external stack.** Select a bind-mounted trace store for estimates above the 8 MiB budget of the 16 MiB tmpfs so traced S09 runs retain their rows, and record writer drop counters in provenance (#179).
+- **Testlab external stack.** Select a bind-mounted trace store for estimates above the 8 MiB budget of the 16 MiB tmpfs so traced S09 runs retain their rows, and record writer drop counters in provenance, read from one final `/status` before the fetch (#179). The bind-store recreate keeps the TLS overlay when the stack sets `TLS_DIR`.

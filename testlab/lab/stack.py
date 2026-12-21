@@ -52,6 +52,7 @@ TRACE_MOUNT = "/trace"
 TRACE_BIND_PATH = f"{TRACE_MOUNT}/testlab-snapshot-trace.csv"
 TRACE_HOST_DIR_NAME = ".testlab-trace"
 TRACE_OVERRIDE_NAME = ".testlab-trace.override.yml"
+TLS_OVERLAY_NAME = "docker-compose.tls.yml"  # stack.sh adds it to the scratch compose files when TLS_DIR is set
 
 # Measured on S01 (3 rendered clients): 8.8 KB/s over the three files, about 2.95 KB/s per connected player.
 TRACE_BYTES_PER_PLAYER_S = 3000
@@ -694,7 +695,12 @@ def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> Non
     _trace_step(cfg, f"docker stop {cfg.gameserver_container}", f"stopping {cfg.gameserver_container}", 120)
     files = " ".join(shlex.quote(f"{host_dir}/{TRACE_BIND_PATH.rsplit('/', 1)[1]}{suffix}") for suffix in TRACE_SUFFIXES)
     _trace_step(cfg, f"rm -f {files}", "removing the trace files of earlier runs", 30)
-    up = (f"cd {shlex.quote(deploy)} && docker compose -p {native.SCRATCH_PROJECT} -f docker-compose.yml "
+    # stack.sh adds the TLS overlay (it mounts the pinned certificate into the game server) to the scratch compose
+    # files when TLS_DIR is non-empty in the env file it sources; the recreated server needs it too.
+    tls = _trace_step(cfg, f"cd {shlex.quote(deploy)} && (set -a; . ./.env.scratch; set +a; "
+                           f'if [ -n "${{TLS_DIR:-}}" ]; then echo tls; fi)', "reading TLS_DIR of the scratch env file", 30)
+    tls_files = f"-f {TLS_OVERLAY_NAME} " if tls.stdout.strip() == "tls" else ""
+    up = (f"cd {shlex.quote(deploy)} && docker compose -p {native.SCRATCH_PROJECT} -f docker-compose.yml {tls_files}"
           f"-f {TRACE_OVERRIDE_NAME} --env-file .env.scratch --profile realtime up -d --no-deps --no-build {native.SERVICE}")
     _trace_step(cfg, up, f"starting {native.SERVICE} with the trace mount", 600)
     inspect = _trace_step(cfg, "docker inspect --format '{{range .Mounts}}{{.Destination}}{{\"\\n\"}}{{end}}' "
@@ -703,7 +709,8 @@ def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> Non
         raise StackError(f"trace store: {cfg.gameserver_container} started without a {TRACE_MOUNT} mount "
                          f"(mounts: {' '.join(inspect.stdout.split()) or 'none'})")
     record["actions"].append(f"trace store bind: {TRACE_HOST_DIR_NAME} mounted at {TRACE_MOUNT}, {cfg.gameserver_container} "
-                             "stopped, trace files removed, started with the override (fresh world for this scenario)")
+                             "stopped, trace files removed, started with the override"
+                             f"{' and the TLS overlay' if tls_files else ''} (fresh world for this scenario)")
     record["snapshot_trace_store"] = {"store": "bind", "host_dir": f"<deploy dir>/{TRACE_HOST_DIR_NAME}",
                                       "estimate_bytes": estimate, "free_bytes": free}
 
@@ -973,6 +980,19 @@ def _health_external(cfg: LabConfig) -> dict:
     if res.returncode == 255:
         out["error"] = remote.redact(cfg, (res.stderr or "").strip()[:200])
     return out
+
+
+def read_status(cfg: LabConfig) -> dict | None:
+    """One /status read of the game server (on the stack host in external mode); None when it did not answer."""
+    if cfg.external:
+        res = _probe(cfg, f"curl -fsS http://127.0.0.1:{cfg.status_port}/status", 10)
+        try:
+            status = json.loads(res.stdout) if res.returncode == 0 else None
+        except ValueError:
+            status = None
+    else:
+        status = util.http_json(cfg.status_url, timeout=5)
+    return status if isinstance(status, dict) else None
 
 
 def wait_ready(cfg: LabConfig, map_id: str, timeout: float) -> None:
