@@ -2139,6 +2139,14 @@ class CombatEffectTests(unittest.TestCase):
 
     FIXTURE = Path(__file__).resolve().parent / "fixtures" / "s04-xivm-combat"
 
+    @staticmethod
+    def _timeline(scrape_st, event="metrics_end", start_mono=1000.0):
+        """What runner.py records in run.json: `start_scheduled` with the probe clock, `metrics_end` right after the scrape."""
+        marks = [{"event": "start_scheduled", "mono": start_mono - 20.0, "start_mono": start_mono}]
+        if scrape_st is not None:
+            marks.append({"event": event, "mono": start_mono + scrape_st})
+        return marks
+
     def _replay(self, **kw):
         with gzip.open(self.FIXTURE / "entities.ndjson.gz", "rt", encoding="utf-8") as fh:
             ents = [json.loads(line) for line in fh if line.strip()]
@@ -2147,10 +2155,13 @@ class CombatEffectTests(unittest.TestCase):
                  metrics_end=analyze.parse_prometheus(self.FIXTURE / "metrics-end.txt"), server_sample_hz=5, **kw)
         for c, casts in zip(ev["clients"], (55, 55, 33)):
             c["summary"] = {"input": {"casts_planned": casts}}
+        ev["meta"] = {"timeline": self._timeline(40.1)}   # the run's metrics-end scrape: first row at or after is st 40.51
         return ev
 
-    def _ev(self, killed_end=20, killed_start=None, attack_kills=(0, 2), status_extra=None, casts=10, metrics=True):
-        """A 40 s run: status rows at 0, 20 and 39.5 s (the end scrape), attack_kills going from/to `attack_kills`."""
+    def _ev(self, killed_end=20, killed_start=None, attack_kills=(0, 2), status_extra=None, casts=10, metrics=True,
+            scrape_st=39.0, event="metrics_end"):
+        """A 40 s run: status rows at 0.5, 20 and 39.5 s, attack_kills going from/to `attack_kills`; the metrics-end
+        scrape is at `scrape_st` (39 s: the last row is the first one sampled after it)."""
         def row(st, kills, **extra):
             return {"_st": st, "attack_kills": kills, "bots_alive": 0, "event_stream": "redis",
                     "event_publish_failures": 0, "events_dropped": 0, **extra}
@@ -2164,6 +2175,7 @@ class CombatEffectTests(unittest.TestCase):
         ev = _ev(clients=1, duration=40, status=rows, metrics_start=start if metrics else {},
                  metrics_end=end if metrics else {}, server_sample_hz=5)
         ev["clients"][0]["summary"] = {"input": {"casts_planned": casts}}
+        ev["meta"] = {"timeline": self._timeline(scrape_st, event)}
         return ev
 
     def test_replay_enemies_dying_between_samples_pass_on_the_server_counter(self):
@@ -2178,6 +2190,7 @@ class CombatEffectTests(unittest.TestCase):
         self.assertEqual(m["enemies_killed_by_casters"], 73)   # 78 entity_killed - 5 attack_kills
         self.assertEqual(m["entity_killed_delta"], 78)
         self.assertEqual(m["status_attack_kills_delta"], 5)
+        self.assertAlmostEqual(res["detail"]["status_end_st"], 40.507, places=2)   # first row at or after the scrape (40.1 s)
         self.assertEqual(m["casts"], 143)
         self.assertEqual(res["threshold"], {"min_damaged": 3})
         # /debug/entities stays as INFO, with the rate the sampler really achieved (not the configured 5 Hz).
@@ -2205,6 +2218,79 @@ class CombatEffectTests(unittest.TestCase):
         self.assertEqual(res["measured"]["status_attack_kills_delta"], 4)
         self.assertEqual(analyze.check_combat_effect(self._ev(killed_end=10, attack_kills=(3, 7)),
                                                      {"min_damaged": 7})["status"], analyze.FAIL)
+
+    def test_sole_status_row_is_inconclusive(self):
+        # One row is both the baseline and the end: the attack_kills delta is 0 over an unknown span, so a high
+        # entity_killed delta must not PASS on it.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0))
+        ev["server"]["status"] = ev["server"]["status"][-1:]
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("other than the first", res["detail"]["why"])
+        self.assertIsNone(res["measured"]["enemies_killed_by_casters"])
+
+    def test_stale_end_row_is_inconclusive(self):
+        # Every row is older than the metrics-end scrape (st 39.0): the old fallback to the last row graded 50 - 0 = PASS
+        # although attack_kills rose by up to 40 after that row.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0), scrape_st=39.0)
+        ev["server"]["status"] = ev["server"]["status"][:2]   # rows at 0.5 and 20 s
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("at or after the metrics-end scrape", res["detail"]["why"])
+        self.assertEqual(res["detail"]["metrics_end_scrape_st"], 39.0)
+        # A row just before the scrape is still stale.
+        ev = self._ev(killed_end=50, attack_kills=(0, 0), scrape_st=39.6)
+        self.assertEqual(analyze.check_combat_effect(ev, {"min_damaged": 3})["status"], analyze.INCONCLUSIVE)
+
+    def test_missing_baseline_is_inconclusive(self):
+        ev = self._ev(killed_end=50)
+        ev["server"]["status"] = []
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("baseline", res["detail"]["why"])
+        # A first row without attack_kills is no baseline either, even when later rows have it.
+        ev = self._ev(killed_end=50)
+        ev["server"]["status"][0].pop("attack_kills")
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("attack_kills", res["detail"]["why"])
+        # A baseline taken after the clients were launched is not from before the scenario.
+        ev = self._ev(killed_end=50)
+        ev["server"]["status"][0]["_mono"] = 990.0
+        ev["meta"]["timeline"].append({"event": "clients_launched", "mono": 980.0})
+        res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+        self.assertIn("clients were launched", res["detail"]["why"])
+
+    def test_unknown_scrape_time_is_inconclusive(self):
+        no_end_mark = self._ev(killed_end=50, scrape_st=None)
+        no_timeline = self._ev(killed_end=50)
+        no_timeline["meta"] = {}   # a run record without marks
+        for ev in (no_end_mark, no_timeline):
+            res = analyze.check_combat_effect(ev, {"min_damaged": 3})
+            self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
+            self.assertIn("metrics_end mark", res["detail"]["why"])
+
+    def test_valid_bracket_passes_and_fails_on_the_delta(self):
+        # Baseline row before the scrape-start side (0.5 s), end row after the scrape (39.5 s >= 39.0): the delta is exact.
+        ev = self._ev(killed_end=12, attack_kills=(2, 4))
+        res = analyze.check_combat_effect(ev, {"min_damaged": 10})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 10)   # 12 entity_killed - (4 - 2) attack_kills
+        self.assertEqual(res["detail"]["status_baseline_st"], 0.5)
+        self.assertEqual(res["detail"]["status_end_st"], 39.5)
+        res = analyze.check_combat_effect(ev, {"min_damaged": 11})
+        self.assertEqual(res["status"], analyze.FAIL, res)
+        self.assertEqual(res["measured"]["enemies_killed_by_casters"], 10)
+
+    def test_late_end_scrape_uses_its_own_mark(self):
+        # metrics_end_late (scraped in the cleanup, after the loop): the same bracket rule applies.
+        res = analyze.check_combat_effect(self._ev(killed_end=9, attack_kills=(0, 0), event="metrics_end_late"),
+                                          {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.PASS, res)
+        res = analyze.check_combat_effect(self._ev(killed_end=9, attack_kills=(0, 0), scrape_st=45.0,
+                                                   event="metrics_end_late"), {"min_damaged": 3})
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE, res)
 
     def test_low_value_without_publish_problems_fails(self):
         res = analyze.check_combat_effect(self._ev(killed_end=2, attack_kills=(0, 1)), {"min_damaged": 3})
