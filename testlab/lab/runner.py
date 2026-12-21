@@ -78,8 +78,9 @@ def attribution(cfg: LabConfig) -> dict:
 def stack_uptime(cfg: LabConfig) -> list[dict] | None:
     """Per-container state of the scratch game server and gateway on the stack host, for P6 of an external stack
     (`hostguard.evaluate_stack_uptime`). Each container is the one its compose service resolves to in the scratch
-    project (stack.scratch_container_id); both IDs are read with one `docker inspect`, whose `.Name` names the record,
-    and the uptime is computed with the stack host's own clock. A service without a container is a record with
+    project (stack.scratch_container_id); both IDs are read with one `docker inspect --format '{{json .}}'` (one JSON object per
+    container; a Go template field such as `.State.Health` fails with "map has no entry for key" on Docker 29 for a
+    container without a healthcheck, so the fields are read in Python), whose `Name` names the record, and the uptime is computed with the stack host's own clock. A service without a container is a record with
     `found` false (named after the configured container name). None when the host or the containers cannot be read."""
     targets = [(cfg.gameserver_container, stack.GAMESERVER_SERVICE),
                (f"{cfg.container_prefix}gateway", stack.GATEWAY_SERVICE)]
@@ -90,9 +91,7 @@ def stack_uptime(cfg: LabConfig) -> list[dict] | None:
     found = {}
     present = [cid for cid in ids if cid]
     if present:
-        fmt = ("{{.Id}}|{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|"
-               "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.RestartCount}}")
-        command = f"date -u +%s; docker inspect --format '{fmt}' {' '.join(present)} 2>/dev/null; true"
+        command = f"date -u +%s; docker inspect --format '{{{{json .}}}}' {' '.join(present)} 2>/dev/null; true"
         try:
             res = remote.shell(cfg, command, timeout=60)
         except remote.RemoteError:
@@ -105,17 +104,20 @@ def stack_uptime(cfg: LabConfig) -> list[dict] | None:
         except (IndexError, ValueError):
             return None
         for line in lines[1:]:
-            parts = line.strip().split("|")
-            if len(parts) != 6:
-                continue
-            name = parts[1].lstrip("/")
-            started = _parse_docker_time(parts[3])
             try:
-                restarts = int(parts[5])
+                obj = json.loads(line)
             except ValueError:
-                restarts = None
-            found[parts[0]] = {"name": name, "found": True, "status": parts[2], "health": parts[4],
-                               "restart_count": restarts, "uptime_s": None if started is None else max(0.0, now - started)}
+                continue
+            if not isinstance(obj, dict) or not isinstance(obj.get("State"), dict) or not obj.get("Id"):
+                continue
+            state = obj["State"]
+            health = state.get("Health")
+            started = _parse_docker_time(str(state.get("StartedAt") or ""))
+            restarts = obj.get("RestartCount")
+            found[obj["Id"]] = {"name": str(obj.get("Name") or "").lstrip("/"), "found": True, "status": state.get("Status"),
+                                "health": (health.get("Status") if isinstance(health, dict) else None) or "none",
+                                "restart_count": restarts if isinstance(restarts, int) else None,
+                                "uptime_s": None if started is None else max(0.0, now - started)}
     return [found.get(cid) or {"name": name, "found": False, "status": None, "health": None,
                                "restart_count": None, "uptime_s": None} for (name, _), cid in zip(targets, ids)]
 

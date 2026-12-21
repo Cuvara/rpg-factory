@@ -1402,7 +1402,7 @@ class NoContainerNameInCommandsTests(ExternalCase):
         self.fake.on("df -Pk", stdout=TraceBindEnsureTests.DF.format(avail=150_000_000))
         self.fake.on(".Mounts", stdout="/trace\n")
         self.fake.on("scp", effect=lambda argv: Path(argv[-1]).write_bytes(b"h\n"))
-        self.fake.on("docker inspect --format '{{.Id}}", stdout=inspect_output())
+        self.fake.on("docker inspect --format '{{json .}}'", stdout=inspect_output())
         stack.redis_cli(self.cfg, "ping")
         stack.restart_gameserver(self.cfg)
         stack.docker_stats(self.cfg)
@@ -2239,8 +2239,12 @@ NAME_IDS = {"rpgs-gameserver": GS_ID, "rpgs-gateway": GW_ID}
 
 def inspect_line(name: str, status: str = "running", ago: int = 3600, health: str = "healthy", restarts: int = 0,
                  cid: str | None = None) -> str:
-    """One line of the `docker inspect` stack_uptime runs (the container ID first, then its name)."""
-    return f"{cid or NAME_IDS[name]}|/{name}|{status}|{started(ago)}|{health}|{restarts}\n"
+    """One line of the `docker inspect --format '{{json .}}'` stack_uptime runs (one JSON object per container).
+    health "none" leaves out State.Health, as Docker 29 does for a container without a healthcheck."""
+    state = {"Status": status, "StartedAt": started(ago)}
+    if health != "none":
+        state["Health"] = {"Status": health}
+    return json.dumps({"Id": cid or NAME_IDS[name], "Name": f"/{name}", "State": state, "RestartCount": restarts}) + "\n"
 
 
 def inspect_output(**kw) -> str:
@@ -2582,7 +2586,8 @@ class StackUptimeTests(ExternalCase):
         self.assertEqual([r["uptime_s"] for r in records], [3600.0, 3600.0])
         self.assertEqual(self.fake.commands()[:2], [lookup("gameserver-dotnet"), lookup("gateway")])
         (inspect,) = self.fake.ran("docker inspect")
-        self.assertIn(f"{{{{.Id}}}}|{{{{.Name}}}}|", inspect)
+        self.assertIn("--format '{{json .}}'", inspect)
+        self.assertNotIn(".State.Health", inspect)
         self.assertIn(f"{GS_ID} {GW_ID} 2>/dev/null", inspect)
         self.assertNotIn("rpgs-", inspect)
         self.assertTrue(all(call[1][0] == "ssh" for call in self.fake.calls))
@@ -2620,6 +2625,10 @@ class StackUptimeTests(ExternalCase):
         gameserver, gateway = runner.stack_uptime(self.cfg)
         self.assertEqual((gameserver["status"], gameserver["restart_count"], gameserver["uptime_s"]), ("restarting", 7, 5.0))
         self.assertEqual(gateway["health"], "unhealthy")
+        # Docker 29 leaves State.Health out for a container without a healthcheck (G3 attempt 4, 2026-12-21: the old
+        # Go template failed on it and P6 read both containers as missing); the record says "none".
+        self.assertEqual(gameserver["health"], "none")
+        self.assertTrue(gameserver["found"])
 
     def test_an_unreachable_host_or_unreadable_clock_gives_none(self):
         def broken(argv, timeout, data):
