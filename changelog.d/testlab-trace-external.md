@@ -1,8 +1,8 @@
 ### Fixed
 
 - **Testlab external snapshot traces.** Fetch all three trace files from tmpfs with `docker exec ... cat`, and fail clearly when the main file is missing instead of relying on `docker cp` (#178).
-- **Testlab consistent final trace fetch.** The final snapshot trace fetch no longer copies live writers blindly: the writer counters are read after the copy, the copy is repeated until they stand still (3 attempts), and each file is checked against them (`tail_check`: complete rows, complete last line). Rows missing at the end are counted in provenance (`rows_missing_tail`) and grade the run INCONCLUSIVE.
-- **Testlab compose project label check.** Before `docker stop`, the post-start mount `docker inspect` and the tmpfs `docker exec cat`, the lab verifies the game-server container's `com.docker.compose.project` label is `rpg-mmo-scratch` and refuses otherwise, so a same-prefix container outside the scratch project is never touched.
+- **Testlab consistent final trace fetch.** The final snapshot trace fetch waits for quiet writers: the writer counters and the trace file sizes in place must be unchanged across at least one 250 ms flush interval (at most 8 polls) before the copy, and are read again after it. A copy during which they moved is repeated after a new quiet phase (3 copies at most); a last copy that is still not stable grades the run INCONCLUSIVE and names the rows each writer added across it (`rows_moved_during_copy`). Each file is still checked against the counters (`tail_check`: complete rows, complete last line), and rows missing at the end are counted in provenance (`rows_missing_tail`) and grade the run INCONCLUSIVE.
+- **Testlab docker targets.** Every docker command that acts on one container (exec, stop, inspect, rm, restart, stats, in `stack.py`, `runner.py`, `provenance.py` and `netem.py`) addresses the container ID resolved from the compose project and service labels (`rpg-mmo-scratch` and `gameserver-dotnet`, `redis` or `gateway`), never a name. Exactly one container must match: none or two refuse the action, so a same-prefix container outside the scratch project is never touched.
 
 ### Changed
 

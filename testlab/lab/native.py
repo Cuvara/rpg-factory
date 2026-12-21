@@ -375,6 +375,20 @@ def fetch_snapshot_trace(cfg: LabConfig, dest: Path) -> dict:
             "files": files, "missing": [name for name, entry in files.items() if not entry["copied"]]}
 
 
+def trace_sizes(cfg: LabConfig) -> dict:
+    """The size in place of each trace file the native server writes, by suffix (stack.TRACE_SUFFIXES): bytes, or
+    None for a file that does not exist. Another OSError is raised (the caller records the sizes as unknown)."""
+    from . import stack
+    src = _paths(cfg)["trace"]
+    sizes = {}
+    for suffix in stack.TRACE_SUFFIXES:
+        try:
+            sizes[suffix] = src.with_name(src.name + suffix).stat().st_size
+        except FileNotFoundError:
+            sizes[suffix] = None
+    return sizes
+
+
 def provenance(cfg: LabConfig) -> dict:
     """The provenance fields of the running native server (empty when none runs)."""
     st = read_state(cfg)

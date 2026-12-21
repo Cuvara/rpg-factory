@@ -105,12 +105,16 @@ class FakeProc:
         self.killed = True
 
 
-class FakeShaper(netem.Shaper):
-    """The Shaper with the shell replaced: records every command and answers from a small model of a netns."""
+GS_ID = "a1" * 32     # the container ID the scratch game server service resolves to (stack.scratch_container_id)
 
-    def __init__(self, cfg, *, fail_on=None, running=True, same_netns=False, leave_behind=False):
+
+class FakeShaper(netem.Shaper):
+    """The Shaper with the shell replaced: records every command and answers from a small model of a netns.
+    `containers` is what the label lookup of the scratch game server service prints."""
+
+    def __init__(self, cfg, *, fail_on=None, running=True, same_netns=False, leave_behind=False, containers=GS_ID):
         super().__init__(cfg)
-        self.sh_calls, self.fail_on, self.running = [], fail_on, running
+        self.sh_calls, self.fail_on, self.running, self.containers = [], fail_on, running, containers
         self.same_netns, self.leave_behind = same_netns, leave_behind
         self.state = {"qdiscs": [], "ifb": False}
         self.spawned = []
@@ -122,7 +126,12 @@ class FakeShaper(netem.Shaper):
 
     def _sh(self, cmd, timeout=30):
         self.sh_calls.append(cmd)
+        if cmd.startswith("docker ps --all --quiet --no-trunc"):
+            assert ("--filter label=com.docker.compose.project=rpg-mmo-scratch "
+                    "--filter label=com.docker.compose.service=gameserver-dotnet") in cmd, cmd
+            return 0, self.containers
         if cmd.startswith("docker inspect"):
+            assert cmd.endswith(" " + GS_ID), cmd       # only the resolved ID is ever inspected
             return (0, "true 4242") if self.running else (0, "false 0")
         if cmd == "sudo -n true":
             return 0, ""
@@ -170,9 +179,27 @@ def _cfg(prefix="rpgs-"):
 
 class ShaperTests(unittest.TestCase):
     def test_only_the_scratch_container_is_ever_addressed(self):
-        with self.assertRaises(stack.StackError):
-            netem.Shaper(_cfg("rpg-"))   # the developer's own stack
-        netem.Shaper(_cfg())
+        # The configured name is never a target, even a name of the developer's own stack: the shaper inspects the
+        # container ID the scratch project's game server service resolves to, looked up afresh by every pid().
+        sh = FakeShaper(_cfg("rpg-"))
+        self.assertEqual(sh.pid(), 4242)
+        self.assertEqual(sh.pid(), 4242)
+        lookups = [c for c in sh.sh_calls if c.startswith("docker ps")]
+        self.assertEqual(len(lookups), 2)
+        self.assertEqual(sh.sh_calls, [lookups[0], f"docker inspect -f '{{{{.State.Running}}}} {{{{.State.Pid}}}}' {GS_ID}"] * 2)
+        self.assertFalse(any("rpg-gameserver" in c for c in sh.sh_calls))
+
+    def test_no_scratch_game_server_means_nothing_to_shape_and_two_are_refused(self):
+        sh = FakeShaper(_cfg(), containers="")
+        self.assertIsNone(sh.pid())
+        with self.assertRaisesRegex(netem.NetemError, "is not running: nothing to shape"):
+            sh.preflight()
+        self.assertFalse(any(c.startswith("docker inspect") for c in sh.sh_calls))
+        two = FakeShaper(_cfg(), containers=f"{GS_ID}\n{'d4' * 32}")
+        with self.assertRaisesRegex(netem.NetemError, "2 containers of service gameserver-dotnet in compose project "
+                                                      "rpg-mmo-scratch, expected one; refusing to shape its network"):
+            two.preflight()
+        self.assertFalse(any(c.startswith("docker inspect") or "nsenter" in c for c in two.sh_calls))
 
     def test_apply_runs_every_command_in_the_container_namespace_and_arms_a_watchdog(self):
         sh = FakeShaper(_cfg())
