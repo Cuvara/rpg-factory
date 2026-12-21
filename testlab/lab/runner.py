@@ -135,6 +135,21 @@ def _player_fingerprint(cfg: LabConfig) -> dict:
     return info
 
 
+PROBE_FIRST_STATUS_WAIT_S = 10.0
+
+
+def _wait_first_status(probe, timeout_s: float | None = None, poll_s: float = 0.1) -> bool:
+    """Waits (bounded, PROBE_FIRST_STATUS_WAIT_S by default) until the probe has recorded at least one /status row.
+    Its row carries `_mono` taken before the count rises, so after True that row is at or before the next mark.
+    False on a timeout (not fatal)."""
+    deadline = time.monotonic() + (PROBE_FIRST_STATUS_WAIT_S if timeout_s is None else timeout_s)
+    while probe.counts.get("status", 0) < 1:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_s)
+    return True
+
+
 def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, build_server: bool = False,
         keep_clients: bool = False, run_id: str | None = None, quiet: bool = False,
         require_clean_host: bool = False, allow_agents=(), allow_dispatches=(), expect_player_sha: str | None = None,
@@ -332,7 +347,14 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
 
         probe = ServerProbe(cfg, run_dir / "server", entity_hz=float(sc["server_sample_hz"]))
         probe.scrape_metrics("start")
+        mark("metrics_start")
         probe.start()
+        # The combat check's attack_kills baseline is the last /status row sampled before this mark, so the probe must
+        # have recorded one before the first client launches (bounded wait; a timeout makes the check INCONCLUSIVE).
+        if not _wait_first_status(probe):
+            log(f"probe: no /status row recorded within {PROBE_FIRST_STATUS_WAIT_S:.0f}s; the combat check cannot find "
+                "a baseline before the first client launch and will be INCONCLUSIVE")
+        mark("clients_launching")
 
         control_path = run_dir / "control.json"
         clients.write_control(control_path, 0, [])

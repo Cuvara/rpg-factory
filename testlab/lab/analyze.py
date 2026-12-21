@@ -1656,29 +1656,76 @@ COMBAT_SOURCE = ("/metrics gameserver_events_published_total{type=entity_killed}
                  "(enemy-on-player kills); /debug/entities HP as INFO")
 
 
+def _metrics_end_scrape_st(ev):
+    """Scenario time (s) of the metrics-end scrape, from the run timeline, or None when the timeline cannot say.
+    runner.py marks `metrics_end` (or `metrics_end_late`, scraped in the cleanup) with the monotonic clock right AFTER
+    the scrape returns, and `start_scheduled` with the probe's `start_mono`: the scrape happened at or before
+    `mark.mono - start_mono`, so a status row at or after that time was sampled after the scrape."""
+    timeline = (ev.get("meta") or {}).get("timeline") or []
+
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+    starts = [e["start_mono"] for e in timeline if e.get("event") == "start_scheduled" and num(e.get("start_mono"))]
+    ends = [e["mono"] for e in timeline if e.get("event") in ("metrics_end", "metrics_end_late") and num(e.get("mono"))]
+    return ends[-1] - starts[-1] if starts and ends else None
+
+
 def _combat_status_span(ev):
-    """The /status rows the combat check reads, as small dicts: `first` is the first row of the run (any `_st`: the probe
-    starts right after the metrics-start scrape), `end` the first row with `_st` >= duration_s - 1 (the metrics-end
-    scrape time) or the last row, `window` the rows inside the scenario window. Over-spanning only lowers the graded
-    value (the attack_kills delta is subtracted), so a PASS stays sound."""
-    keys = ("_st", "attack_kills", "attacks_received", "enemy_attacks_decided", "bots_alive", "event_stream",
+    """The /status rows the combat check reads: `first` (the baseline) and `end` bracket the metrics window, `window`
+    is the rows inside the scenario window, `why` is None or the reason the bracket is not proven.
+
+    The graded value is entity_killed delta (metrics scrapes) minus attack_kills delta (/status rows), so the two
+    deltas must cover the same interval. A /status row that does not bracket the scrapes breaks that: a baseline
+    sampled after a client joined, or an `end` row sampled before the metrics-end scrape (or the baseline row itself),
+    leaves kills of the metrics window out of the subtracted delta and overstates the graded value (a false PASS). So:
+    - `first` is the LAST /status row whose `_mono` is at or before the `clients_launching` mark. runner.py scrapes
+      metrics-start, marks `metrics_start`, starts the probe (so every row is after that scrape), waits for the
+      probe's first /status row and only then marks `clients_launching`, right before the first client launch: no
+      player exists at that row, so the baseline misses no kill of the metrics window. A row sampled after the mark
+      is never a baseline, even when it is the only row. No mark, no row with `_mono`, or no row at or before the
+      mark leaves `why` set (INCONCLUSIVE).
+    - `end` is the first row AFTER the baseline (a distinct row) sampled at or after the metrics-end scrape
+      (`_metrics_end_scrape_st`). No such row, or no recorded scrape time, leaves `why` set: the check is
+      INCONCLUSIVE, never graded on a stale row."""
+    keys = ("_st", "_mono", "attack_kills", "attacks_received", "enemy_attacks_decided", "bots_alive", "event_stream",
             "event_publish_failures", "events_dropped")
-    end_st = float(ev["scenario"].get("duration_s", 0)) - 1
     lo, hi = _window(ev)
-    first = end = last = None
-    window = []
-    bots_max = 0
-    for r in ev["server"]["status"]:
-        row = {k: r.get(k) for k in keys}
-        if first is None:
-            first = row
-        if end is None and row["_st"] is not None and row["_st"] >= end_st:
-            end = row
-        last = row
-        bots_max = max(bots_max, row["bots_alive"] or 0)
-        if row["_st"] is not None and lo <= row["_st"] <= hi:
-            window.append(row)
-    return {"first": first, "end": end or last, "window": window, "bots_alive_max": bots_max}
+    scrape_st = _metrics_end_scrape_st(ev)
+    rows = [{k: r.get(k) for k in keys} for r in ev["server"]["status"]]
+
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+    launching = [e["mono"] for e in (ev.get("meta") or {}).get("timeline") or []
+                 if e.get("event") == "clients_launching" and num(e.get("mono"))]
+    first_i = None
+    if launching:
+        before = [i for i, r in enumerate(rows) if num(r["_mono"]) and r["_mono"] <= launching[0]]
+        first_i = before[-1] if before else None
+    first = rows[first_i] if first_i is not None else None
+    end = None
+    if first_i is not None and scrape_st is not None:
+        end = next((r for r in rows[first_i + 1:] if num(r["_st"]) and r["_st"] >= scrape_st), None)
+    window = [r for r in rows if r["_st"] is not None and lo <= r["_st"] <= hi]
+    bots_max = max([r["bots_alive"] or 0 for r in rows] or [0])
+    why = None
+    if not rows:
+        why = "/status has no rows: the attack_kills baseline is missing"
+    elif not launching:
+        why = ("the run timeline has no clients_launching mark: no /status row can be shown to be sampled before the "
+               "first client was launched, so the attack_kills baseline is not proven to precede the scenario")
+    elif first is None:
+        why = ("no /status row with `_mono` was sampled at or before the clients_launching mark: the attack_kills "
+               "baseline is not from before the first client was launched")
+    elif scrape_st is None:
+        why = ("the run timeline has no metrics_end mark with start_scheduled: the time of the metrics-end scrape is "
+               "unknown, so no /status row can be shown to be sampled after it")
+    elif end is None:
+        why = (f"no /status row after the baseline was sampled at or after the metrics-end scrape (scenario time "
+               f"{scrape_st:.1f} s): the attack_kills delta would not cover the metrics window")
+    return {"first": first, "end": end, "window": window, "bots_alive_max": bots_max, "why": why,
+            "metrics_end_scrape_st": scrape_st}
 
 
 def _debug_entities_hz(ev):
@@ -1733,13 +1780,17 @@ def check_combat_effect(ev, a):
     k_start = _metric_sum(ms, COMBAT_KILL_METRIC, COMBAT_KILL_LABEL) or 0.0
     k_end = _metric_sum(me, COMBAT_KILL_METRIC, COMBAT_KILL_LABEL) or 0.0
     info["entity_killed_delta"] = int(k_end - k_start)
-    if first is None or first["attack_kills"] is None or end["attack_kills"] is None:
+    if span["why"]:
+        return undecided(span["why"], status_rows=len(ev["server"]["status"]), metrics_end_scrape_st=span["metrics_end_scrape_st"])
+    if first["attack_kills"] is None or end["attack_kills"] is None:
         return undecided("/status has no attack_kills reading: enemy-on-player kills cannot be subtracted")
     kills_status = end["attack_kills"] - first["attack_kills"]
     info["status_attack_kills_delta"] = kills_status
     by_casters = info["entity_killed_delta"] - kills_status
     info["enemies_killed_by_casters"] = by_casters
-    detail = {"attacks_received_delta": (end["attacks_received"] or 0) - (first["attacks_received"] or 0),
+    detail = {"status_baseline_st": first["_st"], "status_end_st": end["_st"],
+              "metrics_end_scrape_st": round(span["metrics_end_scrape_st"], 2),
+              "attacks_received_delta": (end["attacks_received"] or 0) - (first["attacks_received"] or 0),
               "enemy_attacks_decided_delta": (end["enemy_attacks_decided"] or 0) - (first["enemy_attacks_decided"] or 0)}
     # Every status row of the run counts: bots alive before the scenario window still kill mobs inside the metrics span.
     if span["bots_alive_max"] > 0:
