@@ -146,6 +146,75 @@ def player_record(exe: Path) -> dict:
     }
 
 
+# The server's snapshot-trace writers: (name, /status counter prefix, evidence file name under server/).
+# The main writer is on whenever the scenario asks for a trace; the two siblings are on when the
+# server reports a written count >= 0 (-1 = writer off, e.g. an older server).
+TRACE_WRITERS = (
+    ("snapshot_trace", "snapshot_trace_rows", "snapshot-trace.csv"),
+    ("snapshot_delivery", "snapshot_delivery_rows", "snapshot-trace.csv.delivery.csv"),
+    ("kcp_sample", "kcp_sample_rows", "snapshot-trace.csv.kcp.csv"),
+)
+TRACE_COUNTER_SOURCE = "server/status.ndjson last sample"
+
+
+def _last_status(run_dir: Path) -> dict:
+    """The last parsable /status sample the probe recorded ({} when there is none)."""
+    for row in util.iter_ndjson_reversed(Path(run_dir) / "server" / "status.ndjson"):
+        if isinstance(row, dict):
+            return row
+    return {}
+
+
+def trace_record(run_dir: Path, fetch: dict | None) -> dict | None:
+    """The run record's `snapshot_trace` block: how the trace files were fetched and what the writers
+    reported at the last /status sample (rows written and dropped per writer; None = not reported).
+    None when the run did not fetch a trace. A dropped count above 0 means the trace has holes."""
+    if fetch is None:
+        return None
+    status = _last_status(run_dir)
+
+    def counter(prefix: str, suffix: str):
+        value = status.get(f"{prefix}_{suffix}")
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    return {
+        "store": fetch.get("store"),
+        "container_path": fetch.get("container_path"),
+        "files": fetch.get("files"),
+        "missing": fetch.get("missing"),
+        "rows_written": {name: counter(prefix, "written") for name, prefix, _ in TRACE_WRITERS},
+        "rows_dropped": {name: counter(prefix, "dropped") for name, prefix, _ in TRACE_WRITERS},
+        "source": TRACE_COUNTER_SOURCE,
+    }
+
+
+def trace_problems(block: dict | None, recorded: dict) -> list[str]:
+    """Why a scenario's snapshot trace cannot be trusted: no block, a writer that dropped rows or did
+    not report its counters, or a sibling file of a running writer that is not in the manifest."""
+    if not block:
+        return ["provenance.snapshot_trace missing (the trace fetch and the writers' dropped-rows counters are "
+                "not recorded)"]
+    problems = []
+    written, dropped = block.get("rows_written") or {}, block.get("rows_dropped") or {}
+    files = block.get("files") or {}
+    for name, _, fname in TRACE_WRITERS:
+        w, d = written.get(name), dropped.get(name)
+        is_main = name == TRACE_WRITERS[0][0]
+        if not is_main and w is not None and w < 0:
+            continue  # writer off: nothing to be dropped, no sibling file expected
+        if w is None or d is None:
+            problems.append(f"provenance.snapshot_trace: the {name} writer's rows_written/rows_dropped counters are "
+                            f"unknown (not in the last /status sample): holes in the trace cannot be ruled out")
+        elif d > 0:
+            problems.append(f"provenance.snapshot_trace: the {name} writer dropped {d} of {w + d} rows: the trace "
+                            f"has holes")
+        if not is_main and f"server/{fname}" not in recorded:
+            err = (files.get(fname) or {}).get("error")
+            problems.append(f"evidence file server/{fname} is not in the manifest although the {name} writer was on"
+                            + (f" ({err})" if err else ""))
+    return problems
+
+
 def docker_image_id(cfg, container: str) -> str | None:
     """Image id the scratch container runs (`docker inspect`). Only `rpgs-*` names are asked for."""
     from . import stack
@@ -256,6 +325,8 @@ def verify(run_dir: Path, meta: dict, scenario: dict, clients: list[dict]) -> li
         if s.get("run_id") and s["run_id"] != prov.get("run_id"):
             problems.append(f"client-{c['index']}/summary.json belongs to run {s['run_id']}")
     recorded = prov.get("manifest") or {}
+    if scenario.get("snapshot_trace"):
+        problems += trace_problems(prov.get("snapshot_trace"), recorded)
     if recorded:
         # Every file the scenario must produce is in the record (a truncated manifest proves nothing
         # about what it left out), and no evidence file appeared after the run.
