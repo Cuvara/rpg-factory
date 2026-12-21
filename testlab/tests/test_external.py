@@ -2630,6 +2630,14 @@ class StackUptimeTests(ExternalCase):
         self.assertEqual(gameserver["health"], "none")
         self.assertTrue(gameserver["found"])
 
+    def test_malformed_inspect_lines_are_skipped_not_fatal(self):
+        bad = ("not json\n" + json.dumps([1, 2]) + "\n" + json.dumps({"Id": ["x"], "State": {}}) + "\n"
+               + json.dumps({"Id": {"a": 1}, "State": {}}) + "\n" + json.dumps({"Id": GW_ID, "State": "running"}) + "\n")
+        self.fake.on("docker inspect", stdout=f"{NOW}\n" + bad + inspect_line("rpgs-gameserver"))
+        gameserver, gateway = runner.stack_uptime(self.cfg)
+        self.assertTrue(gameserver["found"])
+        self.assertFalse(gateway["found"])
+
     def test_an_unreachable_host_or_unreadable_clock_gives_none(self):
         def broken(argv, timeout, data):
             raise OSError("no ssh")

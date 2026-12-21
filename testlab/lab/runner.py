@@ -108,7 +108,8 @@ def stack_uptime(cfg: LabConfig) -> list[dict] | None:
                 obj = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(obj, dict) or not isinstance(obj.get("State"), dict) or not obj.get("Id"):
+            if not isinstance(obj, dict) or not isinstance(obj.get("State"), dict) or not isinstance(obj.get("Id"), str) \
+                    or not obj["Id"]:
                 continue
             state = obj["State"]
             health = state.get("Health")
@@ -116,7 +117,7 @@ def stack_uptime(cfg: LabConfig) -> list[dict] | None:
             restarts = obj.get("RestartCount")
             found[obj["Id"]] = {"name": str(obj.get("Name") or "").lstrip("/"), "found": True, "status": state.get("Status"),
                                 "health": (health.get("Status") if isinstance(health, dict) else None) or "none",
-                                "restart_count": restarts if isinstance(restarts, int) else None,
+                                "restart_count": restarts if isinstance(restarts, int) and not isinstance(restarts, bool) else None,
                                 "uptime_s": None if started is None else max(0.0, now - started)}
     return [found.get(cid) or {"name": name, "found": False, "status": None, "health": None,
                                "restart_count": None, "uptime_s": None} for (name, _), cid in zip(targets, ids)]
