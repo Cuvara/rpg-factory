@@ -4,7 +4,7 @@ PASS: PR pending, CI pending
 
 Candidate SHA: b9f077e6a692338878c953b7e1081f4775293702   (`git rev-parse HEAD` in the QA tree: b9f077e6a692338878c953b7e1081f4775293702 - equal)
 QA agent: claude   Implementers: combat-grade, trace-external (task leads per plan)
-Tree: integration checkout C:/Workspaces/UnityIndie/int-testlab-g3-attempt3 (branch fix/testlab/g3-attempt3)
+Tree: integration checkout int-testlab-g3-attempt3 (branch fix/testlab/g3-attempt3)
 
 ## Acceptance criteria
 | Task | Criterion | State | Evidence |
@@ -53,9 +53,10 @@ Command: `factory-pipeline.py gate s6-h5-testlab-g3-fixes.plan.json`   Result: R
 - Blockers: none
 - Notes: trace-external subtasks fix1, fix2, fix3, prov, provtests, stack: SAME_MODEL (single verify)
 - Commands the gate printed: `git push -u origin fix/testlab/g3-attempt3`; `gh pr create --base origin/main --head fix/testlab/g3-attempt3 --title '...' --body-file <report.md>` (run with `--base main`); `gh pr checks <pr> --watch`
+- First CI run (run 50835768182) failed suite tests/parallel-policy.test.sh case portable-plans: this report named the integration checkout by its absolute path; the report now names it by directory name only
 
 ## PR
-- URL: pending
+- URL: https://github.com/Cuvara/rpg-factory/pull/180
 - Title: rpg-factory testlab: S04 combat grading and external-stack snapshot trace (rpg-factory #177, #178, #179)
 - Base: main   Head: fix/testlab/g3-attempt3
 
