@@ -37,8 +37,31 @@ ALWAYS_ENV = {
 
 
 # Where the game server writes its per-snapshot delivery trace (contract C1) inside the scratch
-# container when a scenario sets `snapshot_trace: true`. /tmp is writable for the runtime user.
+# container when a scenario sets `snapshot_trace: true`. /tmp is writable for the runtime user, but in the
+# stock compose it is a 16 MiB tmpfs (`docker cp` cannot read it; `docker exec cat` can).
 SNAPSHOT_TRACE_PATH = "/tmp/testlab-snapshot-trace.csv"
+
+# The server writes three files for one trace path <p>: <p>, <p>.delivery.csv and <p>.kcp.csv.
+TRACE_SUFFIXES = ("", ".delivery.csv", ".kcp.csv")
+
+# A trace that does not fit the tmpfs goes to a host directory bind-mounted into the scratch game server
+# (external stack only): the mount point inside the container, the trace path on it, the directory and
+# the compose override file the lab writes in the remote deploy directory. The stock compose file is
+# never edited.
+TRACE_MOUNT = "/trace"
+TRACE_BIND_PATH = f"{TRACE_MOUNT}/testlab-snapshot-trace.csv"
+TRACE_HOST_DIR_NAME = ".testlab-trace"
+TRACE_OVERRIDE_NAME = ".testlab-trace.override.yml"
+TLS_OVERLAY_NAME = "docker-compose.tls.yml"  # stack.sh adds it to the scratch compose files when TLS_DIR is set
+
+# Measured on S01 (3 rendered clients): 8.8 KB/s over the three files, about 2.95 KB/s per connected player.
+TRACE_BYTES_PER_PLAYER_S = 3000
+TRACE_SAFETY_FACTOR = 2
+# Half of the 16 MiB tmpfs: /tmp holds other files too, and the estimate is a measurement of one scenario.
+TRACE_TMPFS_BUDGET = 8 * 1024 * 1024
+# Free space the bind directory must have when the caller gives no estimate.
+TRACE_MIN_FREE_BYTES = 512 * 1024 * 1024
+FINISH_GRACE_DEFAULT_S = 20     # runner.py: sc.get("finish_grace_s", 20)
 
 
 class StackError(RuntimeError):
@@ -299,6 +322,37 @@ def advertised_game_addr(cfg: LabConfig, map_id: str = "map_01") -> str:
     raise StackError(f"servers:id:gs-dotnet-{map_id} has no addr")
 
 
+def trace_estimate_bytes(scenario: dict) -> int:
+    """Upper estimate of the three trace files of one run: bytes per player-second x players x the seconds the
+    server runs with them (start delay + duration + finish grace) x a safety factor of 2."""
+    from . import scenarios
+    defaults = scenarios.DEFAULTS
+    clients = int(scenario.get("clients", defaults["clients"]))
+    bots = int((scenario.get("bots") or {}).get("players", 0))
+    seconds = (float(scenario.get("duration_s", defaults["duration_s"]))
+               + float(scenario.get("start_delay_s", defaults["start_delay_s"]))
+               + float(scenario.get("finish_grace_s", FINISH_GRACE_DEFAULT_S)))
+    return int(TRACE_BYTES_PER_PLAYER_S * (clients + bots) * seconds * TRACE_SAFETY_FACTOR)
+
+
+def trace_store(scenario: dict, cfg: LabConfig | None = None) -> str:
+    """Where the scenario's trace is written: "tmpfs" (the container's /tmp), "bind" (a host directory mounted at
+    /trace, external stack only) or "native" (a host file). A local docker run keeps the tmpfs and is refused
+    when the estimate does not fit it: the writer would drop rows silently once the tmpfs is full."""
+    if cfg is not None and cfg.native:
+        return "native"
+    estimate = trace_estimate_bytes(scenario)
+    if estimate <= TRACE_TMPFS_BUDGET or cfg is None:
+        return "tmpfs"
+    if cfg.external:
+        return "bind"
+    raise StackError(
+        f"the snapshot trace of this run is estimated at {estimate / 1048576:.1f} MiB, over the {TRACE_TMPFS_BUDGET // 1048576} MiB "
+        "budget of the game server's 16 MiB tmpfs /tmp (the writer would drop every row after it is full). A trace "
+        "this long needs an external stack (stack_mode external: a bind-mounted trace directory) or --server-mode "
+        "native; or shorten --duration.")
+
+
 def env_for(scenario: dict, cfg: LabConfig | None = None) -> dict:
     env = dict(ALWAYS_ENV)
     if cfg is not None:
@@ -315,7 +369,8 @@ def env_for(scenario: dict, cfg: LabConfig | None = None) -> dict:
     for k, v in (scenario.get("server_env") or {}).items():
         env[str(k)] = str(v)
     if scenario.get("snapshot_trace"):
-        env["GAMESERVER_SNAPSHOT_TRACE"] = SNAPSHOT_TRACE_PATH
+        # The store is part of the env, so the env hash differs per store and a reuse never mixes them.
+        env["GAMESERVER_SNAPSHOT_TRACE"] = TRACE_BIND_PATH if trace_store(scenario, cfg) == "bind" else SNAPSHOT_TRACE_PATH
     if cfg is not None and cfg.external:
         env.update(cfg.stack_ports)
     return env
@@ -337,48 +392,97 @@ def compose_forwards(cfg: LabConfig, var: str) -> bool:
     return re.search(rf"^\s*-?\s*{re.escape(var)}\s*[:=]", text, re.M) is not None
 
 
-def fetch_snapshot_trace(cfg: LabConfig, dest: Path) -> dict:
-    """Copy the server's snapshot trace out of the scratch game server container (or, native, its file) into the run dir."""
-    if cfg.native:
-        from . import native
-        return native.fetch_snapshot_trace(cfg, dest)
-    assert_scratch_name(cfg, cfg.gameserver_container)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if cfg.external:
-        return _fetch_snapshot_trace_external(cfg, dest)
-    res = remote.shell(cfg, f"docker cp {cfg.gameserver_container}:{SNAPSHOT_TRACE_PATH} "
-                            f"'{util.to_wsl_path(dest)}'", timeout=300)
-    ok = res.returncode == 0 and dest.exists()
-    return {"container_path": SNAPSHOT_TRACE_PATH, "copied": ok, "path": str(dest) if ok else None,
-            "bytes": dest.stat().st_size if ok else None,
-            "error": None if ok else (res.stderr or res.stdout).strip()[:300]}
+def _trace_host_path(cfg: LabConfig, container_path: str) -> str:
+    """The file a bind-mounted trace path has on the stack host (<deploy dir>/.testlab-trace/<name>)."""
+    return f"{remote_deploy_dir(cfg)}/{TRACE_HOST_DIR_NAME}/{container_path[len(TRACE_MOUNT) + 1:]}"
 
 
-def _fetch_snapshot_trace_external(cfg: LabConfig, dest: Path) -> dict:
-    """docker cp into a temporary file on the stack host, scp it to `dest`, remove the temporary file."""
+def _file_result(cfg: LabConfig, local: Path, error: str | None) -> dict:
+    """One trace file's outcome. A failed or absent file leaves no partial copy behind."""
+    if error is None and not local.exists():
+        error = "the file was copied but is missing"
+    if error is not None:
+        local.unlink(missing_ok=True)
+        return {"copied": False, "bytes": None, "error": remote.redact(cfg, error)}
+    return {"copied": True, "bytes": local.stat().st_size, "error": None}
+
+
+def _exec_error(container: str, container_path: str, res) -> str:
+    detail = (res.stderr or res.stdout).strip()[:200]
+    return f"{container_path} is not in {container} (exit {res.returncode}: {detail})"
+
+
+def _fetch_file_local(cfg: LabConfig, container_path: str, local: Path) -> dict:
+    """`docker exec cat` into `local` (a WSL path of this PC) through the local WSL distro."""
+    res = remote.shell(cfg, f"docker exec {cfg.gameserver_container} cat {shlex.quote(container_path)} "
+                            f"> '{util.to_wsl_path(local)}'", timeout=300)
+    return _file_result(cfg, local, None if res.returncode == 0 else _exec_error(cfg.gameserver_container, container_path, res))
+
+
+def _fetch_file_exec_external(cfg: LabConfig, container_path: str, local: Path) -> dict:
+    """`docker exec cat` into a temporary file on the stack host (docker cp cannot read the container's tmpfs),
+    scp it to `local`, remove the temporary file."""
     tmp_path = f"/tmp/testlab-trace-{uuid.uuid4().hex[:12]}.csv"
     tmp = shlex.quote(tmp_path)
     error = None
     try:
-        res = remote.shell(cfg, f"docker cp {cfg.gameserver_container}:{SNAPSHOT_TRACE_PATH} {tmp}", timeout=300)
+        res = remote.shell(cfg, f"docker exec {cfg.gameserver_container} cat {shlex.quote(container_path)} > {tmp}",
+                           timeout=300)
         if res.returncode != 0:
-            error = (res.stderr or res.stdout).strip()[:300]
+            error = _exec_error(cfg.gameserver_container, container_path, res)
         else:
-            remote.copy_from(cfg, tmp_path, dest, timeout=300)
+            remote.copy_from(cfg, tmp_path, local, timeout=300)
     except remote.RemoteError as exc:
         error = str(exc)
-        dest.unlink(missing_ok=True)
     finally:
         try:
             remote.shell(cfg, f"rm -f {tmp}", timeout=30)
         except remote.RemoteError:
             pass
-    ok = error is None and dest.exists()
-    if error is None and not ok:
-        error = "the trace was copied but the file is missing"
-    return {"container_path": SNAPSHOT_TRACE_PATH, "copied": ok, "path": str(dest) if ok else None,
-            "bytes": dest.stat().st_size if ok else None, "host": "server",
-            "error": None if ok else remote.redact(cfg, error)}
+    return _file_result(cfg, local, error)
+
+
+def _fetch_file_bind(cfg: LabConfig, container_path: str, local: Path) -> dict:
+    """scp straight from the bind-mounted host directory: no docker involved, no size limit."""
+    error = None
+    try:
+        remote.copy_from(cfg, _trace_host_path(cfg, container_path), local, timeout=1800)
+    except remote.RemoteError as exc:
+        error = f"{container_path} (bind-mounted {TRACE_HOST_DIR_NAME}): {exc}"
+    return _file_result(cfg, local, error)
+
+
+def fetch_snapshot_trace(cfg: LabConfig, dest: Path, container_path: str | None = None) -> dict:
+    """Copy the server's snapshot trace, all three files, into the run dir (`dest`, `dest`.delivery.csv, `dest`.kcp.csv).
+
+    `container_path` is the GAMESERVER_SNAPSHOT_TRACE the server ran with (None: the tmpfs default). A path under
+    /trace was bind-mounted from the stack host and is read there; any other is read inside the container with
+    `docker exec cat`. Native: the host file. Never `docker cp`: it cannot read a tmpfs.
+    A file that cannot be copied is listed in `missing` with its error and leaves no partial file; a missing main
+    file makes `copied` false (the run is then INCONCLUSIVE). A missing sibling is judged by provenance, which
+    knows from the writer counters whether that writer was on."""
+    if cfg.native:
+        from . import native
+        return native.fetch_snapshot_trace(cfg, dest)
+    assert_scratch_name(cfg, cfg.gameserver_container)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    path = container_path or SNAPSHOT_TRACE_PATH
+    bind = path.startswith(TRACE_MOUNT + "/")
+    if bind and not cfg.external:
+        raise StackError(f"{path} is a bind-mounted trace path; only an external stack mounts {TRACE_MOUNT}")
+    fetch_one = _fetch_file_bind if bind else _fetch_file_exec_external if cfg.external else _fetch_file_local
+    files = {}
+    for suffix in TRACE_SUFFIXES:
+        name = dest.name + suffix
+        files[name] = fetch_one(cfg, path + suffix, dest.with_name(name))
+    main = files[dest.name]
+    result = {"store": "bind" if bind else "tmpfs", "container_path": path, "copied": main["copied"],
+              "path": str(dest) if main["copied"] else None, "bytes": main["bytes"],
+              "error": None if main["copied"] else f"server/{dest.name}: {main['error']}",
+              "files": files, "missing": [name for name, entry in files.items() if not entry["copied"]]}
+    if cfg.external:
+        result["host"] = "server"
+    return result
 
 
 def _env_hash(env: dict) -> str:
@@ -398,11 +502,14 @@ def _shown_env(cfg: LabConfig, env: dict) -> dict:
     return shown
 
 
-def ensure(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_restart_gameserver: bool) -> dict:
-    """Bring the scratch stack to `env`. Returns a record of what was done (for stack.json)."""
+def ensure(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_restart_gameserver: bool,
+           trace_estimate: int | None = None) -> dict:
+    """Bring the scratch stack to `env`. Returns a record of what was done (for stack.json).
+
+    `trace_estimate` (trace_estimate_bytes of the scenario) sizes the free-space check of a bind-mounted trace."""
     if cfg.external:
         return ensure_external(cfg, env, build=build, log_path=log_path,
-                               force_restart_gameserver=force_restart_gameserver)
+                               force_restart_gameserver=force_restart_gameserver, trace_estimate=trace_estimate)
     if cfg.native:
         return ensure_native(cfg, env, build=build, log_path=log_path, force_restart_gameserver=force_restart_gameserver)
     from . import native
@@ -459,9 +566,13 @@ def ensure(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_rest
     return record
 
 
-def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_restart_gameserver: bool) -> dict:
+def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_restart_gameserver: bool,
+                    trace_estimate: int | None = None) -> dict:
     """ensure() for a stack on the stack host: the same reuse/up/restart logic, with the extra env file written
-    to the remote deploy directory (mode 0600) and the SSH forwards opened before the readiness wait."""
+    to the remote deploy directory (mode 0600) and the SSH forwards opened before the readiness wait.
+
+    A trace under /trace (trace_store "bind") also gets its host directory, the compose override and a fresh start
+    of the game server with the mount (_apply_trace_bind); that start is the run's fresh start."""
     env = {**env, **cfg.stack_ports}
     state_path = cfg.runs_root / "stack" / "state-external.json"
     state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -508,9 +619,15 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
                                      "host_fingerprint": host_fingerprint})
         force_restart_gameserver = False  # just (re)created
 
-    if force_restart_gameserver:
+    trace_path = env.get("GAMESERVER_SNAPSHOT_TRACE") or ""
+    if trace_path.startswith(TRACE_MOUNT + "/"):
+        # Every traced ensure, not only after an up: a later stack.sh up recreates the container without the mount.
+        _apply_trace_bind(cfg, record, trace_estimate)
+    elif force_restart_gameserver:
         restart_gameserver(cfg)
         record["actions"].append(f"docker restart {cfg.gameserver_container} (fresh world for this scenario)")
+    if trace_path and not trace_path.startswith(TRACE_MOUNT + "/"):
+        record["snapshot_trace_store"] = {"store": "tmpfs", "estimate_bytes": trace_estimate}
 
     # After the stack is up and before anything polls /status: the probes of the lab (and the players) reach the
     # stack host through these forwards. A second ensure in this process keeps the running ones.
@@ -521,6 +638,81 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
     wait_ready(cfg, env.get("GAMESERVER_MAP_ID", "map_01"), timeout=120)
     record["health"] = health(cfg)
     return record
+
+
+TRACE_OVERRIDE_BODY = """services:
+  {service}:
+    volumes:
+      - ./{host_dir}:{mount}:rw
+"""
+
+
+def _trace_step(cfg: LabConfig, command: str, what: str, timeout: float = 60):
+    """One command of the bind-store setup on the stack host; a failure names the step and stops the run."""
+    try:
+        res = remote.shell(cfg, command, timeout=timeout)
+    except remote.RemoteError as exc:
+        raise StackError(f"trace store: {what} could not run on the stack host: {exc}") from exc
+    if res.returncode != 0:
+        raise StackError(f"trace store: {what} failed (exit {res.returncode}): "
+                         + remote.redact(cfg, (res.stderr or res.stdout).strip()[:300]))
+    return res
+
+
+def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> None:
+    """Give the scratch game server a bind-mounted trace directory and start it fresh with it.
+
+    The stock compose file mounts only a 16 MiB tmpfs at /tmp, too small for a long traced run, and stack.sh has
+    no hook for another compose file. The lab writes `.testlab-trace.override.yml` (one volume) next to it and
+    recreates only the game server with both files, in the scratch project. The server writes its files with
+    FileMode.Create and no O_APPEND, so they are removed only while it is stopped. The start is verified with
+    `docker inspect`: a game server without the mount would write to a path that does not exist."""
+    from . import native
+    assert_scratch_name(cfg, cfg.gameserver_container)
+    deploy = remote_deploy_dir(cfg)
+    host_dir = f"{deploy}/{TRACE_HOST_DIR_NAME}"
+    qdir = shlex.quote(host_dir)
+    # 0777: the container's runtime user (65532) is not the SSH user and must create the files. The stack host is
+    # a dev machine and the directory holds only trace CSVs; the lab (SSH user) removes them with rm -f.
+    _trace_step(cfg, f"mkdir -p {qdir} && chmod 0777 {qdir}", "creating the trace directory", 30)
+    df = _trace_step(cfg, f"df -Pk {qdir}", "checking the free space", 30)
+    rows = [line.split() for line in df.stdout.splitlines() if line.strip()]
+    if len(rows) < 2 or len(rows[-1]) < 4 or not rows[-1][3].isdigit():
+        raise StackError("trace store: cannot read the free space of the trace directory from `df -Pk`: "
+                         + remote.redact(cfg, df.stdout.strip()[:200]))
+    free = int(rows[-1][3]) * 1024
+    needed = 2 * estimate if estimate else TRACE_MIN_FREE_BYTES
+    if free < needed:
+        raise StackError(f"trace store: the trace directory on the stack host has {free / 1048576:.0f} MiB free, "
+                         f"{needed / 1048576:.0f} MiB needed (twice the {(estimate or 0) / 1048576:.1f} MiB estimate); "
+                         "free disk space on the stack host or shorten --duration")
+    override = f"{deploy}/{TRACE_OVERRIDE_NAME}"
+    try:
+        remote.write_text(cfg, override, TRACE_OVERRIDE_BODY.format(service=native.SERVICE, host_dir=TRACE_HOST_DIR_NAME,
+                                                                    mount=TRACE_MOUNT))
+    except remote.RemoteError as exc:
+        raise StackError(f"trace store: cannot write the compose override on the stack host: {exc}") from exc
+    _trace_step(cfg, f"docker stop {cfg.gameserver_container}", f"stopping {cfg.gameserver_container}", 120)
+    files = " ".join(shlex.quote(f"{host_dir}/{TRACE_BIND_PATH.rsplit('/', 1)[1]}{suffix}") for suffix in TRACE_SUFFIXES)
+    _trace_step(cfg, f"rm -f {files}", "removing the trace files of earlier runs", 30)
+    # stack.sh adds the TLS overlay (it mounts the pinned certificate into the game server) to the scratch compose
+    # files when TLS_DIR is non-empty in the env file it sources; the recreated server needs it too.
+    tls = _trace_step(cfg, f"cd {shlex.quote(deploy)} && (set -a; . ./.env.scratch; set +a; "
+                           f'if [ -n "${{TLS_DIR:-}}" ]; then echo tls; fi)', "reading TLS_DIR of the scratch env file", 30)
+    tls_files = f"-f {TLS_OVERLAY_NAME} " if tls.stdout.strip() == "tls" else ""
+    up = (f"cd {shlex.quote(deploy)} && docker compose -p {native.SCRATCH_PROJECT} -f docker-compose.yml {tls_files}"
+          f"-f {TRACE_OVERRIDE_NAME} --env-file .env.scratch --profile realtime up -d --no-deps --no-build {native.SERVICE}")
+    _trace_step(cfg, up, f"starting {native.SERVICE} with the trace mount", 600)
+    inspect = _trace_step(cfg, "docker inspect --format '{{range .Mounts}}{{.Destination}}{{\"\\n\"}}{{end}}' "
+                               + cfg.gameserver_container, "inspecting the mounts", 60)
+    if TRACE_MOUNT not in inspect.stdout.split():
+        raise StackError(f"trace store: {cfg.gameserver_container} started without a {TRACE_MOUNT} mount "
+                         f"(mounts: {' '.join(inspect.stdout.split()) or 'none'})")
+    record["actions"].append(f"trace store bind: {TRACE_HOST_DIR_NAME} mounted at {TRACE_MOUNT}, {cfg.gameserver_container} "
+                             "stopped, trace files removed, started with the override"
+                             f"{' and the TLS overlay' if tls_files else ''} (fresh world for this scenario)")
+    record["snapshot_trace_store"] = {"store": "bind", "host_dir": f"<deploy dir>/{TRACE_HOST_DIR_NAME}",
+                                      "estimate_bytes": estimate, "free_bytes": free}
 
 
 def wait_port_free(port: int, timeout: float) -> None:
@@ -790,6 +982,19 @@ def _health_external(cfg: LabConfig) -> dict:
     return out
 
 
+def read_status(cfg: LabConfig) -> dict | None:
+    """One /status read of the game server (on the stack host in external mode); None when it did not answer."""
+    if cfg.external:
+        res = _probe(cfg, f"curl -fsS http://127.0.0.1:{cfg.status_port}/status", 10)
+        try:
+            status = json.loads(res.stdout) if res.returncode == 0 else None
+        except ValueError:
+            status = None
+    else:
+        status = util.http_json(cfg.status_url, timeout=5)
+    return status if isinstance(status, dict) else None
+
+
 def wait_ready(cfg: LabConfig, map_id: str, timeout: float) -> None:
     """Healthy endpoints, a registered server for the map, and the initial spawn settled."""
     deadline = util.mono() + timeout
@@ -962,7 +1167,10 @@ def _down_external(cfg: LabConfig) -> str:
     except remote.RemoteError as exc:
         raise StackError(f"stack.sh --scratch down could not run on the stack host: {exc}") from exc
     try:
-        remote.shell(cfg, f"rm -f {_remote_file(cfg, EXTRA_ENV_NAME)}", timeout=30)
+        # The env file, the trace override and the trace files (a bind-mounted trace is already fetched into a run).
+        trace_files = shlex.quote(f"{remote_deploy_dir(cfg)}/{TRACE_HOST_DIR_NAME}/{TRACE_BIND_PATH.rsplit('/', 1)[1]}") + "*"
+        remote.shell(cfg, f"rm -f {_remote_file(cfg, EXTRA_ENV_NAME)} {_remote_file(cfg, TRACE_OVERRIDE_NAME)} {trace_files}",
+                     timeout=30)
     except remote.RemoteError:
         pass  # the file only holds lab-owned scratch secrets; the down result is what matters
     state = cfg.runs_root / "stack" / "state-external.json"

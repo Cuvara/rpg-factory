@@ -1199,26 +1199,46 @@ class RemoteOperationTests(ExternalCase):
         stack.check_scenario_supported(self.cfg, {})
 
 
+TRACE_NAMES = ("trace.csv", "trace.csv.delivery.csv", "trace.csv.kcp.csv")
+
+
 class SnapshotTraceTests(ExternalCase):
+    """fetch_snapshot_trace: three files, read where the server wrote them, never `docker cp`."""
+
     def copy_effect(self, argv):
         Path(argv[-1]).write_bytes(b"tick,seq\n1,1\n")
 
-    def test_the_trace_is_copied_through_a_remote_temp_file_that_is_removed(self):
+    def exec_commands(self):
+        return self.fake.ran("docker exec rpgs-gameserver cat")
+
+    def test_the_three_files_are_read_with_docker_exec_cat_through_remote_temp_files_that_are_removed(self):
         self.fake.on("scp", effect=self.copy_effect)
+        # The stock game server's /tmp is a tmpfs: docker cp cannot read it (issue 178), exec cat can.
+        self.fake.on("docker cp", code=1, stderr="Error response from daemon: Could not find the file")
         dest = self.tmp / "run" / "trace.csv"
         result = stack.fetch_snapshot_trace(self.cfg, dest)
-        self.assertTrue(result["copied"])
-        self.assertEqual((result["host"], result["bytes"], result["path"]), ("server", 13, str(dest)))
+        self.assertTrue(result["copied"], result)
+        self.assertEqual((result["store"], result["host"], result["bytes"], result["path"]), ("tmpfs", "server", 13, str(dest)))
+        self.assertEqual(result["container_path"], stack.SNAPSHOT_TRACE_PATH)
         self.assertIsNone(result["error"])
-        cp = self.fake.ran("docker cp")[0]
-        tmp_file = cp.split(" ")[-1]
-        self.assertTrue(cp.startswith(f"docker cp rpgs-gameserver:{stack.SNAPSHOT_TRACE_PATH} /tmp/testlab-trace-"))
-        scp = self.fake.calls[1][1]
-        self.assertEqual(scp[0], "scp")
-        self.assertEqual(scp[-2:], [f"{SSH}:{tmp_file}", str(dest)])
-        self.assertEqual(self.fake.commands()[-1], f"rm -f {tmp_file}")
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(list(result["files"]), list(TRACE_NAMES))
+        self.assertTrue(all(entry == {"copied": True, "bytes": 13, "error": None} for entry in result["files"].values()))
+        self.assertEqual(self.fake.ran("docker cp"), [])
+        cats = self.exec_commands()
+        self.assertEqual(len(cats), 3)
+        for cat, suffix in zip(cats, stack.TRACE_SUFFIXES):
+            self.assertRegex(cat, rf"^docker exec rpgs-gameserver cat {stack.SNAPSHOT_TRACE_PATH}{suffix.replace('.', r'[.]')} "
+                                  r"> /tmp/testlab-trace-[0-9a-f]{12}[.]csv$")
+        scps = [call[1] for call in self.fake.calls if call[1][0] == "scp"]
+        self.assertEqual([scp[-1] for scp in scps], [str(self.tmp / "run" / name) for name in TRACE_NAMES])
+        tmp_files = [cat.split(" > ")[1] for cat in cats]
+        self.assertEqual([scp[-2] for scp in scps], [f"{SSH}:{tmp}" for tmp in tmp_files])
+        self.assertEqual(self.fake.commands()[-1], f"rm -f {tmp_files[-1]}")
+        self.assertEqual({c for c in self.fake.commands() if c.startswith("rm -f")}, {f"rm -f {tmp}" for tmp in tmp_files})
+        self.assertTrue(all((self.tmp / "run" / name).exists() for name in TRACE_NAMES))
 
-    def test_the_temp_file_is_removed_when_the_copy_fails(self):
+    def test_the_temp_files_are_removed_when_the_copy_fails(self):
         self.fake.on("scp", code=1, stderr=f"{SSH}: Connection reset")
         dest = self.tmp / "trace.csv"
         result = stack.fetch_snapshot_trace(self.cfg, dest)
@@ -1226,8 +1246,10 @@ class SnapshotTraceTests(ExternalCase):
         self.assertIsNone(result["path"])
         self.assertIn("Connection reset", result["error"])
         self.assertNotIn(HOST, result["error"])
+        self.assertEqual(result["missing"], list(TRACE_NAMES))
+        self.assertEqual(len([c for c in self.fake.commands() if c.startswith("rm -f /tmp/testlab-trace-")]), 3)
         self.assertTrue(self.fake.commands()[-1].startswith("rm -f /tmp/testlab-trace-"))
-        self.assertFalse(dest.exists())
+        self.assertFalse(any((self.tmp / name).exists() for name in TRACE_NAMES))
 
     def test_the_temp_file_is_removed_when_ssh_dies_during_the_copy(self):
         def dying(argv):
@@ -1238,24 +1260,331 @@ class SnapshotTraceTests(ExternalCase):
         self.assertIn("timed out", result["error"])
         self.assertTrue(self.fake.commands()[-1].startswith("rm -f /tmp/testlab-trace-"))
 
-    def test_a_missing_trace_in_the_container_is_reported_and_nothing_is_copied(self):
-        self.fake.on("docker cp", code=1, stderr=f"{SSH}: no such file")
+    def test_a_missing_main_file_fails_clearly_and_siblings_are_still_fetched(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        self.fake.on(f"cat {stack.SNAPSHOT_TRACE_PATH} >", code=1,
+                     stderr=f"cat: can't open '{stack.SNAPSHOT_TRACE_PATH}': No such file or directory")
+        dest = self.tmp / "run" / "trace.csv"
+        result = stack.fetch_snapshot_trace(self.cfg, dest)
+        self.assertFalse(result["copied"])
+        self.assertIsNone(result["path"])
+        self.assertEqual(result["missing"], ["trace.csv"])
+        for part in ("server/trace.csv", stack.SNAPSHOT_TRACE_PATH, "is not in rpgs-gameserver", "exit 1", "No such file"):
+            self.assertIn(part, result["error"])
+        self.assertNotIn(HOST, result["error"])
+        self.assertFalse(dest.exists())
+        self.assertTrue(result["files"]["trace.csv.delivery.csv"]["copied"])
+        # The failed file is not copied from the stack host.
+        self.assertEqual(len([call for call in self.fake.calls if call[1][0] == "scp"]), 2)
+
+    def test_a_missing_sibling_is_listed_and_keeps_the_main_trace_copied(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        self.fake.on(".kcp.csv >", code=1, stderr="cat: can't open: No such file or directory")
+        dest = self.tmp / "trace.csv"
+        result = stack.fetch_snapshot_trace(self.cfg, dest)
+        self.assertTrue(result["copied"])
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["missing"], ["trace.csv.kcp.csv"])
+        entry = result["files"]["trace.csv.kcp.csv"]
+        self.assertFalse(entry["copied"])
+        self.assertIn(stack.SNAPSHOT_TRACE_PATH + ".kcp.csv", entry["error"])
+        self.assertFalse((self.tmp / "trace.csv.kcp.csv").exists())
+        self.assertTrue((self.tmp / "trace.csv.delivery.csv").exists())
+
+    def test_a_partial_local_file_is_deleted_when_the_copy_fails(self):
+        def partial_then_fail(argv):
+            Path(argv[-1]).write_bytes(b"tick,se")
+        self.fake.on("scp", code=1, stderr="lost connection", effect=partial_then_fail)
         result = stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv")
         self.assertFalse(result["copied"])
-        self.assertNotIn(HOST, result["error"])
-        self.assertEqual([c for c in self.fake.commands() if c.startswith("scp")], [])
-        self.assertTrue(self.fake.commands()[-1].startswith("rm -f /tmp/testlab-trace-"))
+        self.assertFalse(any((self.tmp / name).exists() for name in TRACE_NAMES))
 
-    def test_local_trace_copy_still_uses_docker_cp_into_wsl_paths(self):
+    def test_a_bind_store_is_copied_from_the_host_directory_without_docker(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        dest = self.tmp / "run" / "trace.csv"
+        result = stack.fetch_snapshot_trace(self.cfg, dest, stack.TRACE_BIND_PATH)
+        self.assertTrue(result["copied"], result)
+        self.assertEqual((result["store"], result["container_path"], result["host"]),
+                         ("bind", stack.TRACE_BIND_PATH, "server"))
+        self.assertEqual(result["missing"], [])
+        scps = [call[1] for call in self.fake.calls]
+        self.assertTrue(all(argv[0] == "scp" for argv in scps))
+        host_files = [f"{SSH}:{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}" for suffix in stack.TRACE_SUFFIXES]
+        self.assertEqual([argv[-2] for argv in scps], host_files)
+        self.assertEqual([argv[-1] for argv in scps], [str(self.tmp / "run" / name) for name in TRACE_NAMES])
+        self.assertEqual(self.fake.ran("docker"), [])
+
+    def test_a_bind_store_with_a_missing_file_reports_it(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        self.fake.on(".delivery.csv", code=1, stderr=f"scp: {DEPLOY}/.testlab-trace/x: No such file or directory ({SSH})")
+        result = stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv", stack.TRACE_BIND_PATH)
+        self.assertTrue(result["copied"])
+        self.assertEqual(result["missing"], ["trace.csv.delivery.csv"])
+        self.assertIn("No such file", result["files"]["trace.csv.delivery.csv"]["error"])
+        self.assertNotIn(HOST, result["files"]["trace.csv.delivery.csv"]["error"])
+        self.fake.on("scp", code=1, stderr="No such file or directory")
+        gone = stack.fetch_snapshot_trace(self.cfg, self.tmp / "other.csv", stack.TRACE_BIND_PATH)
+        self.assertFalse(gone["copied"])
+        self.assertIn("server/other.csv", gone["error"])
+        self.assertIn(stack.TRACE_BIND_PATH, gone["error"])
+
+    def test_the_default_path_is_the_tmpfs_path(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        result = stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv", None)
+        self.assertEqual((result["store"], result["container_path"]), ("tmpfs", stack.SNAPSHOT_TRACE_PATH))
+
+    def test_local_trace_copy_uses_docker_exec_cat_into_wsl_paths_not_docker_cp(self):
         cfg = self.make_local()
         dest = self.tmp / "trace.csv"
-        done = subprocess.CompletedProcess([], 1, "", "no such file")
+        done = subprocess.CompletedProcess([], 1, "", "cat: can't open: No such file or directory")
         with mock.patch.object(util, "wsl", return_value=done) as wsl:
             result = stack.fetch_snapshot_trace(cfg, dest)
-        self.assertEqual(wsl.call_args[0][1],
-                         f"docker cp rpgs-gameserver:{stack.SNAPSHOT_TRACE_PATH} '{util.to_wsl_path(dest)}'")
+        commands = [call[0][1] for call in wsl.call_args_list]
+        self.assertEqual(commands, [
+            f"docker exec rpgs-gameserver cat {stack.SNAPSHOT_TRACE_PATH}{suffix} > "
+            f"'{util.to_wsl_path(self.tmp / ('trace.csv' + suffix))}'" for suffix in stack.TRACE_SUFFIXES])
+        self.assertFalse(any("docker cp" in command for command in commands))
         self.assertNotIn("host", result)
+        self.assertFalse(result["copied"])
+        self.assertIn("is not in rpgs-gameserver", result["error"])
         self.assertEqual(self.fake.calls, [])
+
+    def test_a_bind_path_is_refused_for_a_local_stack(self):
+        with self.assertRaisesRegex(stack.StackError, "external"):
+            stack.fetch_snapshot_trace(self.make_local(), self.tmp / "trace.csv", stack.TRACE_BIND_PATH)
+
+
+class TraceStoreTests(ExternalCase):
+    """The store is chosen by the scenario's size; the choice is part of the env, so of its hash."""
+
+    def scenario(self, name="S01", **overrides):
+        from lab import scenarios
+        return {**scenarios.load(name, overrides), "snapshot_trace": True}
+
+    def test_the_estimate_is_bytes_per_player_second_times_players_seconds_and_margin(self):
+        sc = {"clients": 3, "bots": {"players": 2}, "duration_s": 100, "start_delay_s": 3, "finish_grace_s": 7}
+        self.assertEqual(stack.trace_estimate_bytes(sc), 3000 * 5 * 110 * 2)
+        defaults = stack.trace_estimate_bytes({})
+        self.assertEqual(defaults, 3000 * 3 * (30 + 3 + stack.FINISH_GRACE_DEFAULT_S) * 2)
+
+    def test_an_s01_sized_run_keeps_the_tmpfs_and_a_one_hour_s09_gets_the_bind_mount(self):
+        s01 = self.scenario("S01")
+        s09 = self.scenario("S09", duration_s=3600)
+        self.assertLessEqual(stack.trace_estimate_bytes(s01), stack.TRACE_TMPFS_BUDGET)
+        self.assertGreater(stack.trace_estimate_bytes(s09), stack.TRACE_TMPFS_BUDGET)
+        self.assertEqual(stack.trace_store(s01, self.cfg), "tmpfs")
+        self.assertEqual(stack.trace_store(s09, self.cfg), "bind")
+        self.assertEqual(stack.trace_store(self.scenario("S09"), self.cfg), "tmpfs")      # the 300 s default fits
+        self.assertEqual(stack.env_for(s01, self.cfg)["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+        self.assertEqual(stack.env_for(s09, self.cfg)["GAMESERVER_SNAPSHOT_TRACE"], stack.TRACE_BIND_PATH)
+
+    def test_bots_count_as_players(self):
+        sc = {"snapshot_trace": True, "clients": 3, "duration_s": 300, "bots": {"players": 40}}
+        self.assertEqual(stack.trace_store(sc, self.cfg), "bind")
+        self.assertEqual(stack.trace_store({**sc, "bots": None}, self.cfg), "tmpfs")
+
+    def test_a_scenario_without_a_trace_has_no_trace_env(self):
+        self.assertNotIn("GAMESERVER_SNAPSHOT_TRACE", stack.env_for({**self.scenario("S09", duration_s=3600),
+                                                                      "snapshot_trace": False}, self.cfg))
+
+    def test_the_env_hash_differs_per_store(self):
+        short = stack.env_for(self.scenario("S09"), self.cfg)
+        long = stack.env_for(self.scenario("S09", duration_s=3600), self.cfg)
+        self.assertNotEqual(stack._env_hash(short), stack._env_hash(long))
+        self.assertNotEqual(stack._env_hash({**short, "GAMESERVER_SNAPSHOT_TRACE": stack.TRACE_BIND_PATH}),
+                            stack._env_hash(short))
+
+    def test_a_local_run_over_the_tmpfs_budget_is_refused_with_the_numbers(self):
+        local = self.make_local()
+        with self.assertRaises(stack.StackError) as caught:
+            stack.env_for(self.scenario("S09", duration_s=3600), local)
+        self.assertRegex(str(caught.exception), r"estimated at \d+\.\d MiB, over the 8 MiB budget")
+        self.assertEqual(stack.env_for(self.scenario("S01"), local)["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+
+    def test_a_native_run_is_never_refused(self):
+        native_cfg = self.make_local(server_mode="native")
+        self.assertEqual(stack.trace_store(self.scenario("S09", duration_s=3600), native_cfg), "native")
+        self.assertEqual(stack.env_for(self.scenario("S09", duration_s=3600), native_cfg)["GAMESERVER_SNAPSHOT_TRACE"],
+                         stack.SNAPSHOT_TRACE_PATH)
+
+
+class ReadStatusTests(ExternalCase):
+    """stack.read_status: one /status document, read on the stack host in external mode."""
+
+    def test_an_external_read_curls_the_status_endpoint_on_the_stack_host(self):
+        self.fake.on("/status", stdout='{"ok": true, "snapshot_trace_rows_written": 5}')
+        self.assertEqual(stack.read_status(self.cfg), {"ok": True, "snapshot_trace_rows_written": 5})
+        self.assertEqual(len(self.fake.ran(f"curl -fsS http://127.0.0.1:{self.cfg.status_port}/status")), 1)
+
+    def test_a_failed_or_unparsable_read_is_none(self):
+        self.fake.on("/status", code=22, stderr="curl: (22) 503")
+        self.assertIsNone(stack.read_status(self.cfg))
+        self.fake.on("/status", stdout="<html>")
+        self.assertIsNone(stack.read_status(self.cfg))
+        self.fake.on("/status", stdout="[1, 2]")
+        self.assertIsNone(stack.read_status(self.cfg))
+
+    def test_a_local_read_uses_the_status_url(self):
+        local = self.make_local()
+        with mock.patch.object(stack.util, "http_json", return_value={"ok": True}) as get:
+            self.assertEqual(stack.read_status(local), {"ok": True})
+        self.assertEqual(get.call_args.args[0], local.status_url)
+
+
+class TraceBindEnsureTests(ExternalCase):
+    """ensure() of an external stack whose trace is bind-mounted: override, stop, rm, up, inspect, in that order."""
+
+    DF = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 200000000 1000 {avail} 1% /srv\n"
+
+    def setUp(self):
+        super().setUp()
+        self.script_healthy()
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=150_000_000))      # 150 GB in KiB
+        self.fake.on(".Mounts", stdout="/trace\n/var/run\n")
+        self.sc = {"map": "map_01", "snapshot_trace": True, "clients": 3, "duration_s": 3600}
+        self.env = stack.env_for(self.sc, self.cfg)
+        self.estimate = stack.trace_estimate_bytes(self.sc)
+
+    def ensure(self, env=None, estimate="default", restart=True, cfg=None):
+        env = self.env if env is None else env
+        estimate = self.estimate if estimate == "default" else estimate
+        with mock.patch.object(stack.time, "sleep"):
+            return stack.ensure(cfg or self.cfg, env, build=False, log_path=self.tmp / "logs" / "stack.log",
+                                force_restart_gameserver=restart, trace_estimate=estimate)
+
+    def index(self, needle, start=0):
+        commands = self.fake.commands()
+        return next(i for i, c in enumerate(commands) if i >= start and needle in c)
+
+    def test_the_override_is_written_the_server_stopped_its_files_removed_and_started_with_the_mount_in_order(self):
+        self.assertEqual(self.env["GAMESERVER_SNAPSHOT_TRACE"], stack.TRACE_BIND_PATH)
+        record = self.ensure()
+        qdir = shlex.quote(DEPLOY + "/.testlab-trace")
+        up_stack = self.index("stack.sh --scratch up")
+        order = [self.index(f"mkdir -p {qdir} && chmod 0777 {qdir}", up_stack), self.index("df -Pk"),
+                 self.index(f"cat > {shlex.quote(DEPLOY + '/.testlab-trace.override.yml')}"),
+                 self.index("docker stop rpgs-gameserver"), self.index("rm -f", self.index("docker stop")),
+                 self.index("docker compose"), self.index(".Mounts")]
+        self.assertEqual(order, sorted(order))
+        self.assertGreater(order[0], up_stack)
+        self.assertEqual(self.fake.ran("docker restart"), [])
+        host_files = " ".join(shlex.quote(f"{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}")
+                              for suffix in stack.TRACE_SUFFIXES)
+        self.assertEqual(self.fake.commands()[order[4]], f"rm -f {host_files}")
+        self.assertEqual(self.fake.commands()[order[5]],
+                         f"cd {shlex.quote(DEPLOY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
+                         "-f .testlab-trace.override.yml --env-file .env.scratch --profile realtime up -d --no-deps "
+                         "--no-build gameserver-dotnet")
+        override = next(call[2] for call in self.fake.calls if "testlab-trace.override.yml" in call[3] and call[2]).decode()
+        self.assertEqual(override, "services:\n  gameserver-dotnet:\n    volumes:\n      - ./.testlab-trace:/trace:rw\n")
+        self.assertEqual(record["snapshot_trace_store"], {"store": "bind", "host_dir": "<deploy dir>/.testlab-trace",
+                                                          "estimate_bytes": self.estimate, "free_bytes": 150_000_000 * 1024})
+        self.assertTrue(any(a.startswith("trace store bind:") for a in record["actions"]))
+        self.assertNotIn(REMOTE_DIR, json.dumps(record["snapshot_trace_store"]))
+
+    def test_no_tls_dir_in_the_scratch_env_file_keeps_the_compose_files_to_the_base_and_the_override(self):
+        record = self.ensure()
+        probe = self.fake.ran("TLS_DIR")
+        self.assertEqual(len(probe), 1)
+        self.assertIn(". ./.env.scratch", probe[0])
+        up = self.fake.ran("docker compose")[0]
+        self.assertNotIn(stack.TLS_OVERLAY_NAME, up)
+        self.assertFalse(any("TLS overlay" in a for a in record["actions"]))
+
+    def test_a_non_empty_tls_dir_adds_the_tls_overlay_between_the_base_file_and_the_override(self):
+        self.fake.on("TLS_DIR", stdout="tls\n")
+        record = self.ensure()
+        self.assertEqual(self.fake.ran("docker compose"), [
+            f"cd {shlex.quote(DEPLOY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
+            "-f docker-compose.tls.yml -f .testlab-trace.override.yml --env-file .env.scratch --profile realtime "
+            "up -d --no-deps --no-build gameserver-dotnet"])
+        self.assertTrue(any("TLS overlay" in a for a in record["actions"]))
+        # The probe runs before the compose up, after the server is stopped and the old files are removed.
+        self.assertLess(self.index("TLS_DIR"), self.index("docker compose"))
+
+    def test_a_failing_tls_probe_stops_the_run_before_the_server_is_recreated(self):
+        self.fake.on("TLS_DIR", code=1, stderr=f"{SSH}: .env.scratch: No such file or directory")
+        with self.assertRaises(stack.StackError) as caught:
+            self.ensure()
+        self.assertIn("reading TLS_DIR of the scratch env file", str(caught.exception))
+        self.assertNotIn(HOST, str(caught.exception))
+        self.assertEqual(self.fake.ran("docker compose"), [])
+
+    def test_a_reused_stack_gets_the_mount_again_because_a_later_up_recreates_the_server_without_it(self):
+        self.ensure()
+        self.fake.calls.clear()
+        record = self.ensure()
+        self.assertEqual(self.fake.ran("stack.sh --scratch up"), [])
+        self.assertEqual(len(self.fake.ran("docker stop rpgs-gameserver")), 1)
+        self.assertEqual(len(self.fake.ran("docker compose")), 1)
+        self.assertEqual(record["snapshot_trace_store"]["store"], "bind")
+        self.assertEqual(self.fake.ran("docker restart"), [])
+
+    def test_the_run_is_refused_when_the_stack_host_has_less_than_twice_the_estimate_free(self):
+        avail_kib = (2 * self.estimate - 1) // 1024
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=avail_kib))
+        with self.assertRaisesRegex(stack.StackError, r"MiB free, \d+ MiB needed"):
+            self.ensure()
+        self.assertEqual(self.fake.ran("docker stop"), [])
+        self.assertEqual(self.fake.ran("docker compose"), [])
+        self.assertEqual(self.fake.ran("rm -f"), [])
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=(2 * self.estimate) // 1024 + 1))
+        self.ensure()
+
+    def test_an_unreadable_df_refuses_the_run(self):
+        self.fake.on("df -Pk", stdout="df: weird\n")
+        with self.assertRaisesRegex(stack.StackError, "free space"):
+            self.ensure()
+        self.assertEqual(self.fake.ran("docker stop"), [])
+
+    def test_without_an_estimate_a_fixed_minimum_must_be_free(self):
+        self.fake.on("df -Pk", stdout=self.DF.format(avail=(stack.TRACE_MIN_FREE_BYTES - 1024) // 1024))
+        with self.assertRaisesRegex(stack.StackError, "MiB free"):
+            self.ensure(estimate=None)
+
+    def test_a_server_started_without_the_mount_fails_the_run(self):
+        self.fake.on(".Mounts", stdout="/var/run\n")
+        with self.assertRaisesRegex(stack.StackError, "without a /trace mount"):
+            self.ensure()
+
+    def test_a_failing_step_names_itself_and_redacts_the_host(self):
+        self.fake.on("docker compose", code=1, stderr=f"{SSH}: no configuration file provided")
+        with self.assertRaises(stack.StackError) as caught:
+            self.ensure()
+        self.assertIn("starting gameserver-dotnet with the trace mount", str(caught.exception))
+        self.assertNotIn(HOST, str(caught.exception))
+        self.fake.on("docker compose", code=0)
+        self.fake.on("docker stop", code=1, stderr="No such container")
+        with self.assertRaisesRegex(stack.StackError, "stopping rpgs-gameserver failed"):
+            self.ensure()
+
+    def test_a_tmpfs_trace_still_restarts_the_container_and_records_the_store(self):
+        env = stack.env_for({"map": "map_01", "snapshot_trace": True, "clients": 3, "duration_s": 30}, self.cfg)
+        self.assertEqual(env["GAMESERVER_SNAPSHOT_TRACE"], stack.SNAPSHOT_TRACE_PATH)
+        # The first ensure runs stack.sh up (a fresh start, no restart); the second reuses the healthy stack, and
+        # only a reused stack needs the restart for a fresh world.
+        self.ensure(env=env, estimate=1234)
+        self.assertEqual(self.fake.ran("docker restart"), [])
+        self.fake.calls.clear()
+        record = self.ensure(env=env, estimate=1234)
+        self.assertEqual(self.fake.ran("stack.sh --scratch up"), [])
+        self.assertEqual(len(self.fake.ran("docker restart rpgs-gameserver")), 1)
+        for needle in ("df -Pk", "docker stop", "docker compose", ".testlab-trace", "TLS_DIR"):
+            self.assertEqual(self.fake.ran(needle), [], needle)
+        self.assertEqual(record["snapshot_trace_store"], {"store": "tmpfs", "estimate_bytes": 1234})
+
+    def test_a_scenario_without_a_trace_does_nothing_extra(self):
+        env = stack.env_for({"map": "map_01"}, self.cfg)
+        record = self.ensure(env=env, estimate=None, restart=False)
+        self.assertNotIn("snapshot_trace_store", record)
+        self.assertEqual(self.fake.ran("docker stop"), [])
+
+    def test_down_removes_the_override_and_the_trace_files(self):
+        stack.down(self.cfg)
+        self.assertEqual(self.fake.commands(), [
+            f"cd {shlex.quote(DEPLOY)} && ./stack.sh --scratch down",
+            f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')} {shlex.quote(DEPLOY + '/.testlab-trace.override.yml')} "
+            f"{shlex.quote(DEPLOY + '/.testlab-trace/testlab-snapshot-trace.csv')}*"])
 
 
 class DownExternalTests(ExternalCase):
@@ -1270,7 +1599,9 @@ class DownExternalTests(ExternalCase):
         self.assertFalse(self.forwards.held)
         self.assertEqual(self.fake.procs[0].returncode, -9)
         self.assertEqual(self.fake.commands(), [f"cd {shlex.quote(DEPLOY)} && ./stack.sh --scratch down",
-                                                f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')}"])
+                                                f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')} "
+                                                f"{shlex.quote(DEPLOY + '/.testlab-trace.override.yml')} "
+                                                f"{shlex.quote(DEPLOY + '/.testlab-trace/testlab-snapshot-trace.csv')}*"])
         self.assertFalse((stack_dir / "state-external.json").exists())
         self.assertTrue((stack_dir / "state.json").exists())
 
@@ -1913,6 +2244,49 @@ class RunnerExternalTests(ExternalCase):
             for secret in (SSH, HOST, KEY, IP):
                 self.assertNotIn(secret, text, f"{secret!r} leaked into {name}")
         self.assertIn(result["outcome"], ("INCONCLUSIVE", "FAIL"))
+
+    def test_a_traced_run_reads_status_once_right_before_the_fetch_and_records_the_counters(self):
+        order = []
+        status = {"ok": True, "current_tick": 9, "snapshot_trace_rows_written": 900, "snapshot_trace_rows_dropped": 3,
+                  "snapshot_delivery_rows_written": -1, "snapshot_delivery_rows_dropped": -1}
+
+        def fake_status(cfg_):
+            order.append("status")
+            return status
+
+        def fake_fetch(cfg_, dest, container_path=None):
+            order.append("fetch")
+            return {"store": "tmpfs", "container_path": container_path, "copied": True, "path": str(dest), "bytes": 1,
+                    "error": None, "files": {}, "missing": []}
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(stack, "read_status", fake_status), \
+                    mock.patch.object(stack, "compose_forwards", return_value=True), \
+                    mock.patch.object(stack, "fetch_snapshot_trace", fake_fetch):
+                runner.run(cfg, "S01", quiet=True, overrides={"snapshot_trace": True})
+            meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(order, ["status", "fetch"])
+        self.assertEqual(meta["snapshot_trace"]["final_status"],
+                         {"snapshot_trace_rows_written": 900, "snapshot_trace_rows_dropped": 3,
+                          "snapshot_delivery_rows_written": -1, "snapshot_delivery_rows_dropped": -1})
+        block = meta["provenance"]["snapshot_trace"]
+        self.assertEqual(block["source"], provenance.TRACE_COUNTER_SOURCE_FINAL)
+        self.assertEqual((block["rows_written"]["snapshot_trace"], block["rows_dropped"]["snapshot_trace"]), (900, 3))
+
+    def test_a_failing_status_read_does_not_stop_the_fetch_and_leaves_the_last_sample_to_provenance(self):
+        def broken(cfg_):
+            raise OSError("no ssh")
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(stack, "read_status", broken), \
+                    mock.patch.object(stack, "compose_forwards", return_value=True), \
+                    mock.patch.object(stack, "fetch_snapshot_trace",
+                                      return_value={"store": "tmpfs", "copied": True, "files": {}, "missing": []}) as fetch:
+                runner.run(cfg, "S01", quiet=True, overrides={"snapshot_trace": True})
+            meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
+        fetch.assert_called_once()
+        self.assertNotIn("final_status", meta["snapshot_trace"])
+        self.assertEqual(meta["provenance"]["snapshot_trace"]["source"], provenance.TRACE_COUNTER_SOURCE)
 
     def test_a_local_run_record_says_local_and_keeps_the_wsl_keepalive_wording(self):
         with tempfile.TemporaryDirectory() as d:
