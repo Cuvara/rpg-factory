@@ -149,6 +149,29 @@ def assert_scratch_name(cfg: LabConfig, name: str) -> None:
         raise StackError(f"refusing to act on container '{name}': only {SCRATCH_PREFIX}* (the scratch stack) is ours")
 
 
+COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
+
+
+def assert_scratch_container(cfg: LabConfig, name: str, action: str) -> None:
+    """`assert_scratch_name`, plus the container really belongs to the scratch compose project: a container that
+    only shares the `rpgs-` prefix (made by hand, or by another compose project) is never stopped, inspected for
+    mounts or read. One read-only `docker inspect` of the compose project label, in WSL or on the stack host."""
+    assert_scratch_name(cfg, name)
+    from . import native
+    command = f"docker inspect --format '{{{{ index .Config.Labels \"{COMPOSE_PROJECT_LABEL}\" }}}}' {shlex.quote(name)}"
+    try:
+        res = remote.shell(cfg, command, timeout=60)
+    except remote.RemoteError as exc:
+        raise StackError(f"cannot read the compose project of container {name}; refusing to {action}: {exc}") from exc
+    if res.returncode != 0:
+        raise StackError(f"cannot read the compose project of container {name} (exit {res.returncode}: "
+                         f"{remote.redact(cfg, (res.stderr or res.stdout).strip()[:200])}); refusing to {action}")
+    label = res.stdout.strip()
+    if label != native.SCRATCH_PROJECT:
+        raise StackError(f"container {name} is not in compose project {native.SCRATCH_PROJECT} "
+                         f"(project label: '{remote.redact(cfg, label[:80])}'); refusing to {action}")
+
+
 def _port_open(port: int, host: str = "127.0.0.1") -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
@@ -470,6 +493,8 @@ def fetch_snapshot_trace(cfg: LabConfig, dest: Path, container_path: str | None 
     bind = path.startswith(TRACE_MOUNT + "/")
     if bind and not cfg.external:
         raise StackError(f"{path} is a bind-mounted trace path; only an external stack mounts {TRACE_MOUNT}")
+    if not bind:  # the bind path reads a host directory and never touches the container
+        assert_scratch_container(cfg, cfg.gameserver_container, "read the snapshot trace from it")
     fetch_one = _fetch_file_bind if bind else _fetch_file_exec_external if cfg.external else _fetch_file_local
     files = {}
     for suffix in TRACE_SUFFIXES:
@@ -482,6 +507,53 @@ def fetch_snapshot_trace(cfg: LabConfig, dest: Path, container_path: str | None 
               "files": files, "missing": [name for name, entry in files.items() if not entry["copied"]]}
     if cfg.external:
         result["host"] = "server"
+    return result
+
+
+def fetch_snapshot_trace_consistent(cfg: LabConfig, dest: Path, container_path: str | None = None,
+                                    read_counters=None, attempts: int = 3, settle_s: float = 0.6) -> dict:
+    """`fetch_snapshot_trace` made consistent with the writers' counters.
+
+    The server keeps writing while the files are copied: every writer flushes its ring every 250 ms and bumps its
+    `rows_written` only after the rows reached the file, so a copy that races a flush can end on a partial row, and
+    counters read before the copy cannot see rows the copy missed. Stopping the server would lose the tmpfs.
+    So per attempt: read the counters, wait `settle_s` (more than one flush cycle, so the ring is flushed), copy,
+    read the counters AGAIN and compare each copied file with them (`provenance.trace_tail_check`). The copy
+    stands when the counters did not move during it and no file is short of its writer's count or ends in a
+    partial row; otherwise it is repeated, up to `attempts` times. The last attempt's result is returned with
+    `final_status` (the counters read after the copy), `tail_check`, `fetch_attempts` and `stable`; provenance
+    counts the rows still missing at the end and grades the run INCONCLUSIVE.
+
+    `read_counters` is a callable returning the writer counters dict (or None); an exception counts as None.
+    A main file that could not be copied is not retried: the error is not a race."""
+    from . import provenance
+
+    def read():
+        if read_counters is None:
+            return None
+        try:
+            return read_counters()
+        except Exception:  # an unreadable /status must not stop the fetch
+            return None
+
+    result: dict = {}
+    for attempt in range(1, max(1, attempts) + 1):
+        before = read()
+        if settle_s:
+            time.sleep(settle_s)
+        result = fetch_snapshot_trace(cfg, dest, container_path)
+        after = read()
+        tail = provenance.trace_tail_check(dest, result, after) if result.get("copied") else {}
+        consistent = all(entry["consistent"] for entry in tail.values())
+        stable = bool(result.get("copied")) and before is not None and before == after and consistent
+        result.pop("final_status", None)
+        if after:
+            result["final_status"] = after
+        result.update({"tail_check": tail, "fetch_attempts": attempt, "stable": stable})
+        if not result.get("copied") or stable:
+            break
+        if before is None and after is None and consistent:
+            break  # no counters to wait for: another copy would show nothing new
     return result
 
 
@@ -668,7 +740,9 @@ def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> Non
     FileMode.Create and no O_APPEND, so they are removed only while it is stopped. The start is verified with
     `docker inspect`: a game server without the mount would write to a path that does not exist."""
     from . import native
-    assert_scratch_name(cfg, cfg.gameserver_container)
+    # Before the first command that acts on the container (docker stop): a same-prefix container outside the
+    # scratch compose project is refused.
+    assert_scratch_container(cfg, cfg.gameserver_container, "stop it")
     deploy = remote_deploy_dir(cfg)
     host_dir = f"{deploy}/{TRACE_HOST_DIR_NAME}"
     qdir = shlex.quote(host_dir)
@@ -703,6 +777,8 @@ def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> Non
     up = (f"cd {shlex.quote(deploy)} && docker compose -p {native.SCRATCH_PROJECT} -f docker-compose.yml {tls_files}"
           f"-f {TRACE_OVERRIDE_NAME} --env-file .env.scratch --profile realtime up -d --no-deps --no-build {native.SERVICE}")
     _trace_step(cfg, up, f"starting {native.SERVICE} with the trace mount", 600)
+    # Compose recreated the container: it must be the scratch project's before its mounts are read.
+    assert_scratch_container(cfg, cfg.gameserver_container, "inspect it")
     inspect = _trace_step(cfg, "docker inspect --format '{{range .Mounts}}{{.Destination}}{{\"\\n\"}}{{end}}' "
                                + cfg.gameserver_container, "inspecting the mounts", 60)
     if TRACE_MOUNT not in inspect.stdout.split():

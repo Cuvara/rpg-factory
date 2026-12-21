@@ -382,6 +382,22 @@ class DispatchTests(unittest.TestCase):
             self.assertIn("does not exist", gone["error"])
             self.assertFalse((run / "snapshot-trace.csv").exists())
 
+    def test_the_consistent_trace_fetch_works_for_a_native_server_and_runs_no_docker(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _cfg(d)
+            src = cfg.runs_root / "native" / "snapshot-trace.csv"
+            _write(src, "tick,t\n1,2\n3,4\n")
+            run = Path(d) / "run" / "server"
+            counters = {"snapshot_trace_rows_written": 2, "snapshot_trace_rows_dropped": 0}
+            with mock.patch.object(stack.util, "wsl") as wsl, mock.patch.object(stack.time, "sleep"):
+                out = stack.fetch_snapshot_trace_consistent(cfg, run / "snapshot-trace.csv", None, lambda: counters)
+            wsl.assert_not_called()
+            self.assertEqual((out["store"], out["copied"], out["fetch_attempts"], out["stable"]), ("native", True, 1, True))
+            self.assertEqual(out["final_status"], counters)
+            self.assertEqual(out["tail_check"], {"snapshot_trace": {
+                "file": "snapshot-trace.csv", "rows_in_file": 2, "complete_last_line": True, "rows_written": 2,
+                "consistent": True}})
+
     def test_docker_mode_still_uses_docker_stats(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = config.LabConfig(workspace=Path(d), runs_root=Path(d))

@@ -1200,10 +1200,15 @@ class RemoteOperationTests(ExternalCase):
 
 
 TRACE_NAMES = ("trace.csv", "trace.csv.delivery.csv", "trace.csv.kcp.csv")
+LABEL_COMMAND = "docker inspect --format '{{ index .Config.Labels \"com.docker.compose.project\" }}' rpgs-gameserver"
 
 
 class SnapshotTraceTests(ExternalCase):
     """fetch_snapshot_trace: three files, read where the server wrote them, never `docker cp`."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake.on("com.docker.compose.project", stdout="rpg-mmo-scratch\n")
 
     def copy_effect(self, argv):
         Path(argv[-1]).write_bytes(b"tick,seq\n1,1\n")
@@ -1337,10 +1342,12 @@ class SnapshotTraceTests(ExternalCase):
         cfg = self.make_local()
         dest = self.tmp / "trace.csv"
         done = subprocess.CompletedProcess([], 1, "", "cat: can't open: No such file or directory")
-        with mock.patch.object(util, "wsl", return_value=done) as wsl:
+        label = subprocess.CompletedProcess([], 0, "rpg-mmo-scratch\n", "")
+        with mock.patch.object(util, "wsl", side_effect=lambda distro, command, **kw: label if "inspect" in command else done) as wsl:
             result = stack.fetch_snapshot_trace(cfg, dest)
         commands = [call[0][1] for call in wsl.call_args_list]
-        self.assertEqual(commands, [
+        self.assertEqual(commands[0], LABEL_COMMAND)
+        self.assertEqual(commands[1:], [
             f"docker exec rpgs-gameserver cat {stack.SNAPSHOT_TRACE_PATH}{suffix} > "
             f"'{util.to_wsl_path(self.tmp / ('trace.csv' + suffix))}'" for suffix in stack.TRACE_SUFFIXES])
         self.assertFalse(any("docker cp" in command for command in commands))
@@ -1352,6 +1359,163 @@ class SnapshotTraceTests(ExternalCase):
     def test_a_bind_path_is_refused_for_a_local_stack(self):
         with self.assertRaisesRegex(stack.StackError, "external"):
             stack.fetch_snapshot_trace(self.make_local(), self.tmp / "trace.csv", stack.TRACE_BIND_PATH)
+
+
+    def test_the_container_project_label_is_read_before_the_exec_cat_of_a_tmpfs_trace(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv")
+        commands = self.fake.commands()
+        labels = [i for i, c in enumerate(commands) if c == LABEL_COMMAND]
+        self.assertEqual(len(labels), 1)
+        self.assertLess(labels[0], min(i for i, c in enumerate(commands) if c.startswith("docker exec")))
+
+    def test_a_same_prefix_container_of_another_compose_project_is_not_read(self):
+        self.fake.on("scp", effect=self.copy_effect)
+        for label in ("other-project", "", "rpg-mmo-scratch-2"):
+            self.fake.on("com.docker.compose.project", stdout=label + "\n")
+            with self.assertRaises(stack.StackError) as caught:
+                stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv")
+            text = str(caught.exception)
+            for part in ("rpgs-gameserver", "not in compose project rpg-mmo-scratch", f"project label: '{label}'",
+                         "refusing to read the snapshot trace"):
+                self.assertIn(part, text)
+            self.assertEqual(self.exec_commands(), [])
+            self.assertEqual([call for call in self.fake.calls if call[1][0] == "scp"], [])
+
+    def test_a_failed_label_inspect_refuses_the_read(self):
+        self.fake.on("com.docker.compose.project", code=1, stderr="Error: No such object: rpgs-gameserver")
+        with self.assertRaisesRegex(stack.StackError, "cannot read the compose project of container rpgs-gameserver.*refusing"):
+            stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv")
+        self.assertEqual(self.exec_commands(), [])
+
+
+class ConsistentTraceFetchTests(ExternalCase):
+    """fetch_snapshot_trace_consistent: counters read after the copy, copy until they stand still, tail check."""
+
+    MAIN = "snapshot-trace.csv"
+    DELIVERY = MAIN + ".delivery.csv"
+    KCP = MAIN + ".kcp.csv"
+
+    def setUp(self):
+        super().setUp()
+        self.fake.on("com.docker.compose.project", stdout="rpg-mmo-scratch\n")
+        self.files = {}
+        self.fake.on("scp", effect=lambda argv: Path(argv[-1]).write_bytes(self.files.get(Path(argv[-1]).name, b"h\n")))
+        self.dest = self.tmp / "run" / self.MAIN
+        sleeper = mock.patch.object(stack.time, "sleep")
+        self.sleep = sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    @staticmethod
+    def csv(rows: int, partial: bool = False) -> bytes:
+        return b"tick,seq\n" + b"1,1\n" * rows + (b"1,2" if partial else b"")
+
+    @staticmethod
+    def counters(main: int, delivery: int = -1, kcp: int = -1, dropped: int = 0) -> dict:
+        return {"snapshot_trace_rows_written": main, "snapshot_trace_rows_dropped": dropped,
+                "snapshot_delivery_rows_written": delivery, "snapshot_delivery_rows_dropped": -1 if delivery < 0 else 0,
+                "kcp_sample_rows_written": kcp, "kcp_sample_rows_dropped": -1 if kcp < 0 else 0}
+
+    def fetch(self, read_counters, **kw):
+        return stack.fetch_snapshot_trace_consistent(self.cfg, self.dest, None, read_counters, **kw)
+
+    def test_counters_that_stand_still_and_files_that_match_are_stable_after_one_attempt(self):
+        self.files = {self.MAIN: self.csv(5), self.DELIVERY: self.csv(3)}
+        reads = []
+
+        def read():
+            reads.append(len(self.fake.ran("docker exec")))      # how many files were copied when the counters were read
+            return self.counters(5, delivery=3)
+        result = self.fetch(read)
+        self.assertTrue(result["copied"], result)
+        self.assertEqual((result["fetch_attempts"], result["stable"]), (1, True))
+        self.assertEqual(reads, [0, 3])                           # once before the copy, once after it
+        self.assertEqual(result["final_status"], self.counters(5, delivery=3))
+        # The off sibling (written -1) has no entry; the other two are exact.
+        self.assertEqual(result["tail_check"], {
+            "snapshot_trace": {"file": self.MAIN, "rows_in_file": 5, "complete_last_line": True, "rows_written": 5,
+                               "consistent": True},
+            "snapshot_delivery": {"file": self.DELIVERY, "rows_in_file": 3, "complete_last_line": True, "rows_written": 3,
+                                  "consistent": True}})
+        self.sleep.assert_called_once_with(0.6)
+
+    def test_a_flush_during_the_copy_repeats_the_copy_until_the_counters_stand_still(self):
+        # The first copy sees 3 rows; the writer flushes a fourth while it is copied (counters 3 -> 4), the second copy
+        # sees all four and the counters do not move.
+        state = {"reads": 0}
+        self.files = {self.MAIN: self.csv(3)}
+
+        def read():
+            state["reads"] += 1
+            if state["reads"] == 2:                                # right after the first copy: the flush happened
+                self.files[self.MAIN] = self.csv(4)
+                return self.counters(4)
+            return self.counters(3) if state["reads"] == 1 else self.counters(4)
+        result = self.fetch(read)
+        self.assertEqual((result["fetch_attempts"], result["stable"]), (2, True))
+        self.assertEqual(result["tail_check"]["snapshot_trace"]["rows_in_file"], 4)
+        self.assertEqual(result["final_status"], self.counters(4))
+        self.assertEqual(self.sleep.call_count, 2)
+        self.assertEqual(self.dest.read_bytes(), self.csv(4))
+
+    def test_rows_missing_at_the_end_are_recorded_and_graded_after_the_last_attempt(self):
+        self.files = {self.MAIN: self.csv(8)}
+        state = {"written": 10}
+
+        def read():
+            state["written"] += 1                                   # the writer never stops
+            return self.counters(state["written"])
+        result = self.fetch(read, attempts=3)
+        self.assertEqual((result["fetch_attempts"], result["stable"]), (3, False))
+        entry = result["tail_check"]["snapshot_trace"]
+        self.assertEqual((entry["rows_in_file"], entry["rows_written"], entry["consistent"]), (8, 16, False))
+        block = provenance.trace_record(self.tmp, result)
+        self.assertEqual(block["rows_missing_tail"], {"snapshot_trace": 8, "snapshot_delivery": None, "kcp_sample": None})
+        self.assertEqual((block["fetch_attempts"], block["stable"]), (3, False))
+        problems = provenance.trace_problems(block, {})
+        self.assertTrue(any("holds 8 complete rows but the writer had written 16" in p and "8 rows missing at the end" in p
+                            for p in problems), problems)
+
+    def test_a_partial_last_line_is_flagged_and_the_copy_is_repeated(self):
+        self.files = {self.MAIN: self.csv(4, partial=True)}
+        result = self.fetch(lambda: self.counters(4))
+        self.assertEqual((result["fetch_attempts"], result["stable"]), (3, False))
+        entry = result["tail_check"]["snapshot_trace"]
+        self.assertEqual((entry["complete_last_line"], entry["rows_in_file"], entry["consistent"]), (False, 4, False))
+        problems = provenance.trace_problems(provenance.trace_record(self.tmp, result), {})
+        self.assertTrue(any("snapshot_trace file ends with a partial row" in p for p in problems), problems)
+
+    def test_a_missing_main_file_is_not_retried_and_keeps_its_clear_error(self):
+        self.fake.on(f"cat {stack.SNAPSHOT_TRACE_PATH} >", code=1, stderr="cat: can't open: No such file or directory")
+        reads = []
+        result = self.fetch(lambda: reads.append(1) or self.counters(5))
+        self.assertFalse(result["copied"])
+        self.assertEqual((result["fetch_attempts"], result["stable"], result["tail_check"]), (1, False, {}))
+        for part in ("server/snapshot-trace.csv", "is not in rpgs-gameserver", "No such file"):
+            self.assertIn(part, result["error"])
+        self.assertEqual(len(reads), 2)
+
+    def test_unreadable_counters_still_record_the_rows_in_the_file(self):
+        self.files = {self.MAIN: self.csv(6)}
+        for read in (lambda: None, lambda: (_ for _ in ()).throw(OSError("no ssh"))):
+            result = self.fetch(read)
+            entry = result["tail_check"]["snapshot_trace"]
+            self.assertEqual((entry["rows_written"], entry["rows_in_file"], entry["consistent"]), (None, 6, True))
+            self.assertEqual((result["fetch_attempts"], result["stable"]), (1, False))
+            self.assertNotIn("final_status", result)
+        # Without a reader at all the same holds.
+        self.assertEqual(self.fetch(None)["tail_check"]["snapshot_trace"]["rows_written"], None)
+
+    def test_the_consistent_fetch_never_stops_the_server(self):
+        self.files = {self.MAIN: self.csv(1)}
+        self.fetch(lambda: self.counters(1))
+        for needle in ("docker stop", "docker pause", "docker restart", "docker kill"):
+            self.assertEqual(self.fake.ran(needle), [], needle)
+
+    def test_the_label_check_applies_to_every_attempt_of_the_fetch(self):
+        self.files = {self.MAIN: self.csv(4, partial=True)}
+        self.fetch(lambda: self.counters(4), attempts=2)
+        self.assertEqual(self.fake.commands().count(LABEL_COMMAND), 2)
 
 
 class TraceStoreTests(ExternalCase):
@@ -1441,6 +1605,7 @@ class TraceBindEnsureTests(ExternalCase):
         self.script_healthy()
         self.fake.on("df -Pk", stdout=self.DF.format(avail=150_000_000))      # 150 GB in KiB
         self.fake.on(".Mounts", stdout="/trace\n/var/run\n")
+        self.fake.on("com.docker.compose.project", stdout="rpg-mmo-scratch\n")
         self.sc = {"map": "map_01", "snapshot_trace": True, "clients": 3, "duration_s": 3600}
         self.env = stack.env_for(self.sc, self.cfg)
         self.estimate = stack.trace_estimate_bytes(self.sc)
@@ -1557,6 +1722,40 @@ class TraceBindEnsureTests(ExternalCase):
         self.fake.on("docker stop", code=1, stderr="No such container")
         with self.assertRaisesRegex(stack.StackError, "stopping rpgs-gameserver failed"):
             self.ensure()
+
+    def test_the_project_label_is_checked_before_docker_stop_and_again_before_the_mounts_are_read(self):
+        self.ensure()
+        commands = self.fake.commands()
+        labels = [i for i, c in enumerate(commands) if c == LABEL_COMMAND]
+        self.assertEqual(len(labels), 2)
+        self.assertLess(labels[0], self.index("docker stop rpgs-gameserver"))
+        self.assertLess(self.index("docker compose"), labels[1])
+        self.assertLess(labels[1], self.index(".Mounts"))
+
+    def test_a_same_prefix_container_of_another_compose_project_is_neither_stopped_nor_inspected(self):
+        self.fake.on("com.docker.compose.project", stdout="other-project\n")
+        with self.assertRaises(stack.StackError) as caught:
+            self.ensure()
+        for part in ("rpgs-gameserver", "not in compose project rpg-mmo-scratch", "project label: 'other-project'",
+                     "refusing to stop it"):
+            self.assertIn(part, str(caught.exception))
+        for needle in ("docker stop", "docker compose", "rm -f", ".Mounts", "docker exec"):
+            self.assertEqual(self.fake.ran(needle), [], needle)
+
+    def test_a_failed_label_inspect_refuses_before_docker_stop(self):
+        self.fake.on("com.docker.compose.project", code=1, stderr="Error: No such object: rpgs-gameserver")
+        with self.assertRaisesRegex(stack.StackError, "cannot read the compose project of container rpgs-gameserver.*refusing to stop it"):
+            self.ensure()
+        self.assertEqual(self.fake.ran("docker stop"), [])
+        self.assertEqual(self.fake.ran("docker compose"), [])
+
+    def test_a_recreated_container_outside_the_scratch_project_is_not_inspected_for_mounts(self):
+        # compose recreated the container, and now the name belongs to another project
+        self.fake.on("docker compose", effect=lambda argv: self.fake.on("com.docker.compose.project", stdout="other\n"))
+        with self.assertRaisesRegex(stack.StackError, "not in compose project rpg-mmo-scratch.*refusing to inspect it"):
+            self.ensure()
+        self.assertEqual(len(self.fake.ran("docker stop rpgs-gameserver")), 1)
+        self.assertEqual(self.fake.ran(".Mounts"), [])
 
     def test_a_tmpfs_trace_still_restarts_the_container_and_records_the_store(self):
         env = stack.env_for({"map": "map_01", "snapshot_trace": True, "clients": 3, "duration_s": 30}, self.cfg)
@@ -2245,7 +2444,7 @@ class RunnerExternalTests(ExternalCase):
                 self.assertNotIn(secret, text, f"{secret!r} leaked into {name}")
         self.assertIn(result["outcome"], ("INCONCLUSIVE", "FAIL"))
 
-    def test_a_traced_run_reads_status_once_right_before_the_fetch_and_records_the_counters(self):
+    def test_a_traced_run_reads_status_around_the_fetch_and_records_the_counters_read_after_it(self):
         order = []
         status = {"ok": True, "current_tick": 9, "snapshot_trace_rows_written": 900, "snapshot_trace_rows_dropped": 3,
                   "snapshot_delivery_rows_written": -1, "snapshot_delivery_rows_dropped": -1}
@@ -2265,13 +2464,40 @@ class RunnerExternalTests(ExternalCase):
                     mock.patch.object(stack, "fetch_snapshot_trace", fake_fetch):
                 runner.run(cfg, "S01", quiet=True, overrides={"snapshot_trace": True})
             meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
-        self.assertEqual(order, ["status", "fetch"])
+        # The counters are read before AND after the copy; the ones after it are the recorded final status.
+        self.assertEqual(order, ["status", "fetch", "status"])
         self.assertEqual(meta["snapshot_trace"]["final_status"],
                          {"snapshot_trace_rows_written": 900, "snapshot_trace_rows_dropped": 3,
                           "snapshot_delivery_rows_written": -1, "snapshot_delivery_rows_dropped": -1})
         block = meta["provenance"]["snapshot_trace"]
         self.assertEqual(block["source"], provenance.TRACE_COUNTER_SOURCE_FINAL)
         self.assertEqual((block["rows_written"]["snapshot_trace"], block["rows_dropped"]["snapshot_trace"]), (900, 3))
+
+    def test_the_recorded_final_counters_are_the_ones_read_after_the_copy(self):
+        fetched = []
+
+        def fake_status(cfg_):
+            # 900 rows before the copy, 950 after it (the writer flushed during the copy)
+            return {"snapshot_trace_rows_written": 950 if fetched else 900, "snapshot_trace_rows_dropped": 0}
+
+        def fake_fetch(cfg_, dest, container_path=None):
+            fetched.append(dest)
+            return {"store": "tmpfs", "container_path": container_path, "copied": True, "path": str(dest), "bytes": 1,
+                    "error": None, "files": {}, "missing": []}
+        with tempfile.TemporaryDirectory() as d:
+            cfg, _ = self.start(d)
+            with mock.patch.object(stack, "read_status", fake_status), \
+                    mock.patch.object(stack, "compose_forwards", return_value=True), \
+                    mock.patch.object(stack, "fetch_snapshot_trace", fake_fetch):
+                runner.run(cfg, "S01", quiet=True, overrides={"snapshot_trace": True})
+            meta = json.loads((self.run_dir(cfg) / "run.json").read_text(encoding="utf-8"))
+        # attempt 1: before 900, after 950 (not stable); attempt 2: before 950, after 950 (stable)
+        self.assertEqual(len(fetched), 2)
+        self.assertEqual(meta["snapshot_trace"]["fetch_attempts"], 2)
+        self.assertTrue(meta["snapshot_trace"]["stable"])
+        self.assertEqual(meta["snapshot_trace"]["final_status"]["snapshot_trace_rows_written"], 950)
+        self.assertEqual(meta["provenance"]["snapshot_trace"]["rows_written"]["snapshot_trace"], 950)
+        self.assertEqual(meta["provenance"]["snapshot_trace"]["source"], provenance.TRACE_COUNTER_SOURCE_FINAL)
 
     def test_a_failing_status_read_does_not_stop_the_fetch_and_leaves_the_last_sample_to_provenance(self):
         def broken(cfg_):

@@ -5612,6 +5612,128 @@ class TraceRecordTests(unittest.TestCase):
             self.assertIsNone(rec["rows_dropped"]["kcp_sample"])
 
 
+class TraceTailCheckTests(unittest.TestCase):
+    """provenance.trace_tail_check / trace_record / trace_problems: rows the copy lost at the end."""
+
+    @staticmethod
+    def _csv(rows: int, partial: bool = False) -> bytes:
+        return b"tick,seq\n" + b"1,1\n" * rows + (b"1,2" if partial else b"")
+
+    def _copy(self, d, main=None, delivery=None, kcp=None):
+        """Write the files a fetch copied; returns (dest, fetch) in the shape of stack.fetch_snapshot_trace."""
+        dest = Path(d) / "server" / MAIN
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        files = {}
+        for name, data in ((MAIN, main), (DELIVERY, delivery), (KCP, kcp)):
+            if data is None:
+                files[name] = {"copied": False, "bytes": None, "error": "missing"}
+            else:
+                (dest.parent / name).write_bytes(data)
+                files[name] = {"copied": True, "bytes": len(data), "error": None}
+        return dest, dict(_fetch(), files=files)
+
+    def test_rows_are_the_complete_data_lines_after_the_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(5), delivery=self._csv(0), kcp=b"")
+            check = provenance.trace_tail_check(dest, fetch, OK_STATUS)
+        self.assertEqual({k: v["rows_in_file"] for k, v in check.items()},
+                         {"snapshot_trace": 5, "snapshot_delivery": 0, "kcp_sample": 0})
+        self.assertEqual({k: v["rows_written"] for k, v in check.items()},
+                         {"snapshot_trace": 5000, "snapshot_delivery": 4000, "kcp_sample": 300})
+        self.assertEqual({k: v["file"] for k, v in check.items()}, {"snapshot_trace": MAIN, "snapshot_delivery": DELIVERY,
+                                                                    "kcp_sample": KCP})
+
+    def test_a_file_with_at_least_the_written_rows_and_a_complete_last_line_is_consistent(self):
+        with tempfile.TemporaryDirectory() as d:
+            # More rows in the file than the counter says is fine: rows_written is bumped after the flush.
+            dest, fetch = self._copy(d, main=self._csv(12), delivery=self._csv(4), kcp=self._csv(3))
+            check = provenance.trace_tail_check(dest, fetch, dict(OK_STATUS, snapshot_trace_rows_written=10,
+                                                                  snapshot_delivery_rows_written=4,
+                                                                  kcp_sample_rows_written=3))
+        self.assertTrue(all(entry["consistent"] and entry["complete_last_line"] for entry in check.values()), check)
+
+    def test_a_file_short_of_the_written_rows_or_ending_on_a_partial_line_is_inconsistent(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(9), delivery=self._csv(4, partial=True), kcp=self._csv(3))
+            check = provenance.trace_tail_check(dest, fetch, dict(OK_STATUS, snapshot_trace_rows_written=10,
+                                                                  snapshot_delivery_rows_written=4,
+                                                                  kcp_sample_rows_written=3))
+        self.assertFalse(check["snapshot_trace"]["consistent"])
+        self.assertTrue(check["snapshot_trace"]["complete_last_line"])
+        self.assertFalse(check["snapshot_delivery"]["consistent"])
+        self.assertFalse(check["snapshot_delivery"]["complete_last_line"])
+        self.assertTrue(check["kcp_sample"]["consistent"])
+
+    def test_unknown_counters_leave_rows_written_none_and_judge_only_the_last_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(3), delivery=self._csv(2, partial=True))
+            for counters in (None, {}, "x"):
+                check = provenance.trace_tail_check(dest, fetch, counters)
+                self.assertIsNone(check["snapshot_trace"]["rows_written"], counters)
+                self.assertTrue(check["snapshot_trace"]["consistent"], counters)
+                self.assertFalse(check["snapshot_delivery"]["consistent"], counters)
+
+    def test_an_off_sibling_and_a_file_that_was_not_copied_have_no_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(3), delivery=self._csv(1))
+            off = dict(OK_STATUS, snapshot_delivery_rows_written=-1, kcp_sample_rows_written=-1)
+            self.assertEqual(list(provenance.trace_tail_check(dest, fetch, off)), ["snapshot_trace"])
+            # delivery is on but its file was not copied: no entry either (the manifest check names it)
+            fetch["files"][DELIVERY] = {"copied": False, "bytes": None, "error": "missing"}
+            self.assertEqual(list(provenance.trace_tail_check(dest, fetch, OK_STATUS)), ["snapshot_trace"])
+
+    def test_the_block_carries_the_tail_check_the_attempts_and_the_rows_missing(self):
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 4990, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": False},
+                "snapshot_delivery": {"file": DELIVERY, "rows_in_file": 4001, "complete_last_line": True,
+                                      "rows_written": 4000, "consistent": True}}
+        with tempfile.TemporaryDirectory() as d:
+            rec = provenance.trace_record(Path(d), dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                        fetch_attempts=3, stable=False))
+        self.assertEqual(rec["tail_check"], tail)
+        self.assertEqual((rec["fetch_attempts"], rec["stable"]), (3, False))
+        self.assertEqual(rec["rows_missing_tail"], {"snapshot_trace": 10, "snapshot_delivery": 0, "kcp_sample": None})
+
+    def test_a_record_without_a_tail_check_has_no_tail_keys_and_no_new_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d))
+            block = json.loads((run / "run.json").read_text(encoding="utf-8"))["provenance"]["snapshot_trace"]
+            self.assertNotIn("tail_check", block)
+            self.assertNotIn("rows_missing_tail", block)
+            self.assertEqual(_verify(run, sc), [])
+
+    def test_missing_rows_make_the_provenance_inconclusive_and_name_the_count(self):
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 4990, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": False}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            problems = _trace_problems(run, sc)
+            res = analyze.check_provenance(analyze.load_evidence(run), {})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("snapshot_trace file holds 4990 complete rows but the writer had written 5000 when the copy ended "
+                      "(10 rows missing at the end)", problems[0])
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE)
+
+    def test_a_partial_last_row_is_a_problem(self):
+        tail = {"kcp_sample": {"file": KCP, "rows_in_file": 300, "complete_last_line": False, "rows_written": 300,
+                               "consistent": False}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            problems = _trace_problems(run, sc)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("kcp_sample file ends with a partial row", problems[0])
+
+    def test_an_unstable_copy_whose_files_are_consistent_is_not_a_problem(self):
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 5003, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": True}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            self.assertEqual(_verify(run, sc), [])
+
+
 class TraceVerifyTests(unittest.TestCase):
     def test_a_complete_trace_record_has_no_problem(self):
         with tempfile.TemporaryDirectory() as d:
