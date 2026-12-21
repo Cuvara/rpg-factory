@@ -768,17 +768,52 @@ class ScratchIsolationTests(unittest.TestCase):
             for bad in ("rpg-", "rpg", ""):
                 self.assertEqual(stack.scratch_containers(self._cfg(d, container_prefix=bad)), {}, bad)
 
-    def test_actions_on_a_non_scratch_container_are_refused(self):
+    def test_actions_target_only_the_scratch_project_container_whatever_names_are_configured(self):
         from unittest import mock
         from lab import stack
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl") as wsl:
+        cid = "e5" * 32
+        calls = []
+
+        def wsl(distro, command, timeout=600, check=False):
+            calls.append(command)
+            if command.startswith("docker ps --all --quiet"):
+                return __import__("subprocess").CompletedProcess([], 0, cid + "\n", "")
+            return __import__("subprocess").CompletedProcess([], 0, "", "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl", wsl):
             cfg = self._cfg(d, gameserver_container="rpg-gameserver", redis_container="rpg-redis")
-            for fn in (stack.restart_gameserver, stack.down, stack.docker_stats,
-                       lambda c: stack.redis_cli(c, "ping"),
-                       lambda c: stack.fetch_snapshot_trace(c, Path(d) / "t.csv")):
-                with self.assertRaises(stack.StackError):
+            stack.restart_gameserver(cfg)
+            stack.docker_stats(cfg)
+            stack.redis_cli(cfg, "ping")
+            stack.fetch_snapshot_trace(cfg, Path(d) / "t.csv")
+            # stack.sh down still refuses a misconfigured prefix before it runs anything.
+            with self.assertRaises(stack.StackError):
+                stack.down(cfg)
+        lookups = [c for c in calls if c.startswith("docker ps --all --quiet")]
+        self.assertTrue(lookups)
+        self.assertTrue(all("--filter label=com.docker.compose.project=rpg-mmo-scratch --filter "
+                            "label=com.docker.compose.service=" in c for c in lookups))
+        actions = [c for c in calls if c not in lookups]
+        self.assertEqual(len(actions), 6)           # restart, stats, redis-cli, three exec cat
+        for command in actions:
+            self.assertNotIn("rpg-gameserver", command)
+            self.assertNotIn("rpg-redis", command)
+            self.assertTrue(command.startswith("docker ") and cid in command.split(), command)
+
+    def test_an_absent_scratch_container_refuses_an_action_and_runs_nothing_against_a_name(self):
+        from unittest import mock
+        from lab import stack
+        empty = __import__("subprocess").CompletedProcess([], 0, "", "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl", return_value=empty) as wsl:
+            cfg = self._cfg(d)
+            for fn in (stack.restart_gameserver, lambda c: stack.fetch_snapshot_trace(c, Path(d) / "t.csv")):
+                with self.assertRaisesRegex(stack.StackError, "no container of service gameserver-dotnet in compose "
+                                                              "project rpg-mmo-scratch"):
                     fn(cfg)
-            wsl.assert_not_called()
+            self.assertEqual(stack.redis_cli(cfg, "ping"), [])
+            self.assertIsNone(stack.docker_stats(cfg))
+            commands = [call.args[1] for call in wsl.call_args_list]
+        self.assertTrue(commands)
+        self.assertTrue(all(c.startswith("docker ps --all --quiet") for c in commands), commands)
 
     def test_clear_session_keys_deletes_only_session_keys_of_the_scratch_redis(self):
         from unittest import mock
@@ -793,11 +828,22 @@ class ScratchIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(stack, "redis_cli", side_effect=fake):
             self.assertEqual(stack.clear_session_keys(self._cfg(d)), 2)
         self.assertEqual(calls[1], "del session:aaaa-1 session:bbbb-2")
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl") as wsl:
-            cfg = self._cfg(d, redis_container="rpg-redis")
-            with self.assertRaises(stack.StackError):
-                stack.clear_session_keys(cfg)          # the normal backend's Redis is never touched
-            wsl.assert_not_called()
+        # The normal backend's Redis is never touched: only the scratch project's Redis, by its ID, whatever name is
+        # configured.
+        subprocess = __import__("subprocess")
+        rid = "f6" * 32
+        seen = []
+
+        def wsl(distro, command, timeout=600, check=False):
+            seen.append(command)
+            if "label=com.docker.compose.service=redis" in command:
+                return subprocess.CompletedProcess([], 0, rid + "\n", "")
+            return subprocess.CompletedProcess([], 0, "session:aaaa-1\n" if "--scan" in command else "", "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(stack.util, "wsl", wsl):
+            self.assertEqual(stack.clear_session_keys(self._cfg(d, redis_container="rpg-redis")), 1)
+        execs = [c for c in seen if c.startswith("docker exec")]
+        self.assertEqual(len(execs), 2)
+        self.assertTrue(all(c.startswith(f"docker exec {rid} ") and "rpg-redis" not in c for c in execs), execs)
 
     def test_wsl_keepalive_holds_a_wsl_session_and_ends_it(self):
         from unittest import mock
@@ -2606,13 +2652,17 @@ class ImageRevisionTests(unittest.TestCase):
     def test_image_revision_reads_the_label(self):
         from unittest import mock
         from lab import stack
+        cid = "0a" * 32
         with tempfile.TemporaryDirectory() as d:
             cfg = self._cfg(d)
             for out, want in ((self.SHA + "\n", self.SHA), ("<no value>\n", None), ("", None)):
                 done = __import__("subprocess").CompletedProcess([], 0, out, "")
-                with mock.patch.object(stack.util, "wsl", return_value=done) as wsl:
+                found = __import__("subprocess").CompletedProcess([], 0, cid + "\n", "")
+                with mock.patch.object(stack.util, "wsl",
+                                       side_effect=lambda distro, command, **kw: found if "docker ps" in command else done) as wsl:
                     self.assertEqual(stack.image_revision(cfg), want)
                 self.assertIn("org.opencontainers.image.revision", wsl.call_args[0][1])
+                self.assertTrue(wsl.call_args[0][1].endswith(" " + cid))
 
     def _status(self, d, **server):
         run = _run_dir(Path(d))
@@ -5817,6 +5867,189 @@ class TraceRecordTests(unittest.TestCase):
             rec = provenance.trace_record(Path(d), _fetch())
             self.assertIsNone(rec["rows_dropped"]["snapshot_trace"])
             self.assertIsNone(rec["rows_dropped"]["kcp_sample"])
+
+
+class TraceTailCheckTests(unittest.TestCase):
+    """provenance.trace_tail_check / trace_record / trace_problems: rows the copy lost at the end."""
+
+    @staticmethod
+    def _csv(rows: int, partial: bool = False) -> bytes:
+        return b"tick,seq\n" + b"1,1\n" * rows + (b"1,2" if partial else b"")
+
+    def _copy(self, d, main=None, delivery=None, kcp=None):
+        """Write the files a fetch copied; returns (dest, fetch) in the shape of stack.fetch_snapshot_trace."""
+        dest = Path(d) / "server" / MAIN
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        files = {}
+        for name, data in ((MAIN, main), (DELIVERY, delivery), (KCP, kcp)):
+            if data is None:
+                files[name] = {"copied": False, "bytes": None, "error": "missing"}
+            else:
+                (dest.parent / name).write_bytes(data)
+                files[name] = {"copied": True, "bytes": len(data), "error": None}
+        return dest, dict(_fetch(), files=files)
+
+    def test_rows_are_the_complete_data_lines_after_the_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(5), delivery=self._csv(0), kcp=b"")
+            check = provenance.trace_tail_check(dest, fetch, OK_STATUS)
+        self.assertEqual({k: v["rows_in_file"] for k, v in check.items()},
+                         {"snapshot_trace": 5, "snapshot_delivery": 0, "kcp_sample": 0})
+        self.assertEqual({k: v["rows_written"] for k, v in check.items()},
+                         {"snapshot_trace": 5000, "snapshot_delivery": 4000, "kcp_sample": 300})
+        self.assertEqual({k: v["file"] for k, v in check.items()}, {"snapshot_trace": MAIN, "snapshot_delivery": DELIVERY,
+                                                                    "kcp_sample": KCP})
+
+    def test_a_file_with_at_least_the_written_rows_and_a_complete_last_line_is_consistent(self):
+        with tempfile.TemporaryDirectory() as d:
+            # More rows in the file than the counter says is fine: rows_written is bumped after the flush.
+            dest, fetch = self._copy(d, main=self._csv(12), delivery=self._csv(4), kcp=self._csv(3))
+            check = provenance.trace_tail_check(dest, fetch, dict(OK_STATUS, snapshot_trace_rows_written=10,
+                                                                  snapshot_delivery_rows_written=4,
+                                                                  kcp_sample_rows_written=3))
+        self.assertTrue(all(entry["consistent"] and entry["complete_last_line"] for entry in check.values()), check)
+
+    def test_a_file_short_of_the_written_rows_or_ending_on_a_partial_line_is_inconsistent(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(9), delivery=self._csv(4, partial=True), kcp=self._csv(3))
+            check = provenance.trace_tail_check(dest, fetch, dict(OK_STATUS, snapshot_trace_rows_written=10,
+                                                                  snapshot_delivery_rows_written=4,
+                                                                  kcp_sample_rows_written=3))
+        self.assertFalse(check["snapshot_trace"]["consistent"])
+        self.assertTrue(check["snapshot_trace"]["complete_last_line"])
+        self.assertFalse(check["snapshot_delivery"]["consistent"])
+        self.assertFalse(check["snapshot_delivery"]["complete_last_line"])
+        self.assertTrue(check["kcp_sample"]["consistent"])
+
+    def test_unknown_counters_leave_rows_written_none_and_judge_only_the_last_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(3), delivery=self._csv(2, partial=True))
+            for counters in (None, {}, "x"):
+                check = provenance.trace_tail_check(dest, fetch, counters)
+                self.assertIsNone(check["snapshot_trace"]["rows_written"], counters)
+                self.assertTrue(check["snapshot_trace"]["consistent"], counters)
+                self.assertFalse(check["snapshot_delivery"]["consistent"], counters)
+
+    def test_an_off_sibling_and_a_file_that_was_not_copied_have_no_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest, fetch = self._copy(d, main=self._csv(3), delivery=self._csv(1))
+            off = dict(OK_STATUS, snapshot_delivery_rows_written=-1, kcp_sample_rows_written=-1)
+            self.assertEqual(list(provenance.trace_tail_check(dest, fetch, off)), ["snapshot_trace"])
+            # delivery is on but its file was not copied: no entry either (the manifest check names it)
+            fetch["files"][DELIVERY] = {"copied": False, "bytes": None, "error": "missing"}
+            self.assertEqual(list(provenance.trace_tail_check(dest, fetch, OK_STATUS)), ["snapshot_trace"])
+
+    def test_the_block_carries_the_tail_check_the_attempts_and_the_rows_missing(self):
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 4990, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": False},
+                "snapshot_delivery": {"file": DELIVERY, "rows_in_file": 4001, "complete_last_line": True,
+                                      "rows_written": 4000, "consistent": True}}
+        with tempfile.TemporaryDirectory() as d:
+            rec = provenance.trace_record(Path(d), dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                        fetch_attempts=3, stable=False))
+        self.assertEqual(rec["tail_check"], tail)
+        self.assertEqual((rec["fetch_attempts"], rec["stable"]), (3, False))
+        self.assertEqual(rec["rows_missing_tail"], {"snapshot_trace": 10, "snapshot_delivery": 0, "kcp_sample": None})
+
+    def test_a_record_without_a_tail_check_has_no_tail_keys_and_no_new_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d))
+            block = json.loads((run / "run.json").read_text(encoding="utf-8"))["provenance"]["snapshot_trace"]
+            self.assertNotIn("tail_check", block)
+            self.assertNotIn("rows_missing_tail", block)
+            self.assertEqual(_verify(run, sc), [])
+
+    def test_missing_rows_make_the_provenance_inconclusive_and_name_the_count(self):
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 4990, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": False}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            problems = _trace_problems(run, sc)
+            res = analyze.check_provenance(analyze.load_evidence(run), {})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("snapshot_trace file holds 4990 complete rows but the writer had written 5000 when the copy ended "
+                      "(10 rows missing at the end)", problems[0])
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE)
+
+    def test_a_partial_last_row_is_a_problem(self):
+        tail = {"kcp_sample": {"file": KCP, "rows_in_file": 300, "complete_last_line": False, "rows_written": 300,
+                               "consistent": False}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            problems = _trace_problems(run, sc)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("kcp_sample file ends with a partial row", problems[0])
+
+    def test_an_unstable_copy_whose_files_are_consistent_is_not_a_problem(self):
+        # A record from before the quiet-phase fetch (no rows_moved_during_copy) is judged as before.
+        tail = {"snapshot_trace": {"file": MAIN, "rows_in_file": 5003, "complete_last_line": True, "rows_written": 5000,
+                                   "consistent": True}}
+        with tempfile.TemporaryDirectory() as d:
+            run, sc = _trace_run_dir(Path(d), fetch=dict(_fetch(), final_status=OK_STATUS, tail_check=tail,
+                                                         fetch_attempts=3, stable=False))
+            self.assertEqual(_verify(run, sc), [])
+
+    QUIET = {"quiet": True, "quiet_polls": 1, "sizes_before": {MAIN: 100}, "sizes_after": {MAIN: 100},
+             "rows_moved_during_copy": {"snapshot_trace": 0, "snapshot_delivery": 0, "kcp_sample": 0},
+             "unstable_reasons": []}
+    TAIL = {"snapshot_trace": {"file": MAIN, "rows_in_file": 5000, "complete_last_line": True, "rows_written": 5000,
+                               "consistent": True}}
+
+    def test_a_stable_quiet_phase_copy_carries_its_record_and_is_not_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            fetch = dict(_fetch(), final_status=OK_STATUS, tail_check=self.TAIL, fetch_attempts=1, stable=True, **self.QUIET)
+            run, sc = _trace_run_dir(Path(d), fetch=fetch)
+            self.assertEqual(_verify(run, sc), [])
+            block = json.loads((run / "run.json").read_text(encoding="utf-8"))["provenance"]["snapshot_trace"]
+        for key, value in self.QUIET.items():
+            self.assertEqual(block[key], value, key)
+        self.assertEqual(block["rows_dropped"], {"snapshot_trace": 0, "snapshot_delivery": 0, "kcp_sample": 0})
+
+    def test_a_quiet_phase_copy_that_never_stood_still_is_inconclusive_and_names_the_row_delta(self):
+        moved = dict(self.QUIET, quiet=False, quiet_polls=8,
+                     rows_moved_during_copy={"snapshot_trace": 12, "snapshot_delivery": 0, "kcp_sample": 1},
+                     unstable_reasons=["the writers did not go quiet within 8 polls 0.5 s apart",
+                                       "the writer counters moved across the copy"])
+        with tempfile.TemporaryDirectory() as d:
+            fetch = dict(_fetch(), final_status=OK_STATUS, tail_check=self.TAIL, fetch_attempts=3, stable=False, **moved)
+            run, sc = _trace_run_dir(Path(d), fetch=fetch)
+            problems = _trace_problems(run, sc)
+            res = analyze.check_provenance(analyze.load_evidence(run), {})
+        self.assertEqual(len(problems), 1, problems)
+        for part in ("provenance.snapshot_trace: the writers were still writing", "snapshot_trace: +12 rows across the copy",
+                     "kcp_sample: +1 rows across the copy", "did not go quiet within 8 polls",
+                     "the trace is not a consistent cut"):
+            self.assertIn(part, problems[0])
+        self.assertNotIn("snapshot_delivery:", problems[0])
+        self.assertEqual(res["status"], analyze.INCONCLUSIVE)
+
+    def test_an_unstable_quiet_phase_copy_without_a_known_delta_still_is_a_problem(self):
+        unknown = dict(self.QUIET, quiet=False, rows_moved_during_copy={"snapshot_trace": None, "snapshot_delivery": None,
+                                                                          "kcp_sample": None},
+                       unstable_reasons=["the writer counters could not be read"])
+        with tempfile.TemporaryDirectory() as d:
+            fetch = dict(_fetch(), final_status=OK_STATUS, tail_check=self.TAIL, fetch_attempts=1, stable=False, **unknown)
+            run, sc = _trace_run_dir(Path(d), fetch=fetch)
+            problems = _trace_problems(run, sc)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("(the writer counters could not be read): the trace is not a consistent cut", problems[0])
+
+    def test_a_missing_main_file_adds_no_consistent_cut_problem(self):
+        block = {"rows_written": dict.fromkeys(("snapshot_trace", "snapshot_delivery", "kcp_sample"), 1),
+                 "rows_dropped": dict.fromkeys(("snapshot_trace", "snapshot_delivery", "kcp_sample"), 0),
+                 "files": {}, "missing": [MAIN], "stable": False, "rows_moved_during_copy": {"snapshot_trace": 3}}
+        recorded = {f"server/{DELIVERY}", f"server/{KCP}"}
+        self.assertEqual(provenance.trace_problems(block, recorded), [])
+        self.assertEqual(len(provenance.trace_problems(dict(block, missing=[]), recorded)), 1)
+
+    def test_rows_moved_is_the_written_delta_per_writer(self):
+        before = {"snapshot_trace_rows_written": 10, "snapshot_delivery_rows_written": -1, "kcp_sample_rows_written": 4}
+        after = {"snapshot_trace_rows_written": 13, "snapshot_delivery_rows_written": -1, "kcp_sample_rows_written": True}
+        self.assertEqual(provenance.rows_moved(before, after), {"snapshot_trace": 3, "snapshot_delivery": 0, "kcp_sample": None})
+        self.assertEqual(provenance.rows_moved(None, after), dict.fromkeys(("snapshot_trace", "snapshot_delivery",
+                                                                           "kcp_sample")))
 
 
 class TraceVerifyTests(unittest.TestCase):

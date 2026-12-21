@@ -5,6 +5,9 @@ Isolation rules (each one a past or likely incident):
   image tags) is ever started, restarted or stopped. The default stack (`rpg-*`) a developer is
   playing on is never touched; a port held by anything that is not a `rpgs-*` container is a
   conflict the lab reports instead of fighting.
+- A docker command that acts on one container (exec, stop, inspect, rm, restart, stats) addresses the
+  container ID resolved from the compose project and service labels (`scratch_container_id`), never a
+  name: exactly one container must match, else the command is refused.
 - Scenario server settings travel through `STACK_SCRATCH_EXTRA_ENV` (an env file appended last to
   `.env.scratch`), never through exported variables: a Windows docker shim would drop them.
 - A healthy stack whose settings are unchanged is reused; a settings change recreates only the
@@ -147,6 +150,58 @@ def is_scratch_name(cfg: LabConfig, name: str) -> bool:
 def assert_scratch_name(cfg: LabConfig, name: str) -> None:
     if not is_scratch_name(cfg, name):
         raise StackError(f"refusing to act on container '{name}': only {SCRATCH_PREFIX}* (the scratch stack) is ours")
+
+
+COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
+COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
+# The compose services of the scratch stack (rpg-mmo-server backend/deploy/docker-compose.yml). Every docker command
+# that acts on one container addresses the container ID these resolve to (scratch_container_id), never a container
+# name: a name is looked up again by docker at each command, and a prefix says nothing about who owns the container.
+GAMESERVER_SERVICE = "gameserver-dotnet"   # native.SERVICE
+REDIS_SERVICE = "redis"
+GATEWAY_SERVICE = "gateway"
+_CONTAINER_ID = re.compile(r"[0-9a-f]{12,64}")
+
+
+class ContainerLookupError(StackError):
+    """`docker ps` itself could not run or failed: no container was resolved. A probe (redis_cli) treats it as a failed
+    probe; every action stops on it like on any StackError."""
+
+
+def scratch_container_id(cfg: LabConfig, service: str, *, action: str, missing_ok: bool = False,
+                         shell=None) -> str | None:
+    """The ID of the one container of compose service `service` in the scratch project (rpg-mmo-scratch).
+
+    One read-only `docker ps` filtered on the compose project and service labels, in WSL or on the stack host
+    (`shell(command, timeout)` replaces remote.shell for a caller with its own runner, e.g. netem). Exactly one ID ->
+    it is returned; none -> StackError, or None with `missing_ok`; two or more -> StackError, always; a failed
+    docker ps -> ContainerLookupError. `action` completes the refusal ("refusing to <action>"). Resolve right before
+    the command that uses the ID and never keep it across a compose recreate or a restart."""
+    from . import native
+    where = f"service {service} in compose project {native.SCRATCH_PROJECT}"
+    command = (f"docker ps --all --quiet --no-trunc --filter label={COMPOSE_PROJECT_LABEL}={native.SCRATCH_PROJECT} "
+               f"--filter label={COMPOSE_SERVICE_LABEL}={service}")
+    run = shell or (lambda text, timeout: remote.shell(cfg, text, timeout=timeout))
+    try:
+        res = run(command, 60)
+    except (remote.RemoteError, OSError, subprocess.SubprocessError) as exc:
+        raise ContainerLookupError(f"cannot list the containers of {where}; refusing to {action}: "
+                                   f"{remote.redact(cfg, str(exc))}") from exc
+    if res.returncode != 0:
+        raise ContainerLookupError(f"cannot list the containers of {where} (exit {res.returncode}: "
+                                   f"{remote.redact(cfg, (res.stderr or res.stdout or '').strip()[:200])}); "
+                                   f"refusing to {action}")
+    ids = (res.stdout or "").split()
+    if any(not _CONTAINER_ID.fullmatch(cid) for cid in ids):
+        raise StackError(f"unexpected docker ps output for {where} "
+                         f"('{remote.redact(cfg, (res.stdout or '').strip()[:120])}'); refusing to {action}")
+    if len(ids) > 1:
+        raise StackError(f"{len(ids)} containers of {where}, expected one; refusing to {action}")
+    if not ids:
+        if missing_ok:
+            return None
+        raise StackError(f"no container of {where}; refusing to {action}")
+    return ids[0]
 
 
 def _port_open(port: int, host: str = "127.0.0.1") -> bool:
@@ -407,29 +462,28 @@ def _file_result(cfg: LabConfig, local: Path, error: str | None) -> dict:
     return {"copied": True, "bytes": local.stat().st_size, "error": None}
 
 
-def _exec_error(container: str, container_path: str, res) -> str:
+def _exec_error(cfg: LabConfig, cid: str, container_path: str, res) -> str:
     detail = (res.stderr or res.stdout).strip()[:200]
-    return f"{container_path} is not in {container} (exit {res.returncode}: {detail})"
+    return f"{container_path} is not in {cfg.gameserver_container} ({cid[:12]}) (exit {res.returncode}: {detail})"
 
 
-def _fetch_file_local(cfg: LabConfig, container_path: str, local: Path) -> dict:
-    """`docker exec cat` into `local` (a WSL path of this PC) through the local WSL distro."""
-    res = remote.shell(cfg, f"docker exec {cfg.gameserver_container} cat {shlex.quote(container_path)} "
+def _fetch_file_local(cfg: LabConfig, cid: str, container_path: str, local: Path) -> dict:
+    """`docker exec <ID> cat` into `local` (a WSL path of this PC) through the local WSL distro."""
+    res = remote.shell(cfg, f"docker exec {cid} cat {shlex.quote(container_path)} "
                             f"> '{util.to_wsl_path(local)}'", timeout=300)
-    return _file_result(cfg, local, None if res.returncode == 0 else _exec_error(cfg.gameserver_container, container_path, res))
+    return _file_result(cfg, local, None if res.returncode == 0 else _exec_error(cfg, cid, container_path, res))
 
 
-def _fetch_file_exec_external(cfg: LabConfig, container_path: str, local: Path) -> dict:
-    """`docker exec cat` into a temporary file on the stack host (docker cp cannot read the container's tmpfs),
+def _fetch_file_exec_external(cfg: LabConfig, cid: str, container_path: str, local: Path) -> dict:
+    """`docker exec <ID> cat` into a temporary file on the stack host (docker cp cannot read the container's tmpfs),
     scp it to `local`, remove the temporary file."""
     tmp_path = f"/tmp/testlab-trace-{uuid.uuid4().hex[:12]}.csv"
     tmp = shlex.quote(tmp_path)
     error = None
     try:
-        res = remote.shell(cfg, f"docker exec {cfg.gameserver_container} cat {shlex.quote(container_path)} > {tmp}",
-                           timeout=300)
+        res = remote.shell(cfg, f"docker exec {cid} cat {shlex.quote(container_path)} > {tmp}", timeout=300)
         if res.returncode != 0:
-            error = _exec_error(cfg.gameserver_container, container_path, res)
+            error = _exec_error(cfg, cid, container_path, res)
         else:
             remote.copy_from(cfg, tmp_path, local, timeout=300)
     except remote.RemoteError as exc:
@@ -442,8 +496,8 @@ def _fetch_file_exec_external(cfg: LabConfig, container_path: str, local: Path) 
     return _file_result(cfg, local, error)
 
 
-def _fetch_file_bind(cfg: LabConfig, container_path: str, local: Path) -> dict:
-    """scp straight from the bind-mounted host directory: no docker involved, no size limit."""
+def _fetch_file_bind(cfg: LabConfig, cid: str | None, container_path: str, local: Path) -> dict:
+    """scp straight from the bind-mounted host directory: no docker involved, no size limit (`cid` is unused)."""
     error = None
     try:
         remote.copy_from(cfg, _trace_host_path(cfg, container_path), local, timeout=1800)
@@ -457,24 +511,26 @@ def fetch_snapshot_trace(cfg: LabConfig, dest: Path, container_path: str | None 
 
     `container_path` is the GAMESERVER_SNAPSHOT_TRACE the server ran with (None: the tmpfs default). A path under
     /trace was bind-mounted from the stack host and is read there; any other is read inside the container with
-    `docker exec cat`. Native: the host file. Never `docker cp`: it cannot read a tmpfs.
+    `docker exec <ID> cat`, the ID resolved once for the three files (scratch_container_id: the scratch project's game
+    server, never a name). Native: the host file. Never `docker cp`: it cannot read a tmpfs.
     A file that cannot be copied is listed in `missing` with its error and leaves no partial file; a missing main
     file makes `copied` false (the run is then INCONCLUSIVE). A missing sibling is judged by provenance, which
     knows from the writer counters whether that writer was on."""
     if cfg.native:
         from . import native
         return native.fetch_snapshot_trace(cfg, dest)
-    assert_scratch_name(cfg, cfg.gameserver_container)
     dest.parent.mkdir(parents=True, exist_ok=True)
     path = container_path or SNAPSHOT_TRACE_PATH
     bind = path.startswith(TRACE_MOUNT + "/")
     if bind and not cfg.external:
         raise StackError(f"{path} is a bind-mounted trace path; only an external stack mounts {TRACE_MOUNT}")
+    # The bind path reads a host directory and never touches the container.
+    cid = None if bind else scratch_container_id(cfg, GAMESERVER_SERVICE, action="read the snapshot trace from it")
     fetch_one = _fetch_file_bind if bind else _fetch_file_exec_external if cfg.external else _fetch_file_local
     files = {}
     for suffix in TRACE_SUFFIXES:
         name = dest.name + suffix
-        files[name] = fetch_one(cfg, path + suffix, dest.with_name(name))
+        files[name] = fetch_one(cfg, cid, path + suffix, dest.with_name(name))
     main = files[dest.name]
     result = {"store": "bind" if bind else "tmpfs", "container_path": path, "copied": main["copied"],
               "path": str(dest) if main["copied"] else None, "bytes": main["bytes"],
@@ -482,6 +538,156 @@ def fetch_snapshot_trace(cfg: LabConfig, dest: Path, container_path: str | None 
               "files": files, "missing": [name for name, entry in files.items() if not entry["copied"]]}
     if cfg.external:
         result["host"] = "server"
+    return result
+
+
+# The server's trace writers (rpg-mmo-server backend/gameserver-dotnet/GameServer/Observability/CsvTraceWriter.cs)
+# flush their ring every CsvTraceWriter.FlushIntervalMs = 250 ms (FlushLoop) and add to rows_written only after
+# `_writer.Flush()` returned (FlushPending): rows_written counts rows already in the file.
+TRACE_FLUSH_INTERVAL_S = 0.25
+TRACE_QUIET_WAIT_S = 2 * TRACE_FLUSH_INTERVAL_S    # before the first quiet read: more than one flush cycle
+TRACE_QUIET_POLL_S = 2 * TRACE_FLUSH_INTERVAL_S    # between two quiet reads: at least one whole flush cycle
+TRACE_QUIET_MAX_POLLS = 8
+TRACE_FETCH_MAX_COPIES = 3
+
+
+def _stat_sizes(paths: dict, res) -> dict | None:
+    """{name: bytes, None for an absent file} from `stat -c '%n %s' <paths>`; None when stat could not run.
+    stat prints the files it found and exits 1 when one of them is absent."""
+    by_path = {}
+    for line in (res.stdout or "").splitlines():
+        path, _, size = line.rpartition(" ")
+        if size.isdigit():
+            by_path[path] = int(size)
+    if res.returncode not in (0, 1):
+        return None
+    if res.returncode == 1 and not by_path and "No such file" not in (res.stderr or ""):
+        return None     # the command itself failed (e.g. the container is not running), not a missing file
+    return {name: by_path.get(path) for name, path in paths.items()}
+
+
+def trace_file_sizes(cfg: LabConfig, dest: Path, container_path: str | None = None) -> dict | None:
+    """The size in place of each trace file, keyed like fetch_snapshot_trace's `files` (dest.name + suffix): bytes, or
+    None for a file that does not exist. None when the sizes could not be read (never raises).
+
+    tmpfs: `docker exec <ID> stat` in the scratch game server; bind store: `stat` of the host directory on the stack
+    host; native: the host files."""
+    names = {suffix: dest.name + suffix for suffix in TRACE_SUFFIXES}
+    try:
+        if cfg.native:
+            from . import native
+            sizes = native.trace_sizes(cfg)
+            return {names[suffix]: sizes.get(suffix) for suffix in TRACE_SUFFIXES}
+        path = container_path or SNAPSHOT_TRACE_PATH
+        if path.startswith(TRACE_MOUNT + "/"):
+            if not cfg.external:
+                return None
+            paths = {names[suffix]: _trace_host_path(cfg, path + suffix) for suffix in TRACE_SUFFIXES}
+            prefix = "stat"
+        else:
+            paths = {names[suffix]: path + suffix for suffix in TRACE_SUFFIXES}
+            cid = scratch_container_id(cfg, GAMESERVER_SERVICE, action="read the trace file sizes in it")
+            prefix = f"docker exec {cid} stat"
+        res = remote.shell(cfg, f"{prefix} -c '%n %s' " + " ".join(shlex.quote(p) for p in paths.values()), timeout=60)
+    except (StackError, remote.RemoteError, OSError, subprocess.SubprocessError):
+        return None
+    return _stat_sizes(paths, res)
+
+
+def _bytes_text(value) -> str:
+    return "absent" if value is None else f"{value} B"
+
+
+def fetch_snapshot_trace_consistent(cfg: LabConfig, dest: Path, container_path: str | None = None,
+                                    read_counters=None, *, attempts: int = TRACE_FETCH_MAX_COPIES,
+                                    max_polls: int = TRACE_QUIET_MAX_POLLS) -> dict:
+    """The final trace fetch: `fetch_snapshot_trace` taken while the writers are quiet, checked after the copy.
+
+    The runner calls it after the players have left. The server keeps its writers open (the tmpfs cannot be frozen:
+    stopping the container loses it and `docker pause` blocks `docker exec`), so each attempt:
+    1. Quiet phase: wait TRACE_QUIET_WAIT_S, then read the writer counters (`read_counters`, /status) and the file
+       sizes in place (trace_file_sizes), sleep TRACE_QUIET_POLL_S (more than one flush interval), read both again;
+       quiet when two consecutive reads are equal and known. At most `max_polls` comparisons.
+    2. Copy the three files (fetch_snapshot_trace).
+    3. Read counters and sizes again. The copy moved when the counters or the sizes differ from the quiet read, or a
+       copied file's size differs from its size in place; a moved copy is repeated, each copy after a new quiet
+       phase, up to `attempts` copies in total.
+    The last attempt's result carries `quiet`, `quiet_polls`, `fetch_attempts`, `stable` (copied after a quiet phase,
+    nothing moved, every size known and equal), `final_status` (the counters after the copy), `sizes_before` (the
+    quiet read) / `sizes_after`, `rows_moved_during_copy` per writer (rows_written after the copy minus at the quiet
+    read), `unstable_reasons` and `tail_check` (provenance.trace_tail_check against `final_status`). Provenance grades
+    a copy that is not stable INCONCLUSIVE with the row delta.
+
+    `read_counters` returns the writer counters dict (or None); an exception counts as None. A main file that could
+    not be copied is not retried: the error is not a race."""
+    from . import provenance
+
+    def read():
+        if read_counters is None:
+            return None
+        try:
+            return read_counters()
+        except Exception:  # an unreadable /status must not stop the fetch
+            return None
+
+    def sample() -> dict:
+        return {"counters": read(), "sizes": trace_file_sizes(cfg, dest, container_path)}
+
+    def known(state: dict) -> bool:
+        return state["counters"] is not None and state["sizes"] is not None
+
+    polls_max = max(1, max_polls)
+    result: dict = {}
+    for attempt in range(1, max(1, attempts) + 1):
+        time.sleep(TRACE_QUIET_WAIT_S)
+        quiet_read, quiet, polls = sample(), False, 0
+        while polls < polls_max:
+            time.sleep(TRACE_QUIET_POLL_S)
+            polls += 1
+            current = sample()
+            if known(current) and current == quiet_read:
+                quiet = True
+                break
+            quiet_read = current
+        result = fetch_snapshot_trace(cfg, dest, container_path)
+        after = sample()
+
+        reasons, moved = [], False
+        if not quiet:
+            reasons.append(f"the writers did not go quiet within {polls} polls {TRACE_QUIET_POLL_S:g} s apart")
+        if quiet_read["counters"] is None or after["counters"] is None:
+            reasons.append("the writer counters could not be read")
+        elif after["counters"] != quiet_read["counters"]:
+            moved = True
+            reasons.append("the writer counters moved across the copy")
+        if quiet_read["sizes"] is None or after["sizes"] is None:
+            reasons.append("the trace file sizes in place could not be read")
+        else:
+            changed = [name for name in after["sizes"] if after["sizes"][name] != quiet_read["sizes"].get(name)]
+            if changed:
+                moved = True
+                reasons.append("file sizes in place changed across the copy: " + ", ".join(
+                    f"{name} {_bytes_text(quiet_read['sizes'].get(name))} -> {_bytes_text(after['sizes'][name])}"
+                    for name in changed))
+            local = {name: entry.get("bytes") for name, entry in (result.get("files") or {}).items()}
+            differ = [name for name in local if local[name] != after["sizes"].get(name)]
+            if differ:
+                moved = True
+                reasons.append("a copy differs from the file in place: " + ", ".join(
+                    f"{name} copied {_bytes_text(local[name])}, in place {_bytes_text(after['sizes'].get(name))}"
+                    for name in differ))
+        copied = bool(result.get("copied"))
+        stable = copied and not reasons
+        tail = provenance.trace_tail_check(dest, result, after["counters"]) if copied else {}
+        result.pop("final_status", None)
+        if after["counters"]:
+            result["final_status"] = after["counters"]
+        result.update({"tail_check": tail, "fetch_attempts": attempt, "stable": stable, "quiet": quiet,
+                       "quiet_polls": polls, "sizes_before": quiet_read["sizes"], "sizes_after": after["sizes"],
+                       "rows_moved_during_copy": provenance.rows_moved(quiet_read["counters"], after["counters"]),
+                       "unstable_reasons": reasons})
+        if not copied or stable or not moved:
+            break   # a missing main file is not a race; nothing moved: another copy would read the same bytes
     return result
 
 
@@ -666,9 +872,9 @@ def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> Non
     no hook for another compose file. The lab writes `.testlab-trace.override.yml` (one volume) next to it and
     recreates only the game server with both files, in the scratch project. The server writes its files with
     FileMode.Create and no O_APPEND, so they are removed only while it is stopped. The start is verified with
-    `docker inspect`: a game server without the mount would write to a path that does not exist."""
+    `docker inspect`: a game server without the mount would write to a path that does not exist. Both docker commands
+    address the container ID resolved from the compose labels right before them (the start makes a new container)."""
     from . import native
-    assert_scratch_name(cfg, cfg.gameserver_container)
     deploy = remote_deploy_dir(cfg)
     host_dir = f"{deploy}/{TRACE_HOST_DIR_NAME}"
     qdir = shlex.quote(host_dir)
@@ -692,7 +898,8 @@ def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> Non
                                                                     mount=TRACE_MOUNT))
     except remote.RemoteError as exc:
         raise StackError(f"trace store: cannot write the compose override on the stack host: {exc}") from exc
-    _trace_step(cfg, f"docker stop {cfg.gameserver_container}", f"stopping {cfg.gameserver_container}", 120)
+    cid = scratch_container_id(cfg, GAMESERVER_SERVICE, action="stop it")
+    _trace_step(cfg, f"docker stop {cid}", f"stopping {cfg.gameserver_container}", 120)
     files = " ".join(shlex.quote(f"{host_dir}/{TRACE_BIND_PATH.rsplit('/', 1)[1]}{suffix}") for suffix in TRACE_SUFFIXES)
     _trace_step(cfg, f"rm -f {files}", "removing the trace files of earlier runs", 30)
     # stack.sh adds the TLS overlay (it mounts the pinned certificate into the game server) to the scratch compose
@@ -703,8 +910,10 @@ def _apply_trace_bind(cfg: LabConfig, record: dict, estimate: int | None) -> Non
     up = (f"cd {shlex.quote(deploy)} && docker compose -p {native.SCRATCH_PROJECT} -f docker-compose.yml {tls_files}"
           f"-f {TRACE_OVERRIDE_NAME} --env-file .env.scratch --profile realtime up -d --no-deps --no-build {native.SERVICE}")
     _trace_step(cfg, up, f"starting {native.SERVICE} with the trace mount", 600)
-    inspect = _trace_step(cfg, "docker inspect --format '{{range .Mounts}}{{.Destination}}{{\"\\n\"}}{{end}}' "
-                               + cfg.gameserver_container, "inspecting the mounts", 60)
+    # Compose recreated the container: resolve its new ID before its mounts are read.
+    cid = scratch_container_id(cfg, GAMESERVER_SERVICE, action="inspect it")
+    inspect = _trace_step(cfg, "docker inspect --format '{{range .Mounts}}{{.Destination}}{{\"\\n\"}}{{end}}' " + cid,
+                          "inspecting the mounts", 60)
     if TRACE_MOUNT not in inspect.stdout.split():
         raise StackError(f"trace store: {cfg.gameserver_container} started without a {TRACE_MOUNT} mount "
                          f"(mounts: {' '.join(inspect.stdout.split()) or 'none'})")
@@ -866,10 +1075,10 @@ def ensure_native(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, for
         if stopped:
             record["actions"].append(stopped)
         # No container game server may serve this stack, or hold the ports of the native one.
-        assert_scratch_name(cfg, cfg.gameserver_container)
-        if cfg.gameserver_container in scratch_containers(cfg):
-            remote.shell(cfg, f"docker rm -f {cfg.gameserver_container}", timeout=120)
-            record["actions"].append(f"removed scratch container {cfg.gameserver_container}")
+        cid = scratch_container_id(cfg, GAMESERVER_SERVICE, action="remove it", missing_ok=True)
+        if cid:
+            remote.shell(cfg, f"docker rm -f {cid}", timeout=120)
+            record["actions"].append(f"removed scratch container {cfg.gameserver_container} ({cid[:12]})")
         wait_port_free(cfg.status_port, timeout=60)
         redis_cli(cfg, f"del servers:id:{server_id}")
         redis_cli(cfg, f"srem servers:map:{map_id} {server_id}")
@@ -934,10 +1143,13 @@ def server_head(cfg: LabConfig) -> str | None:
 
 
 def image_revision(cfg: LabConfig) -> str | None:
-    """The org.opencontainers.image.revision label of the image the scratch game server runs."""
-    assert_scratch_name(cfg, cfg.gameserver_container)
-    res = remote.shell(cfg, "docker inspect --format '{{ index .Config.Labels \"" + REVISION_LABEL + "\" }}' "
-                       + cfg.gameserver_container, timeout=60)
+    """The org.opencontainers.image.revision label of the image the scratch game server runs (None when unknown)."""
+    try:
+        cid = scratch_container_id(cfg, GAMESERVER_SERVICE, action="inspect its image label")
+    except StackError:
+        return None
+    res = remote.shell(cfg, "docker inspect --format '{{ index .Config.Labels \"" + REVISION_LABEL + "\" }}' " + cid,
+                       timeout=60)
     out = res.stdout.strip()
     return out if res.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", out) else None
 
@@ -947,8 +1159,8 @@ def restart_gameserver(cfg: LabConfig) -> None:
         from . import native
         native.restart(cfg)
         return
-    assert_scratch_name(cfg, cfg.gameserver_container)
-    res = remote.shell(cfg, f"docker restart {cfg.gameserver_container}", timeout=120)
+    cid = scratch_container_id(cfg, GAMESERVER_SERVICE, action="restart it")
+    res = remote.shell(cfg, f"docker restart {cid}", timeout=120)
     if res.returncode != 0:
         raise StackError(f"docker restart {cfg.gameserver_container} failed: "
                          + remote.redact(cfg, res.stderr.strip()[:300]))
@@ -1014,9 +1226,16 @@ def wait_ready(cfg: LabConfig, map_id: str, timeout: float) -> None:
 
 
 def redis_cli(cfg: LabConfig, args: str) -> list[str]:
-    assert_scratch_name(cfg, cfg.redis_container)
+    """One redis-cli command in the scratch project's Redis; [] when it did not answer (a probe). No Redis container,
+    or a docker ps that failed, is a failed probe; two Redis containers in the scratch project are refused."""
+    try:
+        cid = scratch_container_id(cfg, REDIS_SERVICE, action="run redis-cli in it", missing_ok=True)
+    except ContainerLookupError:
+        return []
+    if cid is None:
+        return []
     res = _probe(cfg,
-                 f"docker exec {cfg.redis_container} sh -c 'redis-cli ${{REDIS_PASSWORD:+-a \"$REDIS_PASSWORD\"}} "
+                 f"docker exec {cid} sh -c 'redis-cli ${{REDIS_PASSWORD:+-a \"$REDIS_PASSWORD\"}} "
                  f"--no-auth-warning {args}'", 30)
     if res.returncode != 0:
         return []
@@ -1040,7 +1259,7 @@ def clear_session_keys(cfg: LabConfig) -> int:
     Redis keeps its data (AOF + volume) between runs and a session lives SessionTTL (1 h) unless its gateway
     connection closes cleanly. A gateway stopped mid-run (a WSL restart, a `stack down`) leaves its sessions
     behind, and the S01 `redis` assertion (one session per user) would count them. A fresh world starts with
-    none; the scratch stack is the lab's alone (the name is checked in `redis_cli`)."""
+    none; the scratch stack is the lab's alone (`redis_cli` addresses the scratch project's Redis by its ID)."""
     keys = [k for k in redis_session_keys(cfg) if _SESSION_KEY.match(k)]
     for i in range(0, len(keys), 50):
         redis_cli(cfg, "del " + " ".join(keys[i:i + 50]))
@@ -1107,11 +1326,14 @@ def server_stats(cfg: LabConfig) -> dict | None:
 
 
 def docker_stats(cfg: LabConfig) -> dict | None:
-    """CPU% and memory of the scratch game server container."""
-    assert_scratch_name(cfg, cfg.gameserver_container)
-    res = remote.shell(cfg,
-                       f"docker stats --no-stream --format '{{{{.CPUPerc}}}}\t{{{{.MemUsage}}}}' {cfg.gameserver_container}",
-                       timeout=30)
+    """CPU% and memory of the scratch game server container (None when it cannot be sampled: a probe never raises)."""
+    try:
+        cid = scratch_container_id(cfg, GAMESERVER_SERVICE, action="sample its stats", missing_ok=True)
+    except StackError:
+        return None
+    if cid is None:
+        return None
+    res = remote.shell(cfg, f"docker stats --no-stream --format '{{{{.CPUPerc}}}}\t{{{{.MemUsage}}}}' {cid}", timeout=30)
     if res.returncode != 0 or "\t" not in res.stdout:
         return None
     cpu, mem = res.stdout.strip().split("\t", 1)

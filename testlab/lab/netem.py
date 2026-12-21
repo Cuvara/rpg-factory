@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -145,18 +146,32 @@ def parse_default_dev(text: str) -> str | None:
 # --------------------------------------------------------------------------- talking to WSL
 
 class Shaper:
-    """Runs the commands for the scratch game server container; nothing else is ever addressed."""
+    """Runs the commands for the scratch game server container; nothing else is ever addressed. The container is the
+    one the scratch project's game server service resolves to (stack.scratch_container_id), looked up afresh by
+    every pid() and addressed by its ID, never by a name."""
 
     def __init__(self, cfg: LabConfig):
         self.cfg = cfg
-        stack.assert_scratch_name(cfg, cfg.gameserver_container)
 
     def _sh(self, cmd: str, timeout: float = 30):
         res = util.wsl(self.cfg.wsl_distro, cmd, timeout=timeout)
         return res.returncode, (res.stdout + res.stderr).strip()
 
+    def _shell(self, cmd: str, timeout: float = 30):
+        """`_sh` in the shape stack.scratch_container_id runs its lookup with (one runner for every command)."""
+        rc, out = self._sh(cmd, timeout)
+        return subprocess.CompletedProcess([], rc, out if rc == 0 else "", "" if rc == 0 else out)
+
     def pid(self) -> int | None:
-        rc, out = self._sh(f"docker inspect -f '{{{{.State.Running}}}} {{{{.State.Pid}}}}' {self.cfg.gameserver_container}")
+        """The host pid of the running scratch game server; None when it has no container or is not running."""
+        try:
+            cid = stack.scratch_container_id(self.cfg, stack.GAMESERVER_SERVICE, action="shape its network",
+                                             missing_ok=True, shell=self._shell)
+        except stack.StackError as exc:
+            raise NetemError(str(exc)) from exc
+        if cid is None:
+            return None
+        rc, out = self._sh(f"docker inspect -f '{{{{.State.Running}}}} {{{{.State.Pid}}}}' {cid}")
         m = re.fullmatch(r"true (\d+)", out.strip()) if rc == 0 else None
         return int(m.group(1)) if m and int(m.group(1)) > 1 else None
 
@@ -245,8 +260,8 @@ class Shaper:
         return {"commands": results, "leftover": left, "verified": not left}
 
     def clean(self) -> dict:
-        """Idempotent full cleanup by container name: resolves the pid afresh. A container that is not
-        running has no namespace and so no qdisc."""
+        """Idempotent full cleanup of the scratch game server: resolves its container and pid afresh. A container
+        that is not running has no namespace and so no qdisc."""
         pid = self.pid()
         if pid is None:
             return {"container_running": False, "verified": True, "leftover": []}
@@ -394,7 +409,7 @@ def start(cfg, sc, d, run_dir, probe, log, stop) -> threading.Thread:
 
 
 def final_cleanup(cfg: LabConfig, run_dir: Path, log) -> dict:
-    """The runner's own last word: clean by container name and record the verdict. Never raises."""
+    """The runner's own last word: clean the scratch game server and record the verdict. Never raises."""
     try:
         rec = Shaper(cfg).clean()
     except Exception as exc:

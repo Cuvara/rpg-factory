@@ -77,40 +77,47 @@ def attribution(cfg: LabConfig) -> dict:
 
 def stack_uptime(cfg: LabConfig) -> list[dict] | None:
     """Per-container state of the scratch game server and gateway on the stack host, for P6 of an external stack
-    (`hostguard.evaluate_stack_uptime`). `docker inspect` is read once; the uptime is computed with the stack host's
-    own clock. None when the host cannot be read."""
-    names = [cfg.gameserver_container, f"{cfg.container_prefix}gateway"]
-    for name in names:
-        stack.assert_scratch_name(cfg, name)
-    fmt = ("{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|"
-           "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.RestartCount}}")
-    command = f"date -u +%s; docker inspect --format '{fmt}' {' '.join(names)} 2>/dev/null; true"
+    (`hostguard.evaluate_stack_uptime`). Each container is the one its compose service resolves to in the scratch
+    project (stack.scratch_container_id); both IDs are read with one `docker inspect`, whose `.Name` names the record,
+    and the uptime is computed with the stack host's own clock. A service without a container is a record with
+    `found` false (named after the configured container name). None when the host or the containers cannot be read."""
+    targets = [(cfg.gameserver_container, stack.GAMESERVER_SERVICE),
+               (f"{cfg.container_prefix}gateway", stack.GATEWAY_SERVICE)]
     try:
-        res = remote.shell(cfg, command, timeout=60)
-    except remote.RemoteError:
-        return None
-    if res.returncode != 0:
-        return None
-    lines = res.stdout.splitlines()
-    try:
-        now = float(lines[0])
-    except (IndexError, ValueError):
+        ids = [stack.scratch_container_id(cfg, service, action="read its state", missing_ok=True) for _, service in targets]
+    except stack.StackError:
         return None
     found = {}
-    for line in lines[1:]:
-        parts = line.strip().split("|")
-        if len(parts) != 5:
-            continue
-        name = parts[0].lstrip("/")
-        started = _parse_docker_time(parts[2])
+    present = [cid for cid in ids if cid]
+    if present:
+        fmt = ("{{.Id}}|{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|"
+               "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.RestartCount}}")
+        command = f"date -u +%s; docker inspect --format '{fmt}' {' '.join(present)} 2>/dev/null; true"
         try:
-            restarts = int(parts[4])
-        except ValueError:
-            restarts = None
-        found[name] = {"name": name, "found": True, "status": parts[1], "health": parts[3],
-                       "restart_count": restarts, "uptime_s": None if started is None else max(0.0, now - started)}
-    return [found.get(name) or {"name": name, "found": False, "status": None, "health": None,
-                                "restart_count": None, "uptime_s": None} for name in names]
+            res = remote.shell(cfg, command, timeout=60)
+        except remote.RemoteError:
+            return None
+        if res.returncode != 0:
+            return None
+        lines = res.stdout.splitlines()
+        try:
+            now = float(lines[0])
+        except (IndexError, ValueError):
+            return None
+        for line in lines[1:]:
+            parts = line.strip().split("|")
+            if len(parts) != 6:
+                continue
+            name = parts[1].lstrip("/")
+            started = _parse_docker_time(parts[3])
+            try:
+                restarts = int(parts[5])
+            except ValueError:
+                restarts = None
+            found[parts[0]] = {"name": name, "found": True, "status": parts[2], "health": parts[4],
+                               "restart_count": restarts, "uptime_s": None if started is None else max(0.0, now - started)}
+    return [found.get(cid) or {"name": name, "found": False, "status": None, "health": None,
+                               "restart_count": None, "uptime_s": None} for (name, _), cid in zip(targets, ids)]
 
 
 def _parse_docker_time(text: str) -> float | None:
@@ -333,7 +340,7 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
             log(f"server runtime: {native.RUNTIME}, {nat.get('kind')} build, exe {str(nat.get('exe_sha256'))[:12]}, "
                 f"pid {nat.get('pid')}")
         else:
-            server_image = provenance.docker_image_id(cfg, cfg.gameserver_container)
+            server_image = provenance.docker_image_id(cfg)
             server_label = {"supported": stack.supports_git_revision(cfg), "revision": stack.image_revision(cfg)}
         mark("stack_ready")
 
@@ -499,20 +506,18 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
             except Exception as exc:  # the record must still be written
                 meta["native_server_log"] = {"copied": False, "error": f"{type(exc).__name__}: {exc}"}
         if sc.get("snapshot_trace") and meta.get("stack"):
-            # One /status read right before the fetch: the writers' counters then include rows dropped after the
-            # probe's last sample (the finish grace). A failed read leaves the last sample to provenance.
+            # One consistent fetch, after the players have left: the writers flush every 250 ms, so the copy waits for
+            # a quiet phase (counters and file sizes unchanged across a flush interval), the counters and sizes are read
+            # again AFTER the copy, a copy that moved is repeated (bounded), and provenance grades a copy that never
+            # stood still INCONCLUSIVE with the row delta. A failed read leaves the last probe sample.
+            def read_counters():
+                return provenance.trace_counters(stack.read_status(cfg))
             try:
-                final_counters = provenance.trace_counters(stack.read_status(cfg))
-            except Exception:  # the fetch must still run
-                final_counters = None
-            try:
-                meta["snapshot_trace"] = stack.fetch_snapshot_trace(cfg, run_dir / "server" / "snapshot-trace.csv",
-                                                                    env.get("GAMESERVER_SNAPSHOT_TRACE"))
+                meta["snapshot_trace"] = stack.fetch_snapshot_trace_consistent(
+                    cfg, run_dir / "server" / "snapshot-trace.csv", env.get("GAMESERVER_SNAPSHOT_TRACE"), read_counters)
                 log(f"snapshot trace: {meta['snapshot_trace']}")
             except Exception as exc:  # the record must still be written
                 meta["snapshot_trace"] = {"copied": False, "error": f"{type(exc).__name__}: {exc}"}
-            if final_counters:
-                meta["snapshot_trace"]["final_status"] = final_counters
         meta["harness_error"] = harness_error
         meta["ended_utc"] = util.utc_stamp()
         try:
