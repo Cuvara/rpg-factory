@@ -14,7 +14,7 @@ new value. This page says where gameplay lives and how authority is enforced, no
 | Projectiles | `Systems/ProjectileLogic.cs` | server entities (ADR-29); first-step rewind only (`RewindTick`, `Gameplay/GameplaySystems.cs:155-158`) | `ProjectilePredictor`, hits never predicted |
 | Lag compensation | `Systems/HitboxHistory.cs` (`MaxRewindMs = 200`, `:38`) | rewind at `render_tick` | sends `render_tick` |
 | Status effects | `Systems/StatusLogic.cs` (permille fixed point; only the final speed scale is float, with `MovementSystem`'s casts, `:138-140`) | stepped in the critical scope | caption only |
-| Inventory / equipment | opcodes `Inventory`..`InventoryChanged` `Shared.GameLogic/Gameplay/GameplayOpcodes.cs:18-33` | `Commands/CommandRouter.cs` (pipeline `OnRequest` to `ExecuteAsync` `:108-236`, slots `TryParseSlot` `:594-603`) | `InventoryService` (no optimistic state) |
+| Inventory / equipment | opcodes `Inventory`..`InventoryChanged` `Shared.GameLogic/Gameplay/GameplayOpcodes.cs:18-33` | `Commands/CommandRouter.cs` (pipeline `OnRequest` to `ExecuteAsync` `:108-236`, slots `TryParseSlot` `:613-622`) | `InventoryService` (no optimistic state) |
 | Loot | content `backend/content/loot.json` (server-only) | `CombatResolver.RollLoot :272`, SplitMix64 `LootRandom` per (seed, tick, victim, i) `CombatResolver.cs:286,343-351` | push 100 |
 | Content | `Shared.GameLogic/Content/*Definition.cs`, `ContentValidation.Validate :46` | `GameServer/Content/ContentLoader.cs` (refuses to boot on invalid content, ADR-19) | `/content` fetch |
 | Enemies / AI | - | `Scaffolding/EnemyAi*.cs`, `EnemyCombatSystems.cs` (scaffolding, `IEcsSystem`s) | snapshots |
@@ -27,7 +27,7 @@ Adding one starts with a design decision, then plumbing here.
 
 1. The client sends **intent**, never an outcome: a direction not a displacement, a target id not a damage
    value, an item id not an inventory state.
-2. Decode with `TryRead`, reject malformed payloads with a typed error (`GameplayErrors.InvalidPayload`, `CommandRouter.cs:202-205`); for input,
+2. Decode with `TryRead`, reject malformed payloads with a typed error (`GameplayErrors.InvalidPayload`, `CommandRouter.cs:221-224`); for input,
    add a value to `Input/InputRejection.cs` with its `RejectionWeight` (Benign / LatencyExplicable / Forged,
    `:237-260`).
 3. Validate on server state in the tick: entity alive, range checked **after** this tick's movement,

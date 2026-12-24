@@ -89,7 +89,7 @@ Use when a load or bench leg shows a regression and the record must say *where* 
 
 - Metrics first, always available: `gameserver.tick.duration`, `gameserver.sim.group.duration`
   (per group), `gameserver.gc.{allocated.bytes,pause.seconds,heap.bytes}`, `gameserver.achieved_tick_hz`
-  (`GameServer/Observability/GameMetrics.cs:720,728,1229,1242,1246,1251,1256`, `/metrics`). Scrape before and after the leg.
+  (`GameServer/Observability/GameMetrics.cs:757,765,1266,1279,1283,1288,1293`, `/metrics`). Scrape before and after the leg.
 - `dotnet-counters monitor -p <pid> System.Runtime` / `dotnet-trace collect -p <pid>` (dev tool
   `dotnet-diagnostics`, optional): run against a **JIT** Release build started directly, not the AOT image -
   NativeAOT exposes only part of EventPipe. A trace is attribution evidence; the number still comes from

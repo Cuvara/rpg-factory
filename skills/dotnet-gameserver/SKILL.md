@@ -59,10 +59,10 @@ knobs, metrics, golden vectors and the AOT warning baseline:
   (`SIM_WORLD_HZ` `:256`, `SIM_BACKGROUND_HZ` `:266`). Snapshots ship at the World rate,
   because the base rate would break the ADR-7 mobile bandwidth budget. `MovementHz` is the value the
   join reply advertises as `tick_rate` - moving movement to another group is a wire change.
-- **ECS world** (`GameServer/World/EcsWorld.cs`). Arch behind one `ReaderWriterLockSlim` (`:211`),
+- **ECS world** (`GameServer/World/EcsWorld.cs`). Arch behind one `ReaderWriterLockSlim` (`:219`),
   because network threads spawn/despawn and enqueue input while the tick runs. API: `ReadAll`
-  (`:1030`), `ReadAllParallel` (`:1177`), `UpdateComponents<TState>` (`:1254`),
-  `UpdateComponentsParallel` (`:1316`, not used by the tick; proves the ADR-12 preconditions).
+  (`:1038`), `ReadAllParallel` (`:1185`), `UpdateComponents<TState>` (`:1262`),
+  `UpdateComponentsParallel` (`:1324`, not used by the tick; proves the ADR-12 preconditions).
   Every write scope applies deferred structural changes on exit. No Arch type reaches SGL.
 - **Shared.GameLogic.** `Shared.GameLogic/Shared.GameLogic.csproj` targets registry fact `sgl-target-frameworks`,
   pins `LangVersion` (fact `sgl-langversion`, Unity 6's C#), disables implicit usings and unsafe code to match the asmdef.
@@ -96,7 +96,7 @@ knobs, metrics, golden vectors and the AOT warning baseline:
 ## Pitfalls
 
 - **Arch's read path writes** (#176). Iterate only queries from `_readQueries`
-  (`EcsWorld.cs:416`); a raw Arch query under the read lock corrupted the enumerator and the heap.
+  (`EcsWorld.cs:424`); a raw Arch query under the read lock corrupted the enumerator and the heap.
 - **Allocations that look harmless:** a capturing lambda, an interpolated rejection string, an
   unguarded debug log on the combat branch (#249, `GameServer.Tests/Bench/TickAllocationBench.cs`).
   The always-on guard covers the snapshot path only, so input/combat changes need the opt-in bench.
