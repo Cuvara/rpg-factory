@@ -48,4 +48,4 @@ Cited detail behind `skills/ui-toolkit-screen/SKILL.md` "Architecture". Paths st
   navigation is a command in the ViewModel, never a side effect of a binding. `ScreenOptions`
   (`UIToolkit/Runtime/Flow/ScreenOptions.cs:26-70`): `Modal`, `DimsBelow`, `CloseOnTapOutside`, `Retain`. Back:
   `BackNavigationSource.BackHandler` (`UIToolkit/Runtime/Input/BackNavigationSource.cs:72`) set to the navigator's
-  `HandleBack` (`UIToolkit/Samples~/LoadingFlow/LoadingFlowSample.cs:544`).
+  `HandleBack` (`UIToolkit/Samples~/LoadingFlow/LoadingFlowSample.cs:485`).
