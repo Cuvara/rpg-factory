@@ -7269,6 +7269,17 @@ refute "gate-merge: no stray line for docs/plans/backlog.md (plan file outside t
 echo s > "$GX/stray.txt"; gi "$GX" add stray.txt; gi "$GX" commit -qm "chore: stray"; gxqa "$GXP" r
 expect "gate-merge: a real stray file still blocks, naming only it" 1 "BLOCKER r: changes outside every task's owned paths: stray.txt$" gate "$GXP" --no-run-checks
 git -C "$GX" worktree remove --force "$TMP/gm-stray-main"
+# a Unity package repo (root package.json with a 'unity' field) keeps its run report under Documentation~/plans/<id>/,
+# the backlog beside it; a repo without that field keeps docs/plans/ and its Documentation~/plans files stay stray
+gm_fixture gm-unity feat/gu main gu r main
+mkdir -p "$GX/Documentation~/plans/gu"; echo r > "$GX/Documentation~/plans/gu/report.md"; echo b > "$GX/Documentation~/plans/backlog.md"
+gi "$GX" add -A; gi "$GX" commit -qm "docs(plans): run report"; gxqa "$GXP" r
+expect "gate-merge: a repo without a package.json 'unity' field: Documentation~/plans/<id>/report.md is stray" 1 "BLOCKER r: changes outside every task's owned paths: .*Documentation~/plans/gu/report.md" gate "$GXP" --no-run-checks
+printf '{"name":"com.example.pkg","version":"1.0.0"}\n' > "$GX/package.json"; echo package.json >> "$GX/.git/info/exclude"
+expect "gate-merge: a package.json without a 'unity' field is not a Unity package: the report stays stray" 1 "BLOCKER r: changes outside every task's owned paths: .*Documentation~/plans/gu/report.md" gate "$GXP" --no-run-checks
+printf '{"name":"com.example.pkg","version":"1.0.0","unity":"6000.0"}\n' > "$GX/package.json"
+expect "gate-merge: a Unity package repo: Documentation~/plans/<id>/report.md and its backlog are not stray" 0 "^Gate: READY_FOR_PR" gate "$GXP" --no-run-checks
+refute "gate-merge: no stray line for Documentation~/plans in a Unity package repo" "changes outside every task's owned paths" gate "$GXP" --no-run-checks
 # the topic merged origin/main while the local main is stale (a main-sync after a fetch): the merged file is not stray;
 # a merge that edits that file beyond the default branch's content still is
 gm_fixture gm-origin feat/go main go r main
@@ -8185,6 +8196,16 @@ ichk "integrator: step 1 prints the integration QA tier command that the integra
 expect "integrator: the integration QA tier command is the workspace tier against the plan base" 0 "^tests/run-all\.sh --workspace-only --base main$" dispatch "$IPL" --phase integrate --runner print
 expect "integrator: without deliver pr the push, PR and CI watch are skipped and the report says so" 0 "^4\. deliver is not pr: skip push, PR creation and CI watch and say so in the report\.$" dispatch "$IPN" --phase integrate --runner print
 refute "integrator: without deliver pr no push or PR command is printed" "git push|gh pr " dispatch "$IPN" --phase integrate --runner print
+# a Unity package (root package.json with a 'unity' field; untracked and excluded so the checkout stays clean) keeps its
+# run report under Documentation~/plans/<id>/; the same plan in a repo without the field keeps docs/plans/<id>/ (above)
+echo package.json >> "$IR/.git/info/exclude"; printf '{"name":"com.example.pkg","unity":"6000.0"}\n' > "$IR/package.json"
+expect "integrator: a Unity package repo drafts the report under Documentation~/plans/<id>/" 0 "^3\. Draft Documentation~/plans/ig-ip/report\.md from templates/pipeline/integrator-report\.md " dispatch "$IPL" --phase integrate --runner print
+expect "integrator: a Unity package repo stages the report under Documentation~/plans/<id>/ (--lock-only)" 0 "^.?.*factory-pipeline\.py.? integrate .*ig-ip\.json.* --lock-only --repo srv --holder integrator -- git add -- Documentation~/plans/ig-ip/report\.md.?$" dispatch "$IPL" --phase integrate --runner print
+expect "integrator: a Unity package repo commits the report under Documentation~/plans/<id>/ (--lock-only)" 0 "^.?.*factory-pipeline\.py.? integrate .*ig-ip\.json.* --lock-only --repo srv --holder integrator -- git commit -m .docs\(plans\): add run report for ig-ip. -- Documentation~/plans/ig-ip/report\.md.?$" dispatch "$IPL" --phase integrate --runner print
+expect "integrator: a Unity package repo opens the PR with the report under Documentation~/plans/<id>/" 0 "gh pr create \.\.\. --body-file Documentation~/plans/ig-ip/report\.md" dispatch "$IPL" --phase integrate --runner print
+expect "integrator: a Unity package repo records the report under Documentation~/plans/<id>/" 0 "^5\. Record and send .*--body-file '?[^ ]*ig-ip/Documentation~/plans/ig-ip/report\.md'? --state PASS --send" dispatch "$IPL" --phase integrate --runner print
+refute "integrator: a Unity package repo names no docs/plans/<id>/report.md" "docs/plans/ig-ip/report\.md" dispatch "$IPL" --phase integrate --runner print
+rm -f "$IR/package.json"
 expect "integrator: --placement child is an Orca child of the integration checkout at its HEAD" 0 "worktree: new-child +base: $IHEAD +\(Orca child of .*ig-ip\)$" dispatch "$IPL" --phase integrate --placement child --runner print
 IREPORT=$(python3 -c 'import os,shlex,sys; print(shlex.quote(os.path.join(os.path.abspath(sys.argv[1]), "docs/plans/ig-ip/report.md").replace("\\", "/")))' "$IR" | tr -d '\r')
 IPROMPT=$(python3 -B "$P" dispatch "$IPL" --phase integrate --placement child --runner print 2>/dev/null)
