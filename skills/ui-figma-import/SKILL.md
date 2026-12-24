@@ -31,7 +31,7 @@ converts Figma data, and no file under `Assets/Figma/<file>/` is ever written by
 ## Scope
 
 Repo `client` (and any Unity project the user names, e.g. a lab). Owns no module, contract or check. Reads the
-package repo `uitoolkit` read-only. The screen API is MVVM since 0.12 and 0.13 removes MVP (`UIToolkit/Documentation~/MIGRATION-0.13.md`); the ScreenCreator facts here were verified at v0.13.0, so an older pin (`pin-status.py`) is a `pin-bump` follow-up.
+package repo `uitoolkit` read-only. The screen API is MVVM since 0.12 and 0.13 removes MVP (`UIToolkit/Documentation~/MIGRATION-0.13.md`); the ScreenCreator facts here were verified at v0.13.0, so an older pin is a `pin-bump` follow-up.
 
 ## Architecture
 
