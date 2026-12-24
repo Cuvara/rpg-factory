@@ -49,7 +49,9 @@ calling skill keeps validation and reporting.
 - **ECS -> UI goes through a bridge system.** `HudStateSystem` (unmanaged `ISystem`, Simulation
   group) writes a singleton only when it changed; `HudBridgeSystem` (managed, Presentation group)
   derives the package's `EcsViewModelBridge` (a `SystemBase`, `UIToolkit/Runtime/Ecs/EcsViewModelBridge.cs:62`)
-  and pushes a struct snapshot to a presenter. `VisualElement` is never touched from `ISystem`, jobs,
+  and pushes a struct snapshot to a ViewModel sink: `HudSink` (`IViewModelSink<HudSnapshot>`,
+  `Push`: `Assets/Scripts/UI/Hud/Ecs/HudSink.cs:33`) writes it onto `HudViewModel`, and the bound
+  `HudView` reacts to the property change. `VisualElement` is never touched from `ISystem`, jobs,
   Burst or a worker thread (`docs/UI-ARCHITECTURE.md` "Layers, and what each may know").
 - **Async is two types.** Nakama, session driver and UI asset loading use UniTask
   (`MainSessionDriver.cs`, `Nakama/NakamaSessionService.cs`, `Nakama/Social/PartyService.cs`,
@@ -67,11 +69,14 @@ calling skill keeps validation and reporting.
 - ECS code (system shape, Burst, jobs, ECB, scheduling, allocators): invoke `rpg-factory:unity-dots`.
   A world-lifetime singleton is created in `OnCreate` and removed in `OnDestroy` so a reinstall starts
   fresh (`HudStateSystem.cs:47-70`).
-- UI: View (UXML + bindings) / ViewModel (`BindableViewModel`, raises only on change) / Presenter (no
-  `VisualElement`); lists through the package adapters; every subscription disposed
+- UI is MVVM (com.cuvara.uitoolkit 0.13, the package's `Documentation~/MVVM.md`): ViewModel
+  (`BindableViewModel`, `[CreateProperty]`, raises only on change, no `VisualElement`) plus a
+  `BaseBindableView<TViewModel>` that declares its bindings in `OnBind`; actions are commands
+  (`UICommand`, `AsyncUICommand`); lists are `b.List` / `b.Grid` / `b.MultiTemplateList` with
+  `BaseBindableItemView` rows; every binding and subscription is released on unbind
   (`references/ui-toolkit.md`).
 - VContainer lifetimes: Singleton in a root or scene scope for services; `Scoped` only for per-screen
-  presenters (one screen = one scope, `UIToolkit/Runtime/VContainer/ScreenFlowRegistration.cs:68,78`);
+  ViewModels (one screen = one scope, `RegisterScreen`: `UIToolkit/Runtime/VContainer/ScreenFlowRegistration.cs:73,85`);
   no Transient for stateful services.
 - Fire-and-forget at an entry point: `IStartable` + an owned `CancellationTokenSource` +
   `async UniTaskVoid RunAsync(...)` + `.Forget()`, cancelled in `Dispose`; not `IAsyncStartable`,
@@ -104,7 +109,7 @@ calling skill keeps validation and reporting.
   `EcsSessionInstallation.TryInstall` instead warns and `DotsWorldBridge` disables itself (`Assets/Scripts/DI/Dots/EcsSessionInstallation.cs:156-170`; its caller `TryInstall`: `DotsWorldBridge.cs:197-201`). Any
   teardown checks `World.IsCreated` first (`Assets/Scripts/DI/Dots/EcsSessionInstallation.cs:324`; `HudEcsBootstrap.Uninstall`:
   `HudEcsBootstrap.cs:52`).
-- **Sink before systems.** A sink left registered keeps Presenter -> ViewModel -> visual tree
+- **Sink before systems.** A sink left registered keeps ViewModel -> bound view -> visual tree
   alive (`HudWorldBridge` remarks and `OnDestroy`: `HudWorldBridge.cs:31-36,95-105`).
 - **WebGL:** no command line (`BackendCommandLine.SafeArgs` returns none and the `CUVARA_*` env
   fallback still works, `Assets/Scripts/Session/BackendCommandLine.cs:288-300`); no TLS pinning, the

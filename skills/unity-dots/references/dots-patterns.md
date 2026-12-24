@@ -86,7 +86,7 @@ and never call it from more systems than needed.
 `HudBridgeSystem : EcsViewModelBridge<HudState, HudSnapshot>` (`client:Assets/Scripts/UI/Hud/Ecs/HudBridgeSystem.cs:25`)
 disables itself with no sink and uses a changed-version filter (`SetChangedVersionFilter`,
 `UIToolkit/Runtime/Ecs/EcsViewModelBridge.cs:133-145`)
--> presenter -> view model -> bound view. The ECS side never sees a `VisualElement`.
+-> `IViewModelSink` (`HudSink`) -> `HudViewModel` property `Set` -> binding -> bound view. The ECS side never sees a `VisualElement`.
 
 ## 6. Physics queries
 

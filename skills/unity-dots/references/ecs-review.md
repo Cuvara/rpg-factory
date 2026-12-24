@@ -9,7 +9,7 @@ the file that shows the expected shape. A finding cites the diff line and the it
       (SKILL.md "ECS or not").
 - [ ] Authority unchanged: the client predicts only movement and projectiles
       (`Netcode/Documentation~/PREDICTION.md`, sections "LocalMovePredictor" and "Projectile prediction"); everything else is applied from snapshots.
-- [ ] Hybrid traffic uses an existing seam (enqueue-only `DotsEntityView`, bridge system + presenter,
+- [ ] Hybrid traffic uses an existing seam (enqueue-only `DotsEntityView`, bridge system + ViewModel sink (`IViewModelSink`),
       view groups), not a new static or a `FindObjectOfType` from a system.
 
 ## Systems and order

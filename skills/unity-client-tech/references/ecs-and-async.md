@@ -1,7 +1,7 @@
 # ECS and async worked examples
 
-Verified 2026-10-24 against IndieRPGMMOAdventure origin/develop @ 45634b1, UnityDots origin/main @ c3be200
-and UIToolkit origin/main @ ac871bb. Paths
+Verified 2026-12-25 against IndieRPGMMOAdventure origin/develop @ ed51679, UnityDots origin/main @ e4326b5
+and UIToolkit origin/main @ 585a894 (0.13.0). Paths
 are client-relative unless a package repo is named.
 
 ## HUD data path (ECS -> UI Toolkit)
@@ -11,14 +11,18 @@ are client-relative unless a package repo is named.
 compares before writing, position quantized to 0.1, `SetSingleton` only on change - `HudStateSystem.cs:97-110`)
 -> `HudState` singleton -> `HudBridgeSystem`
 (`PresentationSystemGroup`, a pure `Convert` override of the package's `EcsViewModelBridge`) ->
-`HudSnapshot` (readonly struct) -> `HudPresenter` (`IViewModelSink<HudSnapshot>`) -> `HudViewModel`
--> `HudView` / `HudView.uxml`.
+`HudSnapshot` (readonly struct) -> `HudSink` (`IViewModelSink<HudSnapshot>`, `Push`:
+`Assets/Scripts/UI/Hud/Ecs/HudSink.cs:33`) -> `HudViewModel` property `Set` -> binding -> `HudView` / `HudView.uxml`.
+The sink writes plain properties; the `Set` guard turns an identical push into no binding work, and no `VisualElement`
+appears on the ECS side. The package's reference is `Samples~/EcsHud` (`VitalsHudViewModel`, a ViewModel that is its
+own sink: `UIToolkit/Samples~/EcsHud/EcsHudSample.cs:106`).
 
 - Host: `HudWorldBridge` (`[RequireComponent(typeof(UIDocument))]`, not DI-injected).
-  `Update` polls the default world, builds the view, calls `HudEcsBootstrap.Install`, then
-  `EcsSinkRegistration.Bind(bridge, presenter)` - registering enables the bridge and arms its
-  one-shot catch-up push; then `enabled = false` (`Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:51-93`).
-- Teardown (`OnDestroy`, `HudWorldBridge.cs:95-105`): `registration.Dispose()` -> `HudEcsBootstrap.Uninstall(world)`
+  `Update` polls the default world; `Install` builds the `HudView`, creates the `HudViewModel`, calls
+  `view.Bind(viewModel)`, `HudEcsBootstrap.Install`, then `EcsSinkRegistration.Bind(bridge, sink)` -
+  registering enables the bridge and arms its one-shot catch-up push; then `enabled = false`
+  (`Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:51-95`).
+- Teardown (`OnDestroy`, `HudWorldBridge.cs:97-107`): `registration.Dispose()` -> `HudEcsBootstrap.Uninstall(world)`
   -> `view.DestroySelf()`.
 - Placement reasoning (`SimulationSystemGroup`) and the change-filter contract: `HudStateSystem.cs:21-31`.
 - The assembly `NDC.Scripts.UI.Hud.Ecs` does not reference `NDC.Scripts.DI`; constants it shares
@@ -71,5 +75,6 @@ public IEnumerator Binding_Works() => UniTask.ToCoroutine(async () => { /* await
 `[UnityTest]` resets `LogAssert` state after `[SetUp]`, so set `LogAssert.ignoreFailingMessages`
 from code the test body calls (`BuildPanelRoot`, `HudViewBindingTests.cs:46-51`), not in `[SetUp]`.
 
-Presenters and flows need neither: plain NUnit against fakes (`HudPresenterTests`,
+ViewModels, sinks and flows need neither: plain NUnit against fakes (`HudSinkTests`:
+`Assets/Tests/Editor/HudSinkTests.cs:14`; `HudViewModelTests`: `Assets/Tests/Editor/HudViewModelTests.cs:12`;
 `MainSessionFlowTests`).
