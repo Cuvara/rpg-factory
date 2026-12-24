@@ -15,8 +15,8 @@ allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/factory-context.sh:*), Ba
 
 Task: $ARGUMENTS
 
-Paths starting `UIToolkit/` are the package repo, read at the tag the client pins; other paths are the client
-repo `IndieRPGMMOAdventure/`. Client layers, folders and the codegen CI: `rpg-factory:client-integration`
+Paths starting `UIToolkit/` are the package repo, cited at v0.13.0 on UIToolkit `origin/main` (the client pins
+v0.12.0 until task client-pin-013); other paths are the client repo `IndieRPGMMOAdventure/`. Client layers, folders and the codegen CI: `rpg-factory:client-integration`
 (its UI and HUD procedure); general UI Toolkit, VContainer and async rules: `rpg-factory:unity-client-tech`.
 
 ## Applies when / Not when
@@ -110,12 +110,15 @@ hand-off, never a client copy.
   (`UIToolkit/Documentation~/UXML-CODEGEN.md` "Rules and conventions"). The View is a `partial` class that calls
   `AssignQueries` in its constructor: `HudView` (`Assets/Scripts/UI/Hud/HudView.cs:34`), `GameplayPanelView`
   (`AssignQueries`, `Assets/Scripts/UI/Gameplay/GameplayPanelView.cs:26`; generated half `Assets/Scripts/UI/Gameplay/Resources/Generated/GameplayPanelView.uxml.g.cs`).
-- **ECS to UI:** the ViewModel implements `IViewModelSink<T>` (`UIToolkit/Runtime/Ecs/IViewModelSink.cs:34`) and writes
-  its properties in `Push` (`:39`); `EcsAutoSinkBinder` (`UIToolkit/Runtime/Ecs/EcsAutoSinkBinder.cs:37`) attaches the
-  sinks of every activated screen ViewModel. Client: `HudSink` (`Assets/Scripts/UI/Hud/Ecs/HudSink.cs:23`) pushes a
-  snapshot into `HudViewModel` (`Assets/Scripts/UI/Hud/HudViewModel.cs:28`). A panel outside the navigator (HUD,
-  gameplay panel) is still a `BaseBindableView`; its host calls `Bind` (`UIToolkit/Runtime/View/BaseBindableView.cs:69`)
-  and `Unbind` (`:82`). Wiring rules: `rpg-factory:client-integration` (`references/ui-hud.md`).
+- **ECS to UI:** a sink implements `IViewModelSink<T>` (`UIToolkit/Runtime/Ecs/IViewModelSink.cs:34`) and writes
+  ViewModel properties in `Push` (`:39`). A HUD or panel is outside the navigator, so its sink is a separate adapter
+  bound with `EcsSinkRegistration.Bind` (`UIToolkit/Runtime/Ecs/EcsSinkRegistration.cs:72`): client `HudSink`
+  (`Assets/Scripts/UI/Hud/Ecs/HudSink.cs:23`) pushes a snapshot into `HudViewModel`
+  (`Assets/Scripts/UI/Hud/HudViewModel.cs:28`), and `HudWorldBridge` binds it (`EcsSinkRegistration.Bind`,
+  `Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:94`). `EcsAutoSinkBinder`
+  (`UIToolkit/Runtime/Ecs/EcsAutoSinkBinder.cs:37`) is only for a navigator screen ViewModel that implements the sink
+  itself: it attaches that sink when the screen activates. A panel outside the navigator (HUD, gameplay panel) is still
+  a `BaseBindableView`; its host calls `Bind` (`UIToolkit/Runtime/View/BaseBindableView.cs:69`) and `Unbind` (`:82`). Wiring rules: `rpg-factory:client-integration` (`references/ui-hud.md`).
 - Settings: `SettingsModel` (`UIToolkit/Runtime/Flow/SettingsModel.cs:9`) persists through PlayerPrefs, `Load`
   (`:44`) and `Save` (`:56`); `SetGraphicsQuality` clamps to 0-3 (`:71`); `Apply` pushes volume, quality,
   fullscreen and VSync to Unity (`:77-89`).

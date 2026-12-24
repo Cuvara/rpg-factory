@@ -203,6 +203,7 @@ printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BindableViewMod
 printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseBindableView<TViewModel> { }\n    public sealed class ViewBindings { }\n}\n' > "$U/Runtime/View/BaseBindableView.cs"
 printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseBindableItemView<TItem> { }\n    public sealed class UIToolkitGridAdapter<TItem, TItemView> { }\n}\n' > "$U/Runtime/Collections/BaseBindableItemView.cs"
 printf 'namespace Cuvara.UIToolkit\n{\n    public interface IViewModelSink<TViewModel> { }\n    public sealed class EcsAutoSinkBinder { }\n}\n' > "$U/Runtime/Ecs/IViewModelSink.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract partial class EcsViewModelBridge<TComponent, TViewModel> { }\n    public static class EcsSinkRegistration { }\n}\n' > "$U/Runtime/Ecs/EcsViewModelBridge.cs"
 git -C "$U" rm -q Runtime/Collections/UIToolkitGridAdapter.cs Runtime/Flow/BaseUIToolkitScreenPresenter.cs   # removed in 0.13
 git -C "$U" add -A; git -C "$U" "${G[@]}" commit -qm "v0.13.0"; git -C "$U" "${G[@]}" tag v0.13.0
 sel --screen settings --ref v0.13.0
@@ -217,8 +218,9 @@ sel --screen inventory --ref v0.13.0
   && [ "$(s item-cell | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:BaseBindableItemView<TItem>,pkg:BindableViewModel" ] \
   && ok "inventory at v0.13.0: item-grid configure (b.Grid on BindableList), item-cell reuse BaseBindableItemView + BindableViewModel" || no "inventory@0.13.0: $(s item-grid) $(s item-cell)"
 sel --screen hud --ref v0.13.0
-[ "$(s ecs-binding | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:IViewModelSink<TViewModel>,pkg:EcsAutoSinkBinder" ] \
-  && ok "hud at v0.13.0: ecs-binding -> reuse IViewModelSink + EcsAutoSinkBinder" || no "ecs-binding@0.13.0: $(s ecs-binding)"
+[ "$(s ecs-binding | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:EcsViewModelBridge<TComponent,TViewModel>,pkg:IViewModelSink<TViewModel>,pkg:EcsSinkRegistration,pkg:EcsAutoSinkBinder" ] \
+  && s ecs-binding | jq -r .notes | grep -q "EcsSinkRegistration.Bind" \
+  && ok "hud at v0.13.0: ecs-binding -> reuse EcsViewModelBridge + IViewModelSink (+ EcsSinkRegistration, EcsAutoSinkBinder)" || no "ecs-binding@0.13.0: $(s ecs-binding)"
 for a in settings inventory popup hud quest-panel shop confirm; do
   sel --screen "$a" --ref v0.13.0
   bad=$(jq -r '[.selections[] | (.choice[]?, .notes) | select(test("Presenter"))] | length' "$TMP/s.json")

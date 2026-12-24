@@ -495,11 +495,12 @@
   "ecs-binding": {
    "status": "reuse",
    "choice": [
-    "pkg:IViewModelSink",
-    "pkg:EcsAutoSinkBinder"
+    "pkg:EcsViewModelBridge",
+    "pkg:IViewModelSink"
    ],
    "optional": [
-    "pkg:EcsViewModelBridge"
+    "pkg:EcsSinkRegistration",
+    "pkg:EcsAutoSinkBinder"
    ],
    "aliases": [
     "ecs binding",
@@ -510,7 +511,7 @@
     "ecs",
     "entities"
    ],
-   "notes": "Implement IViewModelSink<TViewModel> and register it for EcsAutoSinkBinder (client: HudSink); needs com.unity.entities (Cuvara.UIToolkit.Ecs assembly).",
+   "notes": "An EcsViewModelBridge<TComponent, TViewModel> system converts ECS data; a HUD or panel outside the navigator binds an IViewModelSink<TViewModel> adapter with EcsSinkRegistration.Bind (client: HudBridgeSystem, HudSink, HudWorldBridge); a navigator screen ViewModel may implement the sink itself and EcsAutoSinkBinder attaches it on activate. Needs com.unity.entities (Cuvara.UIToolkit.Ecs).",
    "owner_if_missing": "unity-package"
   },
   "data-binding": {
