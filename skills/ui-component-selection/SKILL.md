@@ -59,8 +59,17 @@ lead and `ui-toolkit-screen` build from.
   the navigator and theme service), `[UxmlElement]` controls with their `[UxmlAttribute]`s, USS class constants,
   `--cuvara-*` tokens from `UIToolkit/Runtime/Theme/Resources/CuvaraTheme.uss`, Editor menu items, `Tools~` scripts
   and `Samples~` UXML. Built-ins come from `scripts/ui/data/unity-builtins.json` with a docs URL each.
-- Screens start from the presenter base `BaseUIToolkitScreenPresenter` (`UIToolkit/Runtime/Flow/BaseUIToolkitScreenPresenter.cs:35`)
-  scaffolded by the `MenuItem` (`UIToolkit/Editor/ScreenCreator/ScreenCreatorWizard.cs:40`) "Assets/Cuvara/Create Screen".
+- Screens are MVVM, the package's only pattern (`UIToolkit/Documentation~/MVVM.md`): a ViewModel from
+  `BaseScreenViewModel` (`UIToolkit/Runtime/Flow/BaseScreenViewModel.cs:40`) or, for a popup, `BasePopupViewModel`
+  (`UIToolkit/Runtime/Flow/BaseScreenViewModel.cs:193`), and a View from `BaseBindableView` over `BaseUIToolkitView`
+  (`UIToolkit/Runtime/View/BaseBindableView.cs:25`). Both are scaffolded by the `MenuItem`
+  (`UIToolkit/Editor/ScreenCreator/ScreenCreatorWizard.cs:40`) "Assets/Cuvara/Create Screen".
+- ViewModel building blocks: state goes through `Set` in `BindableViewModel`, the base of screens, commands and
+  row ViewModels (`UIToolkit/Runtime/ViewModel/BindableViewModel.cs:43`); actions are `UICommand`
+  (`UIToolkit/Runtime/ViewModel/UICommand.cs:56`) or `AsyncUICommand` (`UIToolkit/Runtime/ViewModel/AsyncUICommand.cs:23`);
+  collections are `BindableList` (`UIToolkit/Runtime/ViewModel/BindableList.cs:63`). View building blocks: `BaseBindableItemView` for a row or
+  cell view (`UIToolkit/Runtime/Collections/BaseBindableItemView.cs:27`) and the `ViewBindings` helpers a view
+  declares in `OnBind`. A ViewModel never holds a UI Toolkit element.
 - Recipes (need -> choices) are data in `scripts/ui/data/screen-recipes.json`; a choice absent from the catalog
   turns the need into `missing`.
 
@@ -70,8 +79,11 @@ lead and `ui-toolkit-screen` build from.
   `Show` (`UIToolkit/Runtime/Flow/ToastService.cs:57`); closing is `PopAsync` (`UIToolkit/Runtime/Flow/IScreenNavigator.cs:85`)
   and Back arrives as `BackRequested` (`UIToolkit/Runtime/Input/BackNavigationSource.cs:57`).
 - Settings data is `SettingsModel`: bind sliders to setters such as `SetMusicVolume` (`UIToolkit/Runtime/Flow/SettingsModel.cs:69`).
-- Item grids are configured, not written: `UIToolkitGridAdapter` (`UIToolkit/Runtime/Collections/UIToolkitGridAdapter.cs:71`)
-  over a built-in `ListView` with a cell template.
+- Lists are configured, not written: `List` (`UIToolkit/Runtime/View/ViewBindings.cs:232`), `Grid`
+  (`UIToolkit/Runtime/View/ViewBindings.cs:319`) and `MultiTemplateList` (`UIToolkit/Runtime/View/ViewBindings.cs:349`)
+  bind a `BindableList` of row ViewModels to a built-in `ListView` with a `BaseBindableItemView` per visible slot.
+  The two-parameter adapters behind them (`UIToolkitGridAdapter`, `UIToolkit/Runtime/Collections/UIToolkitGridAdapter.ItemViews.cs:39`)
+  are used directly only outside a view.
 - The theme is applied with `Apply` (`UIToolkit/Runtime/Theme/ICuvaraThemeService.cs:23`); style composed built-ins by
   overriding `--cuvara-*` variables, as the remark on `CuvaraTheme` (`UIToolkit/Runtime/Theme/CuvaraTheme.cs:13`) asks.
 - `SafeAreaElement` is configured in UXML (`apply-mode`, `conform-x`, `conform-y`), declared as `ApplyMode`
