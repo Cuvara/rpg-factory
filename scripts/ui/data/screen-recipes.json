@@ -5,8 +5,8 @@
   "screen-container": {
    "status": "reuse",
    "choice": [
-    "pkg:BaseUIToolkitScreenPresenter",
-    "pkg:BaseUIToolkitView"
+    "pkg:BaseScreenViewModel",
+    "pkg:BaseBindableView"
    ],
    "optional": [
     "editor:Assets/Cuvara/Create Screen"
@@ -14,26 +14,28 @@
    "aliases": [
     "screen container",
     "screen base",
-    "screen presenter",
+    "screen view model",
+    "screen viewmodel",
     "screen view",
-    "presenter base"
+    "view model base"
    ],
    "keywords": [],
-   "notes": "Scaffold View, presenter and UXML with ScreenCreator (Assets/Cuvara/Create Screen); push it with IScreenNavigator.",
+   "notes": "Scaffold ViewModel, View and UXML with ScreenCreator (Assets/Cuvara/Create Screen); register with RegisterScreen<TViewModel, TView> and push with IScreenNavigator.",
    "owner_if_missing": "unity-package"
   },
   "popup-container": {
    "status": "reuse",
    "choice": [
-    "pkg:BaseUIToolkitPopupPresenter",
-    "pkg:BaseUIToolkitView"
+    "pkg:BasePopupViewModel",
+    "pkg:BaseBindableView"
    ],
    "optional": [
     "pkg:ScreenOptions"
    ],
    "aliases": [
     "popup container",
-    "popup presenter",
+    "popup view model",
+    "popup viewmodel",
     "modal container",
     "popup base"
    ],
@@ -48,7 +50,7 @@
   "hud-view": {
    "status": "reuse",
    "choice": [
-    "pkg:BaseUIToolkitView"
+    "pkg:BaseBindableView"
    ],
    "optional": [
     "pkg:RootUIDocument"
@@ -61,7 +63,7 @@
    "keywords": [
     "hud"
    ],
-   "notes": "A HUD is a view parented into a RootUIDocument layer, not a navigator screen.",
+   "notes": "A HUD is a BaseBindableView<TViewModel> parented into a RootUIDocument layer, not a navigator screen; feed it from ECS through IViewModelSink (see ecs-binding).",
    "owner_if_missing": "unity-package"
   },
   "settings-data": {
@@ -389,26 +391,32 @@
   "item-list": {
    "status": "configure",
    "choice": [
-    "pkg:UIToolkitListAdapter",
+    "pkg:ViewBindings",
+    "pkg:BindableList",
     "unity:ListView"
    ],
-   "optional": [],
+   "optional": [
+    "pkg:UIToolkitMultiTemplateListAdapter"
+   ],
    "aliases": [
     "item list",
     "list view",
     "list"
    ],
    "keywords": [],
-   "notes": "Adapter over a ListView with an item template; presenters per item.",
+   "notes": "Bind in OnBind with b.List(listView, BindableList<TRowVm>, factory); rows are BaseBindableItemView<TRowVm> and the list refreshes through ReplaceAll. Heterogeneous rows: b.MultiTemplateList.",
    "owner_if_missing": "unity-package"
   },
   "item-grid": {
    "status": "configure",
    "choice": [
-    "pkg:UIToolkitGridAdapter",
+    "pkg:ViewBindings",
+    "pkg:BindableList",
     "unity:ListView"
    ],
-   "optional": [],
+   "optional": [
+    "pkg:UIToolkitGridAdapter"
+   ],
    "aliases": [
     "item grid",
     "inventory grid",
@@ -419,14 +427,14 @@
     "grid",
     "inventory"
    ],
-   "notes": "Grid adapter: ListView rows with cellsPerRow cells.",
+   "notes": "Bind in OnBind with b.Grid(listView, BindableList<TItemVm>, cellsPerRow, factory): ListView rows with cellsPerRow cells of BaseBindableItemView<TItemVm>.",
    "owner_if_missing": "unity-package"
   },
   "item-cell": {
    "status": "reuse",
    "choice": [
-    "pkg:BaseUIToolkitItemPresenter",
-    "pkg:BaseUIToolkitItemView"
+    "pkg:BaseBindableItemView",
+    "pkg:BindableViewModel"
    ],
    "optional": [],
    "aliases": [
@@ -438,7 +446,7 @@
    "keywords": [
     "slot"
    ],
-   "notes": "One presenter/view pair per item template.",
+   "notes": "One BaseBindableItemView<TRowVm> per item template, bound in OnBind (b.Text, b.Clicked); the row view model is a BindableViewModel.",
    "owner_if_missing": "unity-package"
   },
   "currency-display": {
@@ -487,10 +495,12 @@
   "ecs-binding": {
    "status": "reuse",
    "choice": [
-    "pkg:EcsViewModelBridge",
-    "pkg:IViewModelSink"
+    "pkg:IViewModelSink",
+    "pkg:EcsAutoSinkBinder"
    ],
-   "optional": [],
+   "optional": [
+    "pkg:EcsViewModelBridge"
+   ],
    "aliases": [
     "ecs binding",
     "ecs bridge",
@@ -500,7 +510,7 @@
     "ecs",
     "entities"
    ],
-   "notes": "Needs com.unity.entities (Cuvara.UIToolkit.Ecs assembly).",
+   "notes": "Implement IViewModelSink<TViewModel> and register it for EcsAutoSinkBinder (client: HudSink); needs com.unity.entities (Cuvara.UIToolkit.Ecs assembly).",
    "owner_if_missing": "unity-package"
   },
   "data-binding": {
@@ -508,7 +518,10 @@
    "choice": [
     "pkg:BindableViewModel"
    ],
-   "optional": [],
+   "optional": [
+    "pkg:UICommand",
+    "pkg:AsyncUICommand"
+   ],
    "aliases": [
     "data binding",
     "view model",
@@ -519,7 +532,7 @@
     "view model",
     "viewmodel"
    ],
-   "notes": "Runtime data binding behind the view interfaces.",
+   "notes": "Observable state on a BindableViewModel (Set, NotifyAlso, [CreateProperty]) and actions as UICommand, bound by BaseBindableView.OnBind.",
    "owner_if_missing": "unity-package"
   },
   "typed-queries": {
@@ -585,7 +598,8 @@
   "quest-list": {
    "status": "configure",
    "choice": [
-    "pkg:UIToolkitListAdapter",
+    "pkg:ViewBindings",
+    "pkg:BindableList",
     "unity:ListView"
    ],
    "optional": [],
@@ -599,7 +613,7 @@
     "quests",
     "journal"
    ],
-   "notes": "Quest rows through the list adapter.",
+   "notes": "Bind in OnBind with b.List(listView, BindableList<TRowVm>, factory); rows are BaseBindableItemView<TRowVm> and the list refreshes through ReplaceAll.",
    "owner_if_missing": "client-integration"
   },
   "quest-detail": {

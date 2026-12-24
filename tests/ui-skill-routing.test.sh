@@ -45,7 +45,7 @@ done
 # -- routing: path-scoped routing.tech, lead unchanged; factory-core domain and server routing unchanged
 UI5='["ui-orchestrator","ui-component-selection","ui-figma-import","ui-toolkit-screen","ui-validation"]'
 route() { (cd "$WS" && bash "$CTX" --repo "$1" --json --paths "${@:2}" 2>/dev/null); }
-for p in "Assets/Scripts/UI/X/X.uxml" "Assets/UI Toolkit/Theme/Game.uss" "Assets/Scripts/UI/Settings/SettingsPresenter.cs"; do
+for p in "Assets/Scripts/UI/X/X.uxml" "Assets/UI Toolkit/Theme/Game.uss" "Assets/Scripts/UI/Settings/SettingsViewModel.cs"; do
   route client "$p" | jq -e --argjson ui "$UI5" '.repos[0].routing | .lead == "client-integration" and ([.tech[] | select(startswith("ui-"))] == $ui)' >/dev/null \
     && ok "route client $p: lead client-integration, routing.tech lists the five UI skills in order" || no "route client $p: $(route client "$p" | jq -c '.repos[0].routing | {lead, tech}')"
 done
@@ -194,6 +194,19 @@ report("matrix covers every verb, every intent, >= 8 NOT_UI, >= 40 cases",
 # determinism: the same request twice gives the same plan
 a, b = plan("ui", "Create a settings screen.")[1], plan("ui", "Create a settings screen.")[1]
 report("plan is deterministic (same request, same JSON)", [] if a and a == b else ["two runs differ"])
+# MVVM wording routes like screen wording; "presenter" stays an intent trigger so an old request still reaches ui-toolkit-screen
+for req in ("Add a view model for the inventory screen.", "Add an MVVM binding for the shop popup.", "Refactor the quest presenter."):
+    rc, out, _ = plan("ui", req)
+    try:
+        p = json.loads(out)
+        errs = [] if p.get("status") == "PLAN" and "ui-toolkit-screen" in names(p) else [f"status={p.get('status')!r} skills={names(p)}"]
+    except ValueError:
+        errs = [f"no JSON (rc={rc})"]
+    report(f"plan routes {req!r} to ui-toolkit-screen", errs)
+# the screen skill's plan names MVVM, never a presenter
+rc, out, _ = plan("ui", "Create a settings screen.")
+report("ui-toolkit-screen why names ViewModel/View, no presenter",
+       [] if "ViewModel" in out and "presenter" not in out.lower() else ["why text: " + out[:200]])
 # Markdown (default) output: same exit codes, the next steps, not JSON
 rc, out, _ = plan("ui", "Create a settings screen.", as_json=False)
 errs = [] if rc == 0 else [f"exit {rc}"]
