@@ -85,7 +85,7 @@ UI skills, never scope or validation.
   integrated (regression case in `tests/fixtures/ui-plan-cases.json`). Apply the intent check in step 1.
 - **A tech skill requested first is redirected.** Before factory-core the Skill hook loads factory-core instead;
   before the lead it runs with a `high` advisory (PreToolUse Skill hook, `hooks/hooks.json`). Plan, then route, then load.
-- **The client pin can lag the package.** 0.13-only APIs (the MVVM-only screen API: `BaseBindableView<TViewModel>`, `IUIToolkitScreen`) need a
+- **The client pin can lag the package.** MVVM exists since 0.12; the 0.13 renames and removals (`IUIToolkitScreen`, the MVP types) need a
   pin at 0.13.0 or later (`UIToolkit/Documentation~/MIGRATION-0.13.md`, "What was removed"); the plan reports the ref it
   used and a pin-bump follow-up when the pin is older.
 - **Duplicate components are the common failure.** The client contract says screens compose components, never

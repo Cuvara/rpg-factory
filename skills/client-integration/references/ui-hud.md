@@ -1,7 +1,7 @@
 # UI and HUD procedure
 
-Verified 2026-12-25 against IndieRPGMMOAdventure `develop` and `com.cuvara.uitoolkit` v0.13.0 (the client still pins v0.12.0 until
-task client-pin-013 lands; 0.12 already has the MVVM API). Sources: `docs/UI-ARCHITECTURE.md` (authoritative),
+Verified 2026-12-25 against IndieRPGMMOAdventure `develop` and `com.cuvara.uitoolkit` v0.13.0 (check the client's own pin
+with `pin-status.py`; 0.12 already has the MVVM API). Sources: `docs/UI-ARCHITECTURE.md` (authoritative),
 `docs/HUD-BRIDGE.md`, the package's `Documentation~/MVVM.md`, `.github/workflows/uxml-codegen-drift.yml`, `Assets/Scripts/UI/`.
 
 ## Which technology

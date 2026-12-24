@@ -142,10 +142,11 @@ graphics quality, fullscreen, VSync, language); a music or sound on/off toggle i
   bind variables only on component roots and `<Role>/Label` single-text components.
 - Typed node-id bindings (audit gap G4) are deferred.
 - SafeArea emission, shadows and gradients are not verified in a real import; never report them as working.
-- The theme service, mode sheets and ScreenCreator's "Existing UXML" source arrived in 0.8.0; the screen API is MVVM-only since 0.13.0. A client pinned
+- The theme service, mode sheets and ScreenCreator's "Existing UXML" source arrived in 0.8.0; the screen API is MVVM since 0.12 and MVVM-only since 0.13.0. A client pinned
   to an older tag cannot use them until `pin-bump` moves the pin.
-- The client has no screen host registered yet; standing up `RegisterUIToolkit` and `RegisterScreenFlow` is a
-  client wiring change planned by `client-integration`.
+- The client hand-wires its screen host: `MainSceneInstaller` builds a `ScreenNavigator` and registers the shop screen,
+  and registers neither `RegisterUIToolkit` nor `RegisterScreenFlow`; moving to them is a client wiring change planned by
+  `client-integration`.
 
 ## Troubleshooting
 

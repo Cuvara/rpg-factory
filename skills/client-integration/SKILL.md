@@ -93,8 +93,7 @@ do not inspect MCP calls - ask before every edit); tests run through `tests-run`
   `RegisterGameFoundation`). The only navigation is `com.cuvara.uitoolkit`'s `IScreenNavigator`.
   The check is a human grep of `Assets/` returning nothing (`docs/UI-ARCHITECTURE.md`).
 - **ECS never touches UI Toolkit** (ECS -> bridge -> sink -> ViewModel <- View bindings, `docs/HUD-BRIDGE.md`).
-- **MVVM is the only UI pattern**: a screen is a ViewModel + a View registered with `RegisterScreen<TViewModel, TView>`; a
-  new presenter, `IXxxView` interface or presenter base is never added (`references/ui-hud.md`).
+- **MVVM is the only UI pattern** (ViewModel + View via `RegisterScreen<TViewModel, TView>`): add no presenter or `IXxxView` (`references/ui-hud.md`).
 - **The `[DOTSNet]` session log lines are a contract** with `Tools/verify-multiclient.sh`
   (`MainSessionFlow` remarks): change both in one commit or not at all.
 - **Nakama RPC names/JSON** (`gateway_token`, `party_*`, `party_id`, `token`) are contract `nakama-rpc`.
@@ -138,10 +137,8 @@ Fast (Core) only covers `BuildConfig` JSON. The domain checks are external:
 
 ## Review checklist
 
-- Registration lives in the right scope (root = outlives scenes; scene scope = per scene).
-- No second `RegisterMessagePipe`, codec, navigation system, or `RegisterScreenManager`.
-- ViewModel has no `UIDocument`/`VisualElement`/`DataBinding` and no reference to its View; View has no service/network
-  logic; screens registered with `RegisterScreen<TViewModel, TView>`; HUD fed only through a sink (`ui-validation` checks).
+- Registration lives in the right scope (root outlives scenes); no second `RegisterMessagePipe`, codec, navigation system or `RegisterScreenManager`.
+- ViewModel holds no `UIDocument`/`VisualElement` and no View; View holds no service logic; HUD fed only through a sink (`ui-validation`).
 - Every new asset/folder has its `.meta`; new asmdef has the right `versionDefines` guards
   (`CUVARA_DOTS`, `CUVARA_NETCODE`, ... per `docs/DOTS-WIRING.md` "Defines").
 - `.uxml` and `.uxml.g.cs` change together; namespace matches `.uxml-namespace`.

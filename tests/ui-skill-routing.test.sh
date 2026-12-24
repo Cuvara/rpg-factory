@@ -29,6 +29,14 @@ for r in "$S" "$C" "$U" "$WS2/rpg-mmo-server"; do
   git -C "$r" init -q -b develop && gitq "$r" add -A && gitq "$r" commit -qm init || { no "fixture repo $r"; }
 done
 gitq "$U" tag v0.8.0
+# a mini v0.13.0 on top (the MVVM bases the screen and popup recipes need; the presenter base is removed as in 0.13):
+# the screen and never-missing cases select at this ref, the client stays pinned to v0.8.0
+mkdir -p "$U/Runtime/ViewModel" "$U/Runtime/View"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseScreenViewModel { }\n    public abstract class BaseScreenViewModel<TModel> : BaseScreenViewModel { }\n    public abstract class BasePopupViewModel : BaseScreenViewModel { }\n    public abstract class BasePopupViewModel<TModel> : BasePopupViewModel { }\n}\n' > "$U/Runtime/Flow/BaseScreenViewModel.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BindableViewModel { }\n    public sealed class BindableList<T> { }\n    public class UICommand { }\n}\n' > "$U/Runtime/ViewModel/BindableViewModel.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseBindableView<TViewModel> { }\n    public sealed class ViewBindings { }\n}\n' > "$U/Runtime/View/BaseBindableView.cs"
+gitq "$U" rm -q Runtime/Flow/BaseUIToolkitScreenPresenter.cs
+gitq "$U" add -A && gitq "$U" commit -qm "v0.13.0" && gitq "$U" tag v0.13.0 || no "fixture UIToolkit v0.13.0"
 export RPG_FACTORY_WORKSPACE="$WS"
 
 # -- registry: exactly five tech skills with domain ui, scoped to client UI paths, used by client-integration
@@ -226,7 +234,8 @@ for verb in VERBS:
     rc, _, err = plan(verb, "")
     report(f"usage error: {verb} without a request -> exit 2", [] if rc == 2 else [f"exit {rc}"])
 
-# -- component selection (UIToolkit fixture at v0.8.0, client pinned to it)
+# -- component selection (UIToolkit fixture; needs at v0.8.0 where the client is pinned, screens and never-missing at the
+# mini v0.13.0 ref, which holds the ViewModel bases the screen and popup recipes name)
 sel_cases = json.load(open(os.path.join(root, "tests", "fixtures", "ui-select-cases.json"), encoding="utf-8"))
 
 
@@ -243,8 +252,8 @@ def selections(obj):
     return out
 
 
-def select_run(flag, value, cwd=ws):
-    rc, out, err = run([sys.executable, "-B", select, flag, value, "--json"], cwd)
+def select_run(flag, value, cwd=ws, ref=None):
+    rc, out, err = run([sys.executable, "-B", select, flag, value, "--json"] + (["--ref", ref] if ref else []), cwd)
     try:
         return rc, json.loads(out), out
     except ValueError:
@@ -275,7 +284,7 @@ for c in sel_cases["needs"]:
     report(f"select need {c['id']}: {c['need']!r}", errs)
 
 for c in sel_cases["screens"]:
-    rc, obj, raw = select_run("--screen", c["screen"])
+    rc, obj, raw = select_run("--screen", c["screen"], ref="v0.13.0")
     if obj is None:
         report(f"select screen {c['id']}", [f"no JSON (rc={rc}): {raw[:200]!r}"])
         continue
@@ -289,7 +298,7 @@ for c in sel_cases["screens"]:
 
 errs = []
 for need in sel_cases["never_missing"]:
-    rc, obj, raw = select_run("--need", need)
+    rc, obj, raw = select_run("--need", need, ref="v0.13.0")
     if obj is None or any(s["status"] == "missing" for s in selections(obj)) or not selections(obj):
         errs.append(need)
 report("never duplicate: an existing component is never 'missing'", [f"missing or no selection: {errs}"] if errs else [])

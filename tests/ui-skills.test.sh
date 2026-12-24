@@ -93,7 +93,10 @@ for word in ("skipped", "reuse", "configure", "compose", "missing", "evidence"):
     check(word in rep.lower(), f"ui-orchestrator: report additions mention {word}")
 
 # ui-toolkit-screen keeps the 0.13 MVVM facts
-scr = read("skills/ui-toolkit-screen/SKILL.md")
+scr_skill = read("skills/ui-toolkit-screen/SKILL.md")
+scr_api = read("skills/ui-toolkit-screen/references/mvvm-api.md")
+scr = scr_skill + "\n" + scr_api  # the cited API detail lives in the reference
+check(scr_api != "" and "references/mvvm-api.md" in scr_skill, "ui-toolkit-screen: links references/mvvm-api.md")
 for fact in ("Assets/Cuvara/Create Screen", "ExistingUxml", "IsInsideConnectorImportFolder", "OnBind",
              "OnInitializeAsync", "BaseScreenViewModel", "BaseBindableView", "ViewBindings", "UICommand", "BindableList",
              "Documentation~/MVVM.md", "ScreenSubscriptions", "RegisterScreen", "RegisterPopup", "ScreenRegistry", "IScreenNavigator",

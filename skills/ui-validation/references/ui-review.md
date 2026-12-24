@@ -4,8 +4,8 @@ Applied by `/rpg-factory:ui-review`, by factory-core step 11 when `ui-validation
 by any review of a UI Toolkit change in the client. Each line is a yes/no question; a "no" is a finding with
 the file and line. Paths starting `UIToolkit/` are the package repo at the tag the client pins; others are
 `IndieRPGMMOAdventure/`. Every fact below was checked against UIToolkit `v0.13.0` on 2026-12-25. The screen
-pattern is MVVM and nothing else (`UIToolkit/Documentation~/MVVM.md`); a diff that adds a presenter or an
-`IXxxView` interface is a finding.
+pattern is MVVM and nothing else (`UIToolkit/Documentation~/MVVM.md`).
+A diff that adds a presenter is a finding and never passes review; the same holds for an `IXxxView` interface.
 
 ## 1. References
 
