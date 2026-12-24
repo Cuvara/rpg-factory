@@ -39,14 +39,14 @@ only. Re-check them when the connector version changes; they are not a guarantee
 - The 3 tabs imported as `ui:Tab` inside a plain `ui:VisualElement` row, with **no `ui:TabView` parent**. The
   connector promotes a container to TabView only when all of its meaningful children are tab-like (`IsTabGroup`).
   This import emitted no `TabsOutsideTabView` fact, so check the UXML for the grouping and do not rely on the fact
-  list. With no TabView, either treat the tabs as plain buttons in the presenter (selection state is game code), or
+  list. With no TabView, either treat the tabs as plain buttons bound in the View (selection state is ViewModel state), or
   instantiate the screen from a game-owned UXML that wraps the tabs in a `TabView`.
 
 ## No element names in connector output
 
 - The generated UXML has **no `name` attributes**: 0 in `GameSettings.uxml` (gap G4, still deferred). Code cannot
   call `Require<T>("name")` on connector output. Bind by type and document order, or by the component class (`.toggle`,
-  `.button-close`), once, in a game-owned presenter, and fail clearly when the counts change. A re-push may reorder.
+  `.button-close`), once, in the screen's View `OnBind`, and fail clearly when the counts change. A re-push may reorder.
 - Never edit the connector file to add names: the next push overwrites it. The binding pattern lives in
   `rpg-factory:ui-toolkit-screen`.
 
@@ -79,7 +79,7 @@ the port and token from `Library/Pipeline/.unity-pipeline-port` and never print 
   `cuvara.mapping.no-asset` and adds 0 rows (run 2 `preset-bridge.txt`). `figma_env.py` reports the asset as item
   `mapping-asset`. Creating it is a Project Settings action: HUMAN_REQUIRED.
 - **ScreenCreator without its window:** `ScreenCreatorPlan.Build(ScreenCreatorRequest)` is public in the ungated
-  `Cuvara.UIToolkit.Editor` assembly (v0.8.0). It returns the files (for `ExistingUxml`, only `<Name>Screen.cs`) and
+  `Cuvara.UIToolkit.Editor` assembly (v0.8.0 when recorded; today it returns a ViewModel and a `BaseBindableView<TViewModel>`). It returns the files (for `ExistingUxml`, `<Name>Screen.cs` and the ViewModel test) and
   writes nothing. Run it through `script eval`, then write the returned files into a game-owned folder. `Build` does not
   check the folder; the wizard does. Call `ScreenCreatorPlan.IsInsideConnectorImportFolder(folder, projectRoot)` first.
 - **PlayMode tests with an unfocused Editor:**

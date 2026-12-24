@@ -40,7 +40,7 @@ Repos `unitydots`, `client`. Owns no module, contract or check.
 - **Classic C# + VContainer:** services, session/login, inventory and other request/response state,
   UI, flows that run once or rarely. Authority lives on the server; the client inventory is a
   server-authoritative service, not ECS (`client:Assets/Scripts/Gameplay/Inventory/InventoryService.cs`).
-- **Hybrid, through the existing seams only:** ECS -> UI via a bridge system and a presenter
+- **Hybrid, through the existing seams only:** ECS -> UI via a bridge system and a ViewModel sink (`IViewModelSink`)
   (`unity-client-tech`, HUD path); net -> ECS via the enqueue-only `DotsEntityView` that
   `NetworkViewCommandSystem` drains (`Runtime.Netcode/DotsEntityView.cs:20-21`) in `SnapshotApplyGroup`
   (`Runtime.Netcode/NetworkViewCommandSystem.cs:100`); ECS -> GameObject views via the view groups. Do not invent a new bridge.

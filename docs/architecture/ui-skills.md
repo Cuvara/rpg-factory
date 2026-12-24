@@ -4,7 +4,7 @@ This page describes how rpg-factory handles UI requests for the Unity client: a 
 import, a component search, a screen review. It covers the five UI tech skills, how an agent finds and loads
 only the ones a request needs, and where each kind of work belongs.
 
-The integration contract is `com.cuvara.uitoolkit` **v0.8.0** (repo `UIToolkit`) plus the Unity 6 built-in UI
+The integration contract is `com.cuvara.uitoolkit` **v0.13.0** (repo `UIToolkit`) plus the Unity 6 built-in UI
 Toolkit controls. Skills cite the package at its tag; nothing here restates package facts that the skills cite.
 
 ## Status of the pieces
@@ -94,7 +94,7 @@ stops and says which part is left out. It never silently does less than asked. T
 | `ui-orchestrator` | running the plan, asking for missing context, loading only the listed skills, the execution plan, the UI report additions | does the work itself |
 | `ui-component-selection` | finding components in the real package catalog and Unity built-ins; grading each need reuse, configure, compose or missing | invents a component or API |
 | `ui-figma-import` | the official UI Toolkit Connector for Figma (`com.unity.ui.figma`) through the package's profiles, token bridge, mapping preset, headless helper, validator and diagnostics | builds an importer, exporter or UXML/USS generator |
-| `ui-toolkit-screen` | ScreenCreator, presenters, `ScreenSubscriptions`, registration, `IScreenNavigator`, `Require<T>` and codegen, settings, dialogs, toasts, theme service; analyze mode maps an existing UI read-only | edits package source |
+| `ui-toolkit-screen` | ScreenCreator, ViewModels, Views and bindings, `ScreenSubscriptions`, registration, `IScreenNavigator`, `Require<T>` and codegen, settings, dialogs, toasts, theme service; analyze mode maps an existing UI read-only | edits package source |
 | `ui-validation` | the seven review areas (references, bindings, lifecycle, theme, responsive, runtime, tests) and which artifact backs each result state; the `/rpg-factory:ui-review` checklist | grades PASS without an artifact |
 
 ## Boundaries with the neighbouring skills
@@ -135,17 +135,18 @@ graphics quality, fullscreen, VSync, language); a music or sound on/off toggle i
 `light.uss` itself, so light and dark need `RegisterModeSheets` plus `AttachScreen` on the open screen.
 `ui-validation` accepts such a binding only with a PlayMode test on the real imported file.
 
-## UIToolkit v0.8.0 compatibility and known limitations
+## UIToolkit v0.13.0 compatibility and known limitations
 
 - The Figma integration is optional: its Editor assembly compiles only with `com.unity.ui.figma` installed.
 - Unity 6000.3.9f1 cannot clone UXML with `var()` in an inline style (validator `FIG023`). Designer rule:
   bind variables only on component roots and `<Role>/Label` single-text components.
 - Typed node-id bindings (audit gap G4) are deferred.
 - SafeArea emission, shadows and gradients are not verified in a real import; never report them as working.
-- The theme service, mode sheets and ScreenCreator's "Existing UXML" source are new in 0.8.0. A client pinned
+- The theme service, mode sheets and ScreenCreator's "Existing UXML" source arrived in 0.8.0; the screen API is MVVM since 0.12 and MVVM-only since 0.13.0. A client pinned
   to an older tag cannot use them until `pin-bump` moves the pin.
-- The client has no screen host registered yet; standing up `RegisterUIToolkit` and `RegisterScreenFlow` is a
-  client wiring change planned by `client-integration`.
+- The client hand-wires its screen host: `MainSceneInstaller` builds a `ScreenNavigator` and registers the shop screen,
+  and registers neither `RegisterUIToolkit` nor `RegisterScreenFlow`; moving to them is a client wiring change planned by
+  `client-integration`.
 
 ## Troubleshooting
 

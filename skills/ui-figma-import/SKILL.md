@@ -1,11 +1,11 @@
 ---
 name: ui-figma-import
-description: How a Figma frame becomes UI Toolkit UXML/USS in a Unity project through Unity's official UI Toolkit Connector for Figma (com.unity.ui.figma) and the com.cuvara.uitoolkit 0.8 integration around it - scoping the frame, the designer preflight (variables on components only, FIG023), the environment check, the headless import helper, the validator and its FIG0xx codes, the diagnostics window, profiles, token bridges, the mapping preset and mode sheets. Use when importing, analysing, validating or troubleshooting a Figma design for Unity UI. Not for writing UXML/USS or a Figma converter by hand (never), not for the screen's View/Presenter code (ui-toolkit-screen), choosing components (ui-component-selection) or validating the finished screen (ui-validation), and not for deciding scope, rules or gates (client-integration owns those).
+description: How a Figma frame becomes UI Toolkit UXML/USS in a Unity project through Unity's official UI Toolkit Connector for Figma (com.unity.ui.figma) and the com.cuvara.uitoolkit 0.13 integration around it - scoping the frame, the designer preflight (variables on components only, FIG023), the environment check, the headless import helper, the validator and its FIG0xx codes, the diagnostics window, profiles, token bridges, the mapping preset and mode sheets. Use when importing, analysing, validating or troubleshooting a Figma design for Unity UI. Not for writing UXML/USS or a Figma converter by hand (never), not for the screen's ViewModel/View code (ui-toolkit-screen), choosing components (ui-component-selection) or validating the finished screen (ui-validation), and not for deciding scope, rules or gates (client-integration owns those).
 argument-hint: "[figma frame url] [task]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/factory-context.sh:*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/ui/figma_env.py:*)
 ---
 
-# Figma to Unity UI Toolkit (official connector + com.cuvara.uitoolkit 0.8)
+# Figma to Unity UI Toolkit (official connector + com.cuvara.uitoolkit 0.13)
 
 > **Prerequisite:** follow `rpg-factory:factory-core` for this task. If it has not run in this task yet, invoke it first. Honour the declared Factory mode: in `analyze`, `plan` and `review` apply this skill's workflow, rules and checklist to produce the analysis, plan or findings - change nothing; in `validate` only run and grade checks.
 
@@ -24,14 +24,14 @@ converts Figma data, and no file under `Assets/Figma/<file>/` is ever written by
 
 - **Applies:** a Figma frame URL or file is to be imported, analysed for import, re-pushed, validated, or an
   imported screen breaks (FIG0xx, `cuvara.import.*`, `NullReferenceException` in `StyleVariableResolver`).
-- **Not when:** the Unity side of the screen (view, presenter, registration: `rpg-factory:ui-toolkit-screen`),
+- **Not when:** the Unity side of the screen (ViewModel, View, bindings, registration: `rpg-factory:ui-toolkit-screen`),
   component choice (`rpg-factory:ui-component-selection`), final screen checks (`rpg-factory:ui-validation`),
   design artifacts without an import (`ui-ux`), or scope, rules and gates (`client-integration`, `unity-package`).
 
 ## Scope
 
 Repo `client` (and any Unity project the user names, e.g. a lab). Owns no module, contract or check. Reads the
-package repo `uitoolkit` read-only. The client pin must be v0.8.0 or later; older is a `pin-bump` follow-up.
+package repo `uitoolkit` read-only. The screen API is MVVM since 0.12 and 0.13 removes MVP (`UIToolkit/Documentation~/MIGRATION-0.13.md`); the ScreenCreator facts here were verified at v0.13.0, so an older pin is a `pin-bump` follow-up.
 
 ## Architecture
 
@@ -86,9 +86,9 @@ Workflow, in order. Each step's result is a state (PASS, FAIL, BLOCKED, NOT_AVAI
 6. **Integrate:** one `FigmaProfile` per game or Figma file (connector folder, prefix, token roles, bridge folder and
    screens folder outside the connector folder, mode sheets); Apply Cuvara Mapping Preset only after the connector's
    mapping asset exists (figma_env `mapping-asset`; otherwise `cuvara.mapping.no-asset`, 0 rows); Regenerate Token Bridges; mode sheets through `RegisterModeSheets`/`AttachScreen`; Assets > Cuvara >
-   Create Screen with Source `SourceExistingUxml` (`UIToolkit/Editor/ScreenCreator/ScreenCreatorWizard.cs:28`) into a
+   Create Screen (writes a ViewModel plus a `BaseBindableView<TViewModel>`, elements via the UXML codegen; `UIToolkit/Documentation~/MVVM.md`) with Source `SourceExistingUxml` (`UIToolkit/Editor/ScreenCreator/ScreenCreatorWizard.cs:28`) into a
    game-owned folder. Without the Editor UI, `ScreenCreatorPlan.Build` (`UIToolkit/Editor/ScreenCreator/ScreenCreatorPlan.cs:53`)
-   is public in the ungated Editor assembly, writes nothing and runs through Pipeline `script eval`
+   is public in the ungated Editor assembly, returns a `BaseBindableView<TViewModel>` plus its ViewModel (and a ViewModel test), writes nothing and runs through Pipeline `script eval`
    (`references/connector-mapping.md` "Editor steps through Pipeline"). Hand off to `rpg-factory:ui-toolkit-screen`
    and `rpg-factory:ui-validation`.
 7. **Report:** file key, node ids, Unity / connector / Pipeline / package versions (diagnostics window or figma_env),
@@ -131,7 +131,7 @@ Workflow, in order. Each step's result is a state (PASS, FAIL, BLOCKED, NOT_AVAI
   connector window's Last import section is the only record (`TROUBLESHOOTING-FIGMA.md` "The saved import result reports a problem").
 - **No element names:** connector output has no `name` attributes (0 in the real import), so `Require<T>("name")`
   finds nothing (`TROUBLESHOOTING-FIGMA.md` "The imported screen has no element names"). Bind by type and order or
-  by component class in a game-owned presenter (`rpg-factory:ui-toolkit-screen`); never add names to the connector file.
+  by component class in the screen's View `OnBind` (`rpg-factory:ui-toolkit-screen`); never add names to the connector file.
 - **Tabs lose their TabView** unless every meaningful child of the tray is tab-like: `IsTabGroup` in
   `com.unity.ui.figma/Editor/Mapping/ControlMap.cs` (0.3.0-exp.1); real import: 3 `ui:Tab` in a plain row
   (`docs/architecture/ui-figma-real-test.md` "Evidence"). Details: `references/connector-mapping.md`.
@@ -143,7 +143,7 @@ Workflow, in order. Each step's result is a state (PASS, FAIL, BLOCKED, NOT_AVAI
   `Tools~/UxmlCodegenCli/Fixtures/figma/{good,bad}`. The package CI gate runs them with `OPTS`
   (`UIToolkit/.github/workflows/ci.yml:108-113`), `--prefix rpg --max-inline 5 --max-absolute 1`: good exits 0, bad
   exits 1 with exactly 10 errors and 8 warnings. Quote counts only with those flags. The FIGMA-VALIDATION.md table
-  "Fixtures and CI" still says 7 errors at v0.8.0; the CI assertion wins. Run them from an exported copy, not in the repo.
+  "Fixtures and CI" still says 7 errors at v0.8.0 (historical); the CI assertion wins. Run them from an exported copy, not in the repo.
 - Real import: `docs/architecture/ui-figma-real-test.md` (Unity, Figma and the plugin: HUMAN_REQUIRED until the user
   has them open).
 

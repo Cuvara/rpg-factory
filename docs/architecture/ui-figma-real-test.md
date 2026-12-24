@@ -1,5 +1,8 @@
 # Real Figma-to-Unity integration test: "Game Settings"
 
+> **Historical record:** this run predates the 0.13 MVVM-only API. Today's Screen Creator writes a ViewModel and a
+> View (`UIToolkit/Documentation~/MVVM.md`); the recorded 0.8 results below stay unchanged.
+>
 > **Status: RUN (2026-10-31, runs 1 and 2).** Run 1 imported and validated the frame. It exposed two plan defects,
 > fixed in round 3: intent `figma-validate` instead of `figma-import`, and lead `unity-package` instead of
 > `client-integration`. Run 2 went end to end: import, validation, integration, Play mode, and tests. Rows that are

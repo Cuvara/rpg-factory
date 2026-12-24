@@ -182,7 +182,7 @@
       "used_by": [
         "client-integration"
       ],
-      "summary": "Figma to Unity through the official UI Toolkit Figma connector and the com.cuvara.uitoolkit 0.8 Figma integration: scope, import, validator, diagnostics",
+      "summary": "Figma to Unity through the official UI Toolkit Figma connector and the com.cuvara.uitoolkit 0.13 Figma integration: scope, import, validator, diagnostics",
       "paths": [
         "**/*.uxml",
         "**/*.uss",
@@ -202,7 +202,7 @@
       "used_by": [
         "client-integration"
       ],
-      "summary": "Screen implementation on com.cuvara.uitoolkit 0.8: ScreenCreator, presenters, navigator, theme service, typed queries",
+      "summary": "Screen implementation on com.cuvara.uitoolkit 0.13 (MVVM): ScreenCreator, ViewModels and bound Views, navigator, theme service, typed queries",
       "paths": [
         "**/*.uxml",
         "**/*.uss",

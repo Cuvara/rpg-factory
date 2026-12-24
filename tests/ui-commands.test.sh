@@ -142,7 +142,7 @@ rm -f "$TMP/p.json"; (cd "$WS" && python3 -B "$CMD" ui "\"Create a settings scre
 # -- Markdown
 md=$(cd "$WS" && python3 -B "$CMD" ui "Create an inventory screen"); rc=$?
 [ $rc -eq 0 ] && grep -q "^## rpg-factory UI plan (ui)" <<<"$md" && grep -q "^### Next steps" <<<"$md" && grep -q "^1. invoke rpg-factory:factory-core" <<<"$md" \
-  && grep -q "^### Components" <<<"$md" && grep -q '^| screen-container | \*\*reuse\*\*' <<<"$md" && ok "Markdown: plan, components table, next steps" || no "markdown: $(head -c 400 <<<"$md")"
+  && grep -q "^### Components" <<<"$md" && grep -q '^| screen-container | \*\*missing\*\*' <<<"$md" && ok "Markdown: plan, components table, next steps" || no "markdown: $(head -c 400 <<<"$md")"
 md=$(cd "$WS" && python3 -B "$CMD" ui-figma "Import this Figma frame"); rc=$?
 [ $rc -eq 3 ] && grep -q "^### Missing (ask the user, then stop)" <<<"$md" && grep -q "figma-frame-url" <<<"$md" && ok "Markdown NEEDS_CONTEXT lists the missing item (exit 3)" || no "markdown missing rc=$rc"
 md=$(cd "$WS" && python3 -B "$CMD" ui "Rebalance the gold drop rate"); rc=$?

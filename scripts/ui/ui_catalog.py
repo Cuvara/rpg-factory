@@ -4,8 +4,8 @@
 Usage: ui_catalog.py [--uitoolkit DIR] [--ref REF] [--project DIR] [--kind KIND]... [--json]
 
 Reads the UIToolkit git repository at a ref (git ls-tree / git cat-file, never the working tree):
-public types in Runtime/** ([UxmlElement] elements with their [UxmlAttribute]s, services, presenter and
-view bases, adapters), USS class constants (`*UssClassName`), `--cuvara-*` tokens from
+public types in Runtime/** ([UxmlElement] elements with their [UxmlAttribute]s, services, ViewModel and
+view bases, binding helpers, collection adapters), USS class constants (`*UssClassName`), `--cuvara-*` tokens from
 Runtime/Theme/Resources/CuvaraTheme.uss, Editor menu items and public Editor types, Tools~ scripts,
 and Samples~ (each sample and its UXML). Unity built-ins come from data/unity-builtins.json.
 
@@ -44,6 +44,7 @@ UXML_ATTR_RE = re.compile(r"\[UxmlAttribute(?:\(\s*\"([^\"]+)\"\s*\))?\]\s*publi
 USS_CONST_RE = re.compile(r"const\s+string\s+(\w*UssClassName)\s*=\s*\"([^\"]+)\"")
 TOKEN_RE = re.compile(r"^\s*(--cuvara-[\w-]+)\s*:\s*([^;]+);")
 MENU_RE = re.compile(r"\[MenuItem\(\s*(?:\"([^\"]+)\"|(\w+))")
+# UIToolkitListAdapter is listed for pins before 0.13 (removed in 0.13, see MIGRATION-0.13.md); the other adapters are two-parameter in 0.13.
 SERVICE_TYPES = {"ConfirmDialog", "ToastService", "ScreenNavigator", "IScreenNavigator", "CuvaraThemeService",
                  "ICuvaraThemeService", "BackNavigationSource", "LoadingProgressTracker", "SettingsModel",
                  "FadeTransition", "SlideTransition", "UIToolkitListAdapter", "UIToolkitGridAdapter",

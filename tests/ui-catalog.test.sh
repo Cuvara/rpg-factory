@@ -58,7 +58,7 @@ e pkg:ConfirmDialog | jq -r .purpose | grep -q "Reusable modal confirmation dial
   && [ "$(src pkg:SafeAreaElement)" = "Runtime/Utilities/SafeAreaElement.cs:$(line_of Runtime/Utilities/SafeAreaElement.cs 'public partial class SafeAreaElement')@v0.8.0" ] \
   && ok "[UxmlElement] SafeAreaElement with its [UxmlAttribute]s" || no "SafeAreaElement: $(e pkg:SafeAreaElement | head -c 300)"
 [ -n "$(e 'pkg:BaseUIToolkitScreenPresenter<TView>')" ] && [ -n "$(e 'pkg:BaseUIToolkitScreenPresenter<TView,TModel>')" ] \
-  && [ "$(e 'pkg:BaseUIToolkitScreenPresenter<TView>' | jq -r .kind)" = package-type ] && ok "presenter bases: both generic arities, package-type" || no "presenter bases"
+  && [ "$(e 'pkg:BaseUIToolkitScreenPresenter<TView>' | jq -r .kind)" = package-type ] && ok "v0.8.0 fixture (historical type names): both generic arities listed, package-type" || no "generic arities"
 [ "$(e pkg:ToastType | jq -r .kind)" = package-type ] && ok "public enum in a service file is its own entry" || no "ToastType"
 [ "$(e token:--cuvara-color-primary | jq -r '.kind + " " + .config[0]')" = "theme-token default rgba(51, 127.5, 229.5, 1)" ] \
   && [ "$(src token:--cuvara-color-primary)" = "Runtime/Theme/Resources/CuvaraTheme.uss:$(line_of Runtime/Theme/Resources/CuvaraTheme.uss '--cuvara-color-primary:')@v0.8.0" ] \
@@ -157,19 +157,20 @@ sel --screen settings --ref v0.8.0; rc=$?
 [ "$(s confirm-popup | jq -r '.status + " " + .choice[0]')" = "reuse pkg:ConfirmDialog" ] && ok "confirm -> reuse ConfirmDialog" || no "confirm: $(s confirm-popup)"
 [ "$(s theme | jq -r '.status + " " + .choice[0]')" = "reuse pkg:ICuvaraThemeService" ] && ok "theme -> reuse ICuvaraThemeService at v0.8.0" || no "theme: $(s theme)"
 [ "$(s tabs | jq -r '.status + " " + (.choice | join(","))')" = "compose unity:TabView,unity:Tab" ] && ok "tabs -> compose TabView + Tab" || no "tabs: $(s tabs)"
-[ "$(jq -r '.selections[0].need' "$TMP/s.json")" = screen-container ] && [ "$(s screen-container | jq -r .status)" = reuse ] \
-  && s screen-container | jq -e '.choice | index("editor:Assets/Cuvara/Create Screen")' >/dev/null && ok "screen container -> reuse presenter/view + ScreenCreator" || no "screen-container: $(s screen-container)"
+[ "$(jq -r '.selections[0].need' "$TMP/s.json")" = screen-container ] && [ "$(s screen-container | jq -r '.status + " " + (.choice | length | tostring)')" = "missing 0" ] \
+  && s screen-container | jq -r .notes | grep -q "pkg:BaseScreenViewModel, pkg:BaseBindableView not in the catalog at v0.8.0" && s screen-container | jq -r .notes | grep -q "pin-bump" \
+  && ok "screen container at the v0.8.0 fixture (no ViewModel base) -> missing, pin-bump note, nothing invented" || no "screen-container@0.8.0: $(s screen-container)"
 sel --screen settings
 [ "$(s theme | jq -r .status)" = missing ] && s theme | jq -r .notes | grep -q "not in the catalog at v0.7.2" && s theme | jq -r .notes | grep -q "pin-bump" \
   && [ "$(s theme | jq -r .owner_if_missing)" = unity-package ] && ok "theme at the v0.7.2 pin -> missing, pin-bump note, owner unity-package" || no "theme@0.7.2: $(s theme)"
 [ "$(s audio-toggle | jq -r '.status + " " + (.choice | join(","))')" = "compose unity:Toggle" ] && s audio-toggle | jq -r .notes | grep -q "game USS" \
   && ok "toggle still composes at v0.7.2; absent tokens are a styling note" || no "toggle@0.7.2: $(s audio-toggle)"
 sel --need item-grid --need hologram-gizmo --need item-tooltip --ref v0.8.0
-[ "$(s item-grid | jq -r '.status + " " + .choice[0]')" = "configure pkg:UIToolkitGridAdapter<TModel,TView,TPresenter>" ] && ok "item-grid -> configure the grid adapter" || no "item-grid: $(s item-grid)"
+[ "$(s item-grid | jq -r '.status + " " + (.choice | length | tostring)')" = "missing 0" ] && s item-grid | jq -r .notes | grep -q "pkg:ViewBindings, pkg:BindableList not in the catalog at v0.8.0" && ok "item-grid at the v0.8.0 fixture -> missing (no ViewBindings, BindableList)" || no "item-grid@0.8.0: $(s item-grid)"
 [ "$(s hologram-gizmo | jq -r '.status + " " + (.choice | length | tostring) + " " + .owner_if_missing')" = "missing 0 client-integration" ] \
   && s hologram-gizmo | jq -r .notes | grep -q "stop for that decision" && ok "unknown need -> missing, no invented choice, stop for a decision" || no "unknown need: $(s hologram-gizmo)"
 [ "$(s item-tooltip | jq -r '.status + " " + (.choice | length | tostring)')" = "missing 0" ] && ok "tooltip (no catalog control) -> missing" || no "tooltip: $(s item-tooltip)"
-[ "$(jq -r '.summary.missing' "$TMP/s.json")" = 2 ] && ok "summary counts missing" || no "summary: $(jq -c .summary "$TMP/s.json")"
+[ "$(jq -r '.summary.missing' "$TMP/s.json")" = 3 ] && ok "summary counts missing" || no "summary: $(jq -c .summary "$TMP/s.json")"
 sel --screen settings --uitoolkit "$TMP/no-repo"; rc=$?
 na() { jq -c --arg n "$1" '.not_available[] | select(.need == $n)' "$TMP/s.json"; }
 [ $rc -eq 1 ] && [ "$(jq -r .status "$TMP/s.json")" = NOT_AVAILABLE ] && [ -z "$(s settings-data)" ] && [ -z "$(s volume-slider)" ] \
@@ -187,11 +188,50 @@ done
 sel --need "confirmation popup" --ref v0.8.0
 [ "$(jq -r '.selections[0].status + " " + .selections[0].choice[0]' "$TMP/s.json")" = "reuse pkg:ConfirmDialog" ] && jq -r '.selections[0].evidence[0]' "$TMP/s.json" | grep -q "ConfirmDialog.cs:.*@v0.8.0" \
   && ok "'confirmation popup' reuses ConfirmDialog with evidence" || no "confirmation popup: $(jq -c .selections "$TMP/s.json")"
-git -C "$U" rm -q -r Editor/ScreenCreator; git -C "$U" "${G[@]}" commit -qm "no screen creator"; git -C "$U" "${G[@]}" tag v0.8.1
-sel --need screen-container --ref v0.8.1
-[ "$(s screen-container | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:BaseUIToolkitScreenPresenter<TView>,pkg:BaseUIToolkitView" ] \
-  && s screen-container | jq -r .notes | grep -q "Optional editor:Assets/Cuvara/Create Screen not in the catalog at v0.8.1" \
-  && ok "absent optional id (ScreenCreator menu) is a note; the existing presenter/view are still reused" || no "optional: $(s screen-container)"
+# -- MVVM building blocks (a mini v0.13.0 on top of the historical v0.8.0 tree; public type names as in com.cuvara.uitoolkit 0.13)
+mkdir -p "$U/Runtime/ViewModel" "$U/Runtime/View" "$U/Runtime/Collections" "$U/Runtime/Ecs"
+cat > "$U/Runtime/Flow/BaseScreenViewModel.cs" <<'CS'
+namespace Cuvara.UIToolkit
+{
+    public abstract class BaseScreenViewModel { }
+    public abstract class BaseScreenViewModel<TModel> : BaseScreenViewModel { }
+    public abstract class BasePopupViewModel : BaseScreenViewModel { }
+    public abstract class BasePopupViewModel<TModel> : BasePopupViewModel { }
+}
+CS
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BindableViewModel { }\n    public sealed class BindableList<T> { }\n    public class UICommand { }\n}\n' > "$U/Runtime/ViewModel/BindableViewModel.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseBindableView<TViewModel> { }\n    public sealed class ViewBindings { }\n}\n' > "$U/Runtime/View/BaseBindableView.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseBindableItemView<TItem> { }\n    public sealed class UIToolkitGridAdapter<TItem, TItemView> { }\n}\n' > "$U/Runtime/Collections/BaseBindableItemView.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public interface IViewModelSink<TViewModel> { }\n    public sealed class EcsAutoSinkBinder { }\n}\n' > "$U/Runtime/Ecs/IViewModelSink.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract partial class EcsViewModelBridge<TComponent, TViewModel> { }\n    public static class EcsSinkRegistration { }\n}\n' > "$U/Runtime/Ecs/EcsViewModelBridge.cs"
+git -C "$U" rm -q Runtime/Collections/UIToolkitGridAdapter.cs Runtime/Flow/BaseUIToolkitScreenPresenter.cs   # removed in 0.13
+git -C "$U" add -A; git -C "$U" "${G[@]}" commit -qm "v0.13.0"; git -C "$U" "${G[@]}" tag v0.13.0
+sel --screen settings --ref v0.13.0
+[ "$(s screen-container | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:BaseScreenViewModel,pkg:BaseBindableView<TViewModel>,editor:Assets/Cuvara/Create Screen" ] \
+  && s screen-container | jq -r .notes | grep -q "RegisterScreen<TViewModel, TView>" \
+  && ok "screen container at v0.13.0 -> reuse BaseScreenViewModel + BaseBindableView (+ ScreenCreator)" || no "screen-container@0.13.0: $(s screen-container)"
+sel --screen popup --ref v0.13.0
+[ "$(s popup-container | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:BasePopupViewModel,pkg:BaseBindableView<TViewModel>" ] \
+  && ok "popup container at v0.13.0 -> reuse BasePopupViewModel + BaseBindableView" || no "popup-container@0.13.0: $(s popup-container)"
+sel --screen inventory --ref v0.13.0
+[ "$(s item-grid | jq -r '.status + " " + (.choice | join(","))')" = "configure pkg:ViewBindings,pkg:BindableList<T>,unity:ListView,pkg:UIToolkitGridAdapter<TItem,TItemView>" ] \
+  && [ "$(s item-cell | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:BaseBindableItemView<TItem>,pkg:BindableViewModel" ] \
+  && ok "inventory at v0.13.0: item-grid configure (b.Grid on BindableList), item-cell reuse BaseBindableItemView + BindableViewModel" || no "inventory@0.13.0: $(s item-grid) $(s item-cell)"
+sel --screen hud --ref v0.13.0
+[ "$(s ecs-binding | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:EcsViewModelBridge<TComponent,TViewModel>,pkg:IViewModelSink<TViewModel>,pkg:EcsSinkRegistration,pkg:EcsAutoSinkBinder" ] \
+  && s ecs-binding | jq -r .notes | grep -q "EcsSinkRegistration.Bind" \
+  && ok "hud at v0.13.0: ecs-binding -> reuse EcsViewModelBridge + IViewModelSink (+ EcsSinkRegistration, EcsAutoSinkBinder)" || no "ecs-binding@0.13.0: $(s ecs-binding)"
+for a in settings inventory popup hud quest-panel shop confirm; do
+  sel --screen "$a" --ref v0.13.0
+  bad=$(jq -r '[.selections[] | (.choice[]?, .notes) | select(test("Presenter"))] | length' "$TMP/s.json")
+  [ "$bad" = 0 ] && [ "$(jq '[.selections[] | select(.status == "missing" and .need != "item-tooltip")] | length' "$TMP/s.json")" = 0 ] \
+    && ok "recipe $a at v0.13.0: no *Presenter id or note, nothing missing but the tooltip" || no "recipe $a@0.13.0: $(jq -c '[.selections[] | select(.status == "missing") | .need]' "$TMP/s.json") presenter hits=$bad"
+done
+git -C "$U" rm -q -r Editor/ScreenCreator; git -C "$U" "${G[@]}" commit -qm "no screen creator"; git -C "$U" "${G[@]}" tag v0.13.1
+sel --need screen-container --ref v0.13.1
+[ "$(s screen-container | jq -r '.status + " " + (.choice | join(","))')" = "reuse pkg:BaseScreenViewModel,pkg:BaseBindableView<TViewModel>" ] \
+  && s screen-container | jq -r .notes | grep -q "Optional editor:Assets/Cuvara/Create Screen not in the catalog at v0.13.1" \
+  && ok "absent optional id (ScreenCreator menu) is a note; the ViewModel base and view are still reused" || no "optional: $(s screen-container)"
 sel --screen popup --ref v0.8.0
 s confirm-popup | jq -e '.status == "reuse"' >/dev/null && ok "popup recipe includes ConfirmDialog" || no "popup recipe: $(jq -c '[.selections[].need]' "$TMP/s.json")"
 python3 -B "$SEL" --screen nosuch >/dev/null 2>&1; [ $? -eq 2 ] && ok "unknown archetype -> exit 2" || no "unknown archetype exit"
@@ -201,7 +241,7 @@ for a in settings inventory popup hud quest-panel shop confirm; do
   n=$(jq '[.selections[] | select((.status == "missing" or .status == "NOT_AVAILABLE") and (.choice | length) > 0)] | length' "$TMP/s.json")
   [ "$n" = 0 ] && [ "$(jq '.selections | length' "$TMP/s.json")" -gt 0 ] && ok "recipe $a resolves (a missing need never carries a choice)" || no "recipe $a"
 done
-python3 -B - "$ROOT" <<'PY' && ok "every recipe choice is a catalog id form (pkg:/editor:/token:/uss:/unity:/sample:)" || no "recipe ids"
+python3 -B - "$ROOT" <<'PY' && ok "every recipe choice is a catalog id form (pkg:/editor:/token:/uss:/unity:/sample:); screens name the ViewModel bases, no presenter anywhere" || no "recipe ids"
 import json, sys
 d = json.load(open(sys.argv[1] + "/scripts/ui/data/screen-recipes.json", encoding="utf-8"))
 ids = [c for n in d["needs"].values() for c in n["choice"]]
@@ -209,6 +249,11 @@ assert all(c.split(":", 1)[0] in ("pkg", "editor", "token", "uss", "unity", "sam
 assert all(n in d["needs"] for s in d["screens"].values() for n in s)
 assert all(n["status"] in ("reuse", "configure", "compose", "missing") for n in d["needs"].values())
 assert all(n["owner_if_missing"] in ("unity-package", "client-integration") for n in d["needs"].values())
+# MVVM is the only UI pattern (owner decision 2026-12-24): the recipes name the ViewModel building blocks, never a presenter
+assert not [c for c in ids if "presenter" in c.lower()], ids
+assert "pkg:BaseScreenViewModel" in d["needs"]["screen-container"]["choice"] and "pkg:BasePopupViewModel" in d["needs"]["popup-container"]["choice"]
+assert "pkg:BaseBindableItemView" in d["needs"]["item-cell"]["choice"] and "pkg:ViewBindings" in d["needs"]["item-grid"]["choice"]
+assert "presenter" not in json.dumps(d).lower()
 PY
 
 total=$((pass + fail)); echo "ui-catalog tests: $total run, $pass passed, $fail failed"
