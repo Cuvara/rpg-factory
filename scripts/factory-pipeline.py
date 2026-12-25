@@ -6083,21 +6083,70 @@ def changed_since(path, sha, head, paths):
     return rc != 0 or bool(out)
 
 
+def commit_rank(path, sha):
+    """Number of commits reachable from `sha`: grows strictly along ancestry, so it orders commits of one history."""
+    out = git(path, "rev-list", "--count", sha)[0]
+    return int(out) if str(out).isdigit() else -1
+
+
+def serial_start(plan, reg, info, task, prev, head):
+    """Start of a no-worktree task's own commits after its serial predecessor `prev`, or None while it has not started.
+
+    A delta re-QA of earlier tasks at a later HEAD moves the predecessor's CURRENT QA PASS to that HEAD, so every later
+    task of the chain would have no commit of its own. The start is therefore the newest predecessor QA PASS (the
+    current verdict and every per-candidate record of this version of the plan) that is an ancestor of `head` and a
+    strict ancestor of the task's EARLIEST evidence on head: its review and QA records (current and per candidate,
+    any state or plan version: they only show when it started) and its lead report. Without such a PASS, or without
+    own evidence, the rule is the predecessor's current QA PASS on an ancestor of head (else None): a task that
+    never started stays pending. When the earliest evidence is only a lead report (no review or QA record at that
+    sha), a predecessor PASS equal to it also counts: the report may precede the task's first commit."""
+    path = info["path"]
+    cur = verdict_of(plan, reg, prev, "qa")[0]
+    current = cur["sha"] if cur and cur.get("state") == "PASS" and is_ancestor(path, cur["sha"], head) else None
+    vdir = glob.escape(verdict_dir(plan))
+
+    def records(task_id, phase):
+        found = [fstate.read_json(verdict_file(plan, task_id, phase))]
+        pattern = os.path.join(vdir, glob.escape(f"{safe_name(task_id)}__{phase}__") + "*.json")
+        return found + [fstate.read_json(p) for p in glob.glob(pattern)]
+
+    def on_head(shas):
+        return {s for s in shas if isinstance(s, str) and s and is_ancestor(path, s, head)}
+
+    judged = on_head(r.get("sha") for phase in ("review", "qa") for r in records(task["id"], phase)
+                     if isinstance(r, dict))
+    lead = fstate.read_json(lead_report_file(plan, task["id"]))
+    reported = on_head([lead.get("sha")] if isinstance(lead, dict) else [])
+    own = judged | reported
+    if not own:
+        return current
+    earliest = min(own, key=lambda s: commit_rank(path, s))
+    full = git(path, "rev-parse", "--verify", "-q", f"{earliest}^{{commit}}")[0]
+    # A review or QA record is made after the task's own commit, so a predecessor PASS at that sha is not the task's
+    # start (strict). A lead report alone may sit at the predecessor's PASS before the task committed anything: a PASS
+    # equal to it ends the range (non-strict), so the predecessor's fix commit is not the task's own.
+    strict = any(git(path, "rev-parse", "--verify", "-q", f"{s}^{{commit}}")[0] == full for s in judged)
+    fingerprint = scope_fingerprint(plan, reg, prev)
+    passes = {r["sha"] for r in records(prev, "qa")
+              if isinstance(r, dict) and r.get("state") == "PASS" and r.get("sha") and r.get("fingerprint") == fingerprint}
+    before = [s for s in passes if is_ancestor(path, s, head) and is_ancestor(path, s, earliest)
+              and (not strict or git(path, "rev-parse", "--verify", "-q", f"{s}^{{commit}}")[0] != full)]
+    return max(before, key=lambda s: commit_rank(path, s)) if before else current
+
+
 def own_start(plan, reg, info, task, head):
     """Where the task's own commits start on `head`, or None when it has none yet. Dependent tasks may own the same
     paths, so the repo base is not enough: a branch cut from plan.topic (a later wave, or a no-deps task whose branch
     forks from the topic ahead of the base: start_base) starts at its fork point (none while it is still
     on the topic's first-parent chain: cut there, nothing of its own), and a no-worktree task, which shares the topic,
-    starts only after its serial predecessor's current QA PASS on an ancestor of head (otherwise it has not started,
-    and the predecessor's commits are not its own). A stacked task starts at stack_base: the newest dependency SHA in
-    head (None when none is)."""
+    starts only after its serial predecessor's QA PASS on an ancestor of head (otherwise it has not started, and the
+    predecessor's commits are not its own): serial_start takes the newest such PASS before the task's own earliest
+    evidence, so a delta re-QA of the predecessor at a later HEAD does not swallow the task's commits. A stacked task
+    starts at stack_base: the newest dependency SHA in head (None when none is)."""
     base = info["base_sha"] or info["base"]
     if not info["worktrees"]:
         prev = serial_predecessor(plan, reg, task)
-        if not prev:
-            return base
-        rec = verdict_of(plan, reg, prev, "qa")[0]
-        return rec["sha"] if rec and rec.get("state") == "PASS" and is_ancestor(info["path"], rec["sha"], head) else None
+        return serial_start(plan, reg, info, task, prev, head) if prev else base
     stacked = stack_base(plan, reg, info, task, head)
     if stacked is not None:
         return None if stacked[1] else stacked[0]

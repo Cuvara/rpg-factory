@@ -5661,6 +5661,53 @@ if python3 -B "$P" status --json "$X" 2>/dev/null | python3 -c 'import json,sys;
 assert r["b"]["phase"]=="candidate" and r["b"]["sha"]==sys.argv[1] and "--task b --phase verify --sha "+sys.argv[1] in r["b"]["next"], r["b"]' "$VB"
 then pass=$((pass + 1)); echo "PASS  status: after the predecessor's QA PASS, the dependent task's own commit makes it a candidate at that SHA"
 else fail=$((fail + 1)); echo "FAIL  status no-worktree dependent after QA"; python3 -B "$P" status "$X" 2>&1 | head -20; fi
+# a delta re-QA of earlier tasks at a later HEAD moves their current QA PASS to HEAD: the later tasks of the serial chain
+# keep their own commits (they start at the newest predecessor PASS before their own evidence), a task that never started
+# stays pending, and the integrator accepts the chain. All tasks own one path, as in the field case.
+RT='{"repo":"u1","objective":"o","paths":["Assets/R/"],"acceptance":["a"]'
+X3=$(plan ras3 "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ras3\",\"title\":\"Ras3\",\"topic\":\"feat/core/ras\",
+ \"repos\":{\"u1\":{\"path\":\"ws/IndieRPGMMOAdventure\",\"base\":\"develop\"}},\"tasks\":[
+ {\"id\":\"a\",${RT:1}},{\"id\":\"b\",${RT:1},\"deps\":[\"a\"]},{\"id\":\"c\",${RT:1},\"deps\":[\"b\"]}]}")
+X4=$(plan ras4 "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ras4\",\"title\":\"Ras4\",\"topic\":\"feat/core/ras\",
+ \"repos\":{\"u1\":{\"path\":\"ws/IndieRPGMMOAdventure\",\"base\":\"develop\"}},\"tasks\":[
+ {\"id\":\"a\",${RT:1}},{\"id\":\"b\",${RT:1},\"deps\":[\"a\"]},{\"id\":\"c\",${RT:1},\"deps\":[\"b\"]},{\"id\":\"d\",${RT:1},\"deps\":[\"c\"]}]}")
+gi "$C" checkout -qb feat/core/ras develop; mkdir -p "$C/Assets/R"
+for t in a b c; do
+  echo "$t" >> "$C/Assets/R/r.cs"; gi "$C" add Assets/R; gi "$C" commit -qm "feat: ras $t"; RS=$(git -C "$C" rev-parse HEAD)
+  for PX in "$X3" "$X4"; do
+    for ph in review qa; do python3 -B "$P" verdict "$PX" --task "$t" --phase "$ph" --sha "$RS" --by codex --state PASS >/dev/null; done
+  done
+done
+for t in a b c; do for PX in "$X3" "$X4"; do
+  python3 -B "$P" verdict "$PX" --task "$t" --phase qa --sha "$RS" --by claude --state PASS >/dev/null
+done; done
+if python3 -B "$P" status --json "$X4" 2>/dev/null | python3 -c 'import json,sys; o=json.load(sys.stdin); r={t["id"]:t for t in o["tasks"]}
+for t in "abc":
+    assert r[t]["phase"] in ("integrated","qa"), (t, r[t])
+nxt=r["d"]["next"] or ""
+assert r["d"]["phase"]=="pending" and "--task d --phase lead" in nxt, r["d"]
+assert "--phase verify" not in nxt and "--phase review" not in nxt, r["d"]'
+then pass=$((pass + 1)); echo "PASS  status: a no-worktree chain re-QAed at HEAD keeps its phases, a task that never started stays pending"
+else fail=$((fail + 1)); echo "FAIL  status no-worktree chain after a delta re-QA"; python3 -B "$P" status "$X4" 2>&1 | head -30; fi
+expect "integrator: a no-worktree chain re-QAed at HEAD is accepted" 0 "^Integrator for plan" dispatch "$X3" --task integration:u1 --phase integrate --runner print
+refute "integrator: a no-worktree chain re-QAed at HEAD is not reported as not integrated" "not integrated" dispatch "$X3" --task integration:u1 --phase integrate --runner print
+# edge: the predecessor has an older QA PASS, a fix commit and a re-QA PASS; the next task has only a lead report at
+# the re-QA sha (no commit of its own): the predecessor's fix commit is not its own, so it stays pending
+X5=$(plan ras5 "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"ras5\",\"title\":\"Ras5\",\"topic\":\"feat/core/ras5\",
+ \"repos\":{\"u1\":{\"path\":\"ws/IndieRPGMMOAdventure\",\"base\":\"develop\"}},\"tasks\":[
+ {\"id\":\"p\",\"repo\":\"u1\",\"objective\":\"o\",\"paths\":[\"Assets/S/\"],\"acceptance\":[\"a\"]},
+ {\"id\":\"q\",\"repo\":\"u1\",\"objective\":\"o\",\"paths\":[\"Assets/S/\"],\"acceptance\":[\"a\"],\"deps\":[\"p\"]}]}")
+gi "$C" checkout -qb feat/core/ras5 develop; mkdir -p "$C/Assets/S"
+echo p > "$C/Assets/S/s.cs"; gi "$C" add Assets/S; gi "$C" commit -qm "feat: ras5 p"; S1=$(git -C "$C" rev-parse HEAD)
+for ph in review qa; do python3 -B "$P" verdict "$X5" --task p --phase "$ph" --sha "$S1" --by codex --state PASS >/dev/null; done
+echo fix >> "$C/Assets/S/s.cs"; gi "$C" add Assets/S; gi "$C" commit -qm "fix: ras5 p"; S2=$(git -C "$C" rev-parse HEAD)
+for ph in review qa; do python3 -B "$P" verdict "$X5" --task p --phase "$ph" --sha "$S2" --by codex --state PASS >/dev/null; done
+python3 -B "$P" report "$X5" --task q --sha "$S2" --body "q blocked before its first commit" >/dev/null
+if python3 -B "$P" status --json "$X5" 2>/dev/null | python3 -c 'import json,sys; o=json.load(sys.stdin); r={t["id"]:t for t in o["tasks"]}
+assert r["q"]["phase"]=="pending", r["q"]
+assert "--task q --phase verify" not in json.dumps(o) and "--task q --phase review" not in json.dumps(o), o'
+then pass=$((pass + 1)); echo "PASS  status: a lead report at the predecessor's re-QA sha without an own commit stays pending"
+else fail=$((fail + 1)); echo "FAIL  status lead report at the predecessor PASS sha"; python3 -B "$P" status "$X5" 2>&1 | head -30; fi
 gi "$C" checkout -q feat/core/demo
 X=$(plan norm "{$HEAD,\"tasks\":[
  {\"id\":\"a\",\"repo\":\"server\",\"objective\":\"o\",\"paths\":[\"./backend/gateway\"],\"acceptance\":[\"a\"]},
