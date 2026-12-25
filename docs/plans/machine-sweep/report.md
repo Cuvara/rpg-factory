@@ -4,7 +4,7 @@ PASS: <PR URL pending>, CI <pending>
 
 Candidate SHA: 9c8c378ba1a45a2a9a922e58757b086deb0b8f70   (`git rev-parse HEAD` in the QA tree: 9c8c378ba1a45a2a9a922e58757b086deb0b8f70 - equal)
 QA agent: claude   Implementers: sweep-verb: task lead and implementation sessions (see plan status)
-Tree: C:/Workspaces/UnityIndie/wt/plugin-machine-sweep (branch feat/pipeline/machine-sweep)
+Tree: integration worktree `wt/plugin-machine-sweep` (branch feat/pipeline/machine-sweep)
 
 ## Acceptance criteria
 | Task | Criterion | State | Evidence |
