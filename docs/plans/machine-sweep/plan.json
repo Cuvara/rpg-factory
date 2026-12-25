@@ -32,6 +32,7 @@
         "tests/README.md",
         "tests/ci-windows-suites.txt",
         "tests/affected.py",
+        "tests/affected.test.sh",
         "tests/fixtures/",
         "docs/pipeline-cli.md",
         "skills/delivery/",
@@ -42,6 +43,7 @@
       "checks": [
         "tests/pipeline-sweep.test.sh",
         "tests/commands.test.sh",
+        "tests/affected.test.sh",
         "python3 -B scripts/changelog.py check"
       ],
       "acceptance": [
