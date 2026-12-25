@@ -4,7 +4,7 @@ PASS: plugin integration QA PASS (owner waiver); PR and CI pending.
 
 Candidate SHA: 76a40e8519b7d040359f4a5475301f30cc1ff55a   (`git rev-parse HEAD` in the QA tree: 76a40e8519b7d040359f4a5475301f30cc1ff55a - equal)
 QA agent: claude   Implementers: plugin-skills-mvvm (see plan.json)
-Tree: C:/Workspaces/UnityIndie/wt/plugin-mvvm-rollout (branch feat/ui/mvvm-rollout, 13 commits over main, 38 files)
+Tree: ${RPG_FACTORY_WORKSPACE}/wt/plugin-mvvm-rollout (branch feat/ui/mvvm-rollout, 13 commits over main, 38 files)
 
 ## Acceptance criteria
 | Task | Criterion | State | Evidence |
@@ -32,7 +32,7 @@ Tree: C:/Workspaces/UnityIndie/wt/plugin-mvvm-rollout (branch feat/ui/mvvm-rollo
 | extra | tests/ui-skills.test.sh | PASS | 204 run, 204 passed, 0 failed |
 | extra | tests/ui-skill-routing.test.sh | PASS | 108 run, 108 passed, 0 failed |
 | extra | tests/ui-commands.test.sh | PASS | 77 run, 77 passed, 0 failed |
-| integration | tests/run-all.sh --workspace-only --base main (RPG_FACTORY_WORKSPACE=C:/Workspaces/UnityIndie, -j 1, 1280 s) | FAIL | "run-all: 24 checks, 22 passed, 2 failed, 0 skipped"; exit 1; record C:/Users/duycu/.local/state/rpg-factory/run-all/results/d983d32194baeb96/20261224T184255Z-16301.json |
+| integration | tests/run-all.sh --workspace-only --base main (RPG_FACTORY_WORKSPACE set, -j 1, 1280 s) | FAIL | "run-all: 24 checks, 22 passed, 2 failed, 0 skipped"; exit 1; record <factory state dir>/run-all/results/d983d32194baeb96/20261224T184255Z-16301.json |
 | integration | registry facts re-probed in the repos | FAIL | facts tests: 40 run, 39 passed, 1 failed: "migrator-tests-count: registry says '15', repo says '16'" |
 | integration | wire-parity (Wire.cs bytes + protocol version) | FAIL | "Netcode Wire.cs differs from server ... (server sha256 9a3383b780d9, netcode sha256 5d67a41f81db)"; protocol version 3 everywhere OK |
 | integration | netcode headless tests | PASS | total=720 executed=720 passed=720 failed=0 |
