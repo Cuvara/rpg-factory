@@ -81,7 +81,9 @@ its own hashes differ, and only under `<runs_root>/players/`.
   human gate) and no rule whose display name starts with `g5unity-` exists. Otherwise the run refuses.
   A cut cell on a host without the Windows firewall refuses too (outside `--dry-run`).
 - Watchdog: a detached process (`python -m lab.firewall watchdog ...`) started after the preflight,
-  which at `deadline_epoch` (launch time + `join_timeout_s` + `start_delay_s` + `duration_s` + 120 s)
+  which at `deadline_epoch` (`launch_epoch + 1.25 x (join_timeout_s + start_delay_s + duration_s +
+  finish_grace_s) + 120 s`; the 1.25 margin covers this host's wall clock running up to 17 % fast against the
+  monotonic clock the run is timed on; the inputs are in `run.json` `churn.watchdog.formula`)
   lists the rules with prefix `g5unity-<cell_id>` and removes each by exact name, also after a harness
   crash. It logs to `firewall/watchdog.ndjson`.
 - End of cell (the runner's `finally`): remove every remaining `g5unity-<cell_id>` rule by exact name,
@@ -131,5 +133,14 @@ with a virtual clock and fake callbacks. Records appended to `disruptions.ndjson
 and no firewall command. Each cell writes `<runs_root>/dry-runs/<run_id>/`: `scenario.json`, the
 per-client plans, `schedule.json`, `firewall/commands.ps1` and `firewall/rules.ndjson` from the
 `DryRunBackend`, `disruptions.ndjson` from the driver on a virtual clock, and `dry-run.json`
-(`{"cell", "drops", "cuts", "rules_created", "rules_removed", "remaining", "ok"}`). Exit 0 only when
-every cell is `ok` (every drop driven, every rule removed, none remaining).
+(`{"cell", "scenario", "run_id", "mechanism", "drops", "cuts", "relaunches", "rules_created",
+"rules_removed", "remaining", "ok", "problems", "churn", "dir"}`). A relaunch writes
+`client-<i>/plan-<launch>.json`. The run prints one line per cell and each problem. Exit 0 only when every cell is `ok`
+(every drop driven and on its schedule, every rule removed, none remaining, no end-of-cell sweep needed); else 1.
+A scenario without a `churn` block runs through the same path and reports `cell: null`.
+
+## Loopback hops
+
+The Windows firewall does not filter loopback. When `gateway_host` or `nakama_host` is a loopback address
+(SSH-forwarded hops in external stack mode), a cut leaves that hop open and silences only the KCP path to the game
+server. `run.json` `churn.loopback` records the two flags and a note. It is evidence only, never a refusal.

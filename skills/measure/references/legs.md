@@ -74,6 +74,11 @@ threshold. The run id and results path are `<runs_root>/runs/<run_id>/` (`report
 capacity numbers carry the same ADR-7 caveat: players, bots and server share one host. Docs:
 `testlab/README.md`.
 
+The G5 rendered-client churn cells (`G5CAL`, `G5U0`-`G5U3`, suite `g5-churn`) drop and rejoin real players on a
+schedule (per-client firewall cut, or graceful leave plus relaunch). `--dry-run` proves the schedule and the rule
+bookkeeping without a stack, player or firewall command; a live cut cell needs the owner's elevated shell (human
+gate), and a dry run is never a measured value. Design: `testlab/docs/G5-CHURN.md`; README section "G5 churn family".
+
 ## Client: device benchmark (`docs/DEVICE-BENCHMARK.md`)
 
 `BenchmarkRecorder` + `Assets/Scenes/DeviceBenchmark.unity`, config `DeviceBenchmarkConfig.asset`

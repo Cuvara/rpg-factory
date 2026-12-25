@@ -14,6 +14,7 @@ python3 testlab/testlab.py run S01            # 3-client smoke test (about 40 s)
 python3 testlab/testlab.py suite full         # S01 S02 S03 S04 S05 S06 S08 S10 (about 12 min)
 python3 testlab/testlab.py sweep S07 --levels 0,25,50,100,150,200   # load sweep
 python3 testlab/testlab.py run S09 --duration 3600                  # 1-hour soak
+python3 testlab/testlab.py run G5U1 --dry-run                          # G5 churn cell on a virtual clock (no stack, player or firewall)
 ```
 
 Exit codes: `0` PASS, `1` FAIL, `2` INCONCLUSIVE or INVALID, `3` harness or usage error, `4` PASS_WITH_WARNINGS.
@@ -144,6 +145,11 @@ Missing evidence is INCONCLUSIVE, never PASS. A check that raises is INCONCLUSIV
 | S15 | Combat authority, negative path: client 0 `cast_spam` every 100 ms (below the ability cooldown) and `cast_at_point` beyond the projectile range; `input_rejections` (`ability_on_cooldown`) and `cast_damage_bound` |
 | S16 | Malformed input: two rendered clients play while a raw-client step sends, one fresh session per case, a length prefix over the 1 MiB limit (two values), a zero length, a truncated frame then silence, an undefined and an out-of-range message type, a garbage protobuf envelope, a valid Input envelope with a garbage payload, out-of-range movement vectors, attacks beyond the attack range and casts inside the cooldown. Graded: `server_alive`, `server_tick`, `malformed_input` (each case refused or closing only its own session, with the server counters that moved), `client_sessions`, `snapshot_cadence` |
 | S17 | Churn: a raw-client step runs 10 cycles of drop (both sockets closed, no `MsgDisconnect`) plus rejoin and graceful leave plus rejoin through the real join path, then waits out the longest server hold. Graded: `churn_cycles`, `churn_ghosts` (no entity nobody owns; leaver gone within 5 s for the server and the rendered clients; dropped player gone by 75 s; quiet-window entity counts), `player_count_baseline`, `redis_leak` (key names before and after), `entity_lifecycle`, `client_sessions` |
+| G5CAL | G5 churn calibration (not counted, cell CAL): one client, three 12 s per-client firewall cuts on a 75 s cycle; checks only the premises (the cut silences both directions, the rejoin lands inside the 30 s hold, every rule is gone). See [G5 churn family](#g5-churn-family-g5cal-g5u0-g5u3) |
+| G5U0 | G5 churn control (cell U0): the U1 schedule, plan and player copies with no drop injected; an unplanned reconnect or session close is FAIL |
+| G5U1 | G5 churn (cell U1): 3 clients, abrupt 12 s program-scoped firewall cut, 10 per client, 75 s cycle, offsets 0 / 25 / 50 s |
+| G5U2 | G5 churn (cell U2): 3 clients, graceful leave (plan action `quit`) and a fresh login of the same device 6 s later from the same player copy, 10 per client, 90 s cycle |
+| G5U3 | G5 churn (cell U3): 3 clients, long 25 s firewall cut against the 30 s hold edge, 5 per client, 90 s cycle, offsets 0 / 30 / 60 s |
 
 ## Readiness checks with derived bounds
 
@@ -204,6 +210,43 @@ disruption (`raw_malformed` with a `cases` list, `raw_churn` with `cycles`, `con
 - Limits: a raw client is not a real client. It does not predict, interpolate or render, it answers heartbeats only while its
   script says so, and it cannot reach the sealed handshake (JSON clients cannot be sealed). The truncated-frame case takes about
   40 s (the heartbeat timeout), so S16 runs about 2 minutes; S17 about 3.5 minutes, most of it the wait for the hold to expire.
+
+## G5 churn family (G5CAL, G5U0-G5U3)
+
+The testlab side of the G5 rendered-client churn pre-registration (rpg-mmo-server
+`backend/docs/measurements/2026-12-21-g5-unity-churn-prereg.md`): rendered Unity clients lose their network or leave
+and log in again on a fixed schedule, while the checks grade the schedule, the firewall and the observers. Full design,
+cell table, file formats and check list: [`docs/G5-CHURN.md`](docs/G5-CHURN.md). The judge of the rejoin itself (R3) and the
+client events it reads (R2) are not part of the testlab.
+
+- **Scenario block `churn`.** `cell`, `mechanism` (`firewall_cut`, `leave_relaunch` or `none` for the control), `clients`,
+  `cycle_s`, `offsets_s`, `drops_per_client`, `connected_s`, `engaged_s`, and `offline_s` or `relaunch_after_s`. The
+  scenario loader expands it into per-client plans (odd drops engaged: `cast_nearest_enemy` before the drop; even drops
+  idle), disruptions and a `churn_schedule`.
+- **Player copies.** `player_copies: true` copies the player build to `<runs_root>/players/p<i+1>/` and launches client *i*
+  from copy *i*, so a program path names exactly one player. A copy is reused only while the sha256 of its `.exe` and of
+  `NDC.TestLab.dll` match the build's; the run refuses on a difference it cannot repair.
+- **Firewall cut** (`firewall_cut` cells). Two rules per client (`g5unity-<cell_id>-p<i+1>-out` and `-in`), scoped to that
+  client's copy, created at the drop and removed by exact name after `offline_s`. Never a kill, a lookup by image name, a
+  port or adapter cut or a route change. A detached watchdog removes the rules after a harness crash, and the end of the
+  cell lists every `g5unity-` rule into `firewall/after.json` (zero expected).
+- **Human gate: the elevated shell.** Creating firewall rules needs an elevated (Administrator) shell. The harness never
+  elevates itself: the owner opens the elevated shell and starts the cut cells (`G5CAL`, `G5U1`, `G5U3`) from it. The
+  preflight refuses to start (before any player) when the shell is not elevated, the Windows Firewall is not running or a
+  `g5unity-` rule already exists. `G5U0` and `G5U2` create no rule.
+- **Checks.** `churn_schedule`, `firewall_clean` (cut cells), `cut_silence` (cut cells) and `churn_observers`, next to
+  `clients_in_world`, `server_alive` and `server_tick`.
+- **Suite `g5-churn`.** `python3 testlab/testlab.py suite g5-churn` runs `G5CAL`, `G5U0`, `G5U1`, `G5U2`, `G5U3` in that
+  order (about 62 min of scenario time, 3,700 s in total). It needs the elevated shell for the cut cells.
+- **`--dry-run`.** `run <id> --dry-run` and `suite g5-churn --dry-run` (also for any other scenario) start no stack, no
+  player and no firewall command. The churn driver runs on a virtual clock against an in-memory firewall, and each cell
+  writes `<runs_root>/dry-runs/<run_id>/` (`scenario.json`, per-client plans, `schedule.json`, `disruptions.ndjson`,
+  `firewall/commands.ps1`, `firewall/rules.ndjson`, `dry-run.json`). Exit `0` only when every cell is `ok` (every drop
+  driven, every rule created and removed, none remaining), else `1`. A dry run needs no elevation. It proves the schedule
+  and the rule bookkeeping, not that a real cut silences a real client.
+- **Not run yet.** The cells are built and unit-tested (`testlab/tests/test_firewall.py`, `test_churn.py`,
+  `test_churn_checks.py`, `test_churn_runner.py`, all in `tests/run-all.sh`). No live run has produced a measured value:
+  [`docs/COVERAGE.md`](docs/COVERAGE.md) lists them as (unrun).
 
 ## Packet impairment (S18)
 
