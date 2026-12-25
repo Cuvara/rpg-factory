@@ -88,6 +88,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
   board [--json] [--all]
         read-only board of recorded plan paths: run, phase counts, next action/owner, blockers, PR/CI and report age.
         Plans whose after-merge cleanup is CLEAN are hidden unless --all. No network commands.
+  sweep [--json] [--apply] [--remote] [--idle-minutes N] [--stale-hours H]
+        machine-wide, no plan: finished task-lead sessions, settled unreleased workers and stale `tail` followers
+        (lib/pipeline_sweep.py), from `orca terminal list`, `orca diagnostics memory`, the process table and the state
+        dir, each read once; no git. --apply closes, releases and stops only those; exit 1 while one is left.
   status <plan.json> --brief
         one line per task: id, phase, next owner and shortened action, then Context; excludes --json.
   dispatch ... [--grade light|standard|heavy] [--model ID] [--effort LEVEL] [--agent ID]   (every phase, and planner)
@@ -516,6 +520,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.append(os.path.join(HERE, "lib"))
 import fstate  # noqa: E402
 import pipeline_board  # noqa: E402
+import pipeline_sweep  # noqa: E402
 import pipeline_route as pr  # noqa: E402
 import model_policy  # noqa: E402
 import subagent_policy  # noqa: E402
@@ -6908,6 +6913,22 @@ def cmd_board(a, reg):
     return pipeline_board.print_board(reg, helpers, a.json, a.all)
 
 
+def non_negative(value):
+    try:
+        v = float(value)
+    except ValueError:
+        v = -1.0
+    if not v >= 0:
+        raise argparse.ArgumentTypeError(f"must be a number 0 or more: {value}")
+    return v
+
+
+def cmd_sweep(a, reg):
+    helpers = SimpleNamespace(process_table=process_table, orca_sessions=orca_sessions, orca_runs=orca_runs,
+                              session_lines=session_lines, safe_name=safe_name, run_id=run_id, _canon=_canon)
+    return pipeline_sweep.run(helpers, a.json, a.apply, a.remote, a.idle_minutes, a.stale_hours)
+
+
 def cmd_status(a, reg):
     if a.brief and a.json:
         die("--brief and --json are mutually exclusive")
@@ -7818,6 +7839,12 @@ def main():
     bd = sub.add_parser("board", parents=[common], help="read-only board of recorded pipeline plans")
     bd.add_argument("--json", action="store_true")
     bd.add_argument("--all", action="store_true")
+    sw = sub.add_parser("sweep", parents=[common], help="machine-wide sweep of finished sessions, workers and followers")
+    sw.add_argument("--json", action="store_true")
+    sw.add_argument("--apply", action="store_true")
+    sw.add_argument("--remote", action="store_true")
+    sw.add_argument("--idle-minutes", type=non_negative, default=10.0, metavar="N")
+    sw.add_argument("--stale-hours", type=non_negative, default=2.0, metavar="H")
     c = sub.add_parser("cleanup", parents=[common])
     c.add_argument("plan")
     c.add_argument("--json", action="store_true")
@@ -7869,7 +7896,7 @@ def main():
     try:
         return {"agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
                 "dispatch": cmd_dispatch, "subplan": cmd_subplan, "verdict": cmd_verdict, "gate": cmd_gate, "cleanup": cmd_cleanup,
-                "status": cmd_status, "board": cmd_board, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
+                "status": cmd_status, "board": cmd_board, "sweep": cmd_sweep, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
                 "orca-wait": cmd_orca_wait, "routing": cmd_routing, "context": cmd_context, "cost": cmd_cost}[a.cmd](a, reg)
     finally:
         _GIT_MEMO_ON = False
