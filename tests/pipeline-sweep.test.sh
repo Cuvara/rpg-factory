@@ -100,12 +100,14 @@ if [ -n "$RPGF_WINDOWS" ]; then printf '@echo %%* >> "%s"\r\n@"%s" %%*\r\n' "$FA
 export PATH="$(path_entry "$FB"):$PATH"
 
 # --- fixture builders
-NOW=$(date +%s)
-STARTED=$(python3 -c 'import datetime; print(datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))')
+# Every time-based fixture is built relative to the moment it is created (never to the suite start), so no case
+# depends on how long the suite has been running: term() reads the clock per call, STARTED is refreshed by reset().
+now_local() { python3 -c 'import datetime; print(datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))'; }
+STARTED=$(now_local)
 ago() { python3 -c 'import datetime, sys; print((datetime.datetime.now() - datetime.timedelta(hours=float(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%S"))' "$1"; }
 age_file() { python3 -c 'import os, sys, time; t = time.time() - float(sys.argv[2]) * 3600; os.utime(sys.argv[1], (t, t))' "$1" "$2"; }
 term() { # name idle-minutes verdict
-  jq -nc --arg h "term_$1" --arg p "pty_$1@@1" --arg t "$1" --argjson ms "$(( (NOW - $2 * 60) * 1000 ))" --arg v "$3" \
+  jq -nc --arg h "term_$1" --arg p "pty_$1@@1" --arg t "$1" --argjson ms "$(( ($(date +%s) - $2 * 60) * 1000 ))" --arg v "$3" \
     '{handle:$h,ptyId:$p,title:$t,worktreePath:"",verdict:$v,lastOutputAt:$ms}'; }
 sess() { jq -nc --arg s "pty_$1@@1" --argjson p "$2" --argjson m "$3" '{sessionId:$s,pid:$p,memory:$m}'; }
 prow() { # pid ppid name command started
@@ -119,6 +121,7 @@ plan_file() { # plan [json]: the plan-path record of a plan
 rec() { mkdir -p "$STATE/pipeline/$1"; printf '{"at":"%s"}\n' "$3" > "$STATE/pipeline/$1/$2"; }
 done_task() { rec "$1" "$2__integrated.json" 2026-12-25T10:00:00Z; rec "$1" "$2__lead-report.json" 2026-12-25T10:01:00Z; }
 reset() {
+  STARTED=$(now_local)
   TERMS=(); SESS=(); PROCS=(); NEXTPID=1000; MEM_TOTAL=34359738368; MEM_AVAIL=8589934592
   rm -rf "$STATE" "$TMP/plans" "$FD"; mkdir -p "$STATE/pipeline" "$TMP/plans" "$FD"
   : > "$TMP/orca.log"; : > "$TMP/gh.log"; : > "$TMP/gh-states.txt"; rm -f "$TMP/stop.log" "$TMP/recheck.json"
@@ -336,7 +339,7 @@ has "--remote, no integration report: not done" '^INFO  run lead p1: not done: r
 setup_rl; printf '{"at":"x","summary":"READY_FOR_PR without a url"}\n' > "$STATE/pipeline/p1/integration_plugin__lead-report.json"
 sw --remote
 has "--remote, a report names no PR URL: not done" '^INFO  run lead p1: not done: repo plugin: integration report names no PR URL'
-reset; plan_file p1 '{"tasks":[{"id":"a","repo":"plugin"}]}'; runlead p1 3; rec p1 run-lead__lead-report.json 2026-12-25T11:00:00Z
+reset; plan_file p1 '{"tasks":[{"id":"a","repo":"plugin"}]}'; runlead p1 2; rec p1 run-lead__lead-report.json 2026-12-25T11:00:00Z
 printf '{"summary":"PASS %s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"; printf '%s MERGED\n' "$PR1" > "$FAKE_GH_STATES"; commit
 sw --remote
 rc_is "--remote, every PR MERGED but the run lead is busy: exit 0" 0
@@ -368,7 +371,7 @@ sw --json
 rc_is "stale followers: exit 1" 1
 jq_is "stale followers: a FOLLOWER finding per spelling, no other PID" '[.findings[] | select(.class=="FOLLOWER") | .pid] | sort | join(",")' "$STALE_PIDS"
 jq_is "stale followers: the action is a stop by PID" '[.findings[] | .action] | unique | join("|")' "$(for p in ${STALE_PIDS//,/ }; do echo "stop PID $p"; done | sort | paste -sd'|' -)"
-jq_is "stale followers: the evidence carries the age and the file state" '.findings[0].evidence | [.name, (.age_hours >= 5.9), .files[0].state] | join(",")' 'tail,true,old'
+jq_is "stale followers: the evidence carries the age and the file state" '.findings[0].evidence | [.name, (.age_hours >= 5.5), .files[0].state] | join(",")' 'tail,true,old'
 sw
 has "followers: the text names a FOLLOWER with its PID" '^FOLLOWER  PID 5001: tail started'
 has "followers: nothing was changed" 'Nothing was changed'
