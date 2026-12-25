@@ -1,0 +1,42 @@
+{
+  "schema": "rpg-factory.pipeline-plan/1",
+  "id": "gate-run-lead-files",
+  "title": "fix(pipeline): run lead files never make a task review or QA STALE",
+  "goal": "Found in plan mvvm-rollout on 2026-12-25 (owner asked for the fix): committing the run report docs/plans/<plan>/report.md on an integration branch makes the review and QA of every task whose owned paths cover docs/ STALE in `gate` and `status` (scripts/factory-pipeline.py, the 'owned paths changed after' blockers near lines 5028 and 5079 and the status notes near 6232-6250), although the integration-QA check already exempts run lead files at repo level (qa_covers_head-style helper near line 4766 using run_lead_files near line 4672). Each report commit therefore re-stales the tasks and forces waivers or fake delta verdicts. Owner rules: English only; changelog.d fragment; docs updated before done; never touch the main checkout C:/Workspaces/UnityIndie/rpg-factory (work in worktrees); implementers run no suites; Codex is OFF, run every step on Claude.",
+  "tier": "M",
+  "topic": "fix/pipeline/gate-run-lead-files",
+  "deliver": "pr",
+  "repos": {
+    "plugin": {
+      "path": "../../..",
+      "base": "main"
+    }
+  },
+  "tasks": [
+    {
+      "id": "gate-run-lead-files",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "Gate and status staleness logic of the delivery pipeline; must stay fail safe and keep every other owned-path change STALE.",
+      "objective": "In scripts/factory-pipeline.py, when deciding whether a task's review or QA verdict is STALE because its owned paths changed after the verdict SHA (gate blockers 'review is STALE - owned paths changed after' and 'QA is STALE - owned paths changed after', and the matching status notes), ignore every changed file that is a run lead file of the plan (run_lead_files: the plan file, its report.md and the backlog.md beside it), exactly as the repo-level integration-QA coverage already does; a change to any other owned path keeps the verdict STALE, and any git error keeps it STALE (fail safe). Reuse one helper for gate and status so they cannot disagree. When a verdict is kept only because the change is run lead files, print a NOTE (for example '<task>: review at <sha> covers HEAD: only run lead files changed since'), never silently. Add regression cases to tests/pipeline.test.sh: (1) a task owning docs/ reviewed and QA'd, then a commit of docs/plans/<plan>/report.md on the topic: gate shows no STALE blocker for that task and prints the NOTE; (2) the same plus a change to another file under docs/: STALE blocker stays; (3) status agrees with gate in both cases. Update docs/pipeline-cli.md ('gate' and 'status' sections; the integration-QA run-lead-file paragraph) and skills/delivery/references/delivery.md if it states the rule; add a changelog.d fragment.",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "tests/pipeline.test.sh",
+        "tests/fixtures/",
+        "docs/pipeline-cli.md",
+        "skills/delivery/",
+        "changelog.d/"
+      ],
+      "checks": [
+        "tests/pipeline.test.sh",
+        "python3 -B scripts/changelog.py check"
+      ],
+      "acceptance": [
+        "A commit that changes only run lead files never makes a task review or QA STALE in gate or status; a NOTE names each kept verdict",
+        "Any other owned-path change, or a git error, still makes the verdict STALE; regression cases cover both and status agrees with gate",
+        "docs/pipeline-cli.md describes the rule; changelog.d fragment added; tests/pipeline.test.sh passes"
+      ]
+    }
+  ]
+}
