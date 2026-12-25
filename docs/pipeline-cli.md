@@ -560,7 +560,8 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
 - `verdict` stamps `SAME_MODEL (fallback: <model> unavailable)` when that SHA's verify or review dispatch was a
   recorded fallback and `--by` is its reviewer. A subtask's fallback review is noted
   `SAME_MODEL (fallback: <pair> unavailable)`.
-- Plan routing: when no dispatch, `--fallback` or earlier review recorded a fallback, `--by` is the implementer's
+- Plan routing: when no review dispatch exists at that SHA (a review dispatch decides alone, even one that was not a
+  fallback), and no `--fallback` or earlier review recorded a fallback, `--by` is the implementer's
   model and the paired reviewer is unavailable for the plan now (`agents <plan> --down <agent>`,
   `RPG_FACTORY_AGENTS`, a missing binary), `verdict` records the fallback itself: `fallback: <pair> unavailable`,
   `fallback_source: plan routing` and the reason from `agents` appended to `--note` (an explicit note is kept), and

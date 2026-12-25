@@ -7152,6 +7152,9 @@ git -C "$CMDR" remote add origin "$CMDO"; git -C "$CMDR" push -q origin develop 
 git -C "$CMDR" switch -q -c feat/dev; echo d > "$CMDR/change"; gi "$CMDR" add change; gi "$CMDR" commit -qm change
 git -C "$CMDR" branch feat/dev-task feat/dev
 git -C "$CMDR" branch feat/dev-task-other develop
+git -C "$CMDR" worktree add -q "$TMP/dev-other-wt" feat/dev-task-other
+echo other > "$TMP/dev-other-wt/other"; gi "$TMP/dev-other-wt" add other; gi "$TMP/dev-other-wt" commit -qm other
+git -C "$CMDR" worktree remove "$TMP/dev-other-wt"
 git -C "$CMDR" push -q origin feat/dev feat/dev-task feat/dev-task-other
 git -C "$CMDR" switch -q develop
 git -C "$CMDR" merge -q --ff-only feat/dev; git -C "$CMDR" push -q origin develop
@@ -7714,6 +7717,18 @@ refute "gate-merged: an unmerged topic prints no merged note" "already merged in
 # a review PASS on a commit that is not on origin/main does not count either, even when the topic branch is gone
 git -C "$TMP/gdd-repo" update-ref refs/remotes/origin/main main; git -C "$TMP/gdd-repo" checkout -q main; git -C "$TMP/gdd-repo" branch -q -D feat/gdd
 expect "gate-merged: a review sha outside origin/main with the topic gone is not done" 1 "BLOCKER r: integration branch feat/gdd does not exist" gate "$GDD" --no-run-checks
+# (e) the local topic is gone but the pushed origin/<topic> has a commit origin/main lacks: not merged, old blocker stays
+gdrepo gde; echo t > "$TMP/gde-repo/own/t.txt"; gi "$TMP/gde-repo" add -A; gi "$TMP/gde-repo" commit -qm "feat: task"
+GDE=$(gdplan gde); gdreview "$GDE" "$TMP/gde-repo" gde
+gi "$TMP/gde-repo" checkout -q main; gi "$TMP/gde-repo" merge -q --ff-only feat/gde; git -C "$TMP/gde-repo" update-ref refs/remotes/origin/main main
+gi "$TMP/gde-repo" checkout -q feat/gde; echo more > "$TMP/gde-repo/own/more.txt"; gi "$TMP/gde-repo" add -A; gi "$TMP/gde-repo" commit -qm "feat: more"
+git -C "$TMP/gde-repo" update-ref refs/remotes/origin/feat/gde feat/gde
+gi "$TMP/gde-repo" checkout -q main; git -C "$TMP/gde-repo" branch -q -D feat/gde
+expect "gate-merged: origin/<topic> with a commit outside origin/main and no local topic is not done" 1 "BLOCKER r: integration branch feat/gde does not exist" gate "$GDE" --no-run-checks
+refute "gate-merged: an unmerged origin/<topic> prints no merged note" "already merged into origin" gate "$GDE" --no-run-checks
+# a pushed origin/<topic> that origin/main contains does not block the done note
+git -C "$TMP/gde-repo" update-ref refs/remotes/origin/feat/gde main
+expect "gate-merged: origin/<topic> contained in origin/main keeps the done note" 0 "NOTE +r: feat/gde already merged into origin/main" gate "$GDE" --no-run-checks
 
 case_end gate-merge
 fi

@@ -214,7 +214,9 @@ instead of blocking). Plan format: docs/schemas/pipeline-plan.schema.json.
         implement records the agent, model, effort, step and fix round it started per task/subtask
         (<task>[@<subtask>]__implementer.model.json); review and QA avoid its family (else the planned implementer's),
         never current availability. review records its reviewer and any SAME_MODEL fallback per candidate SHA: the
-        only source `verdict` stamps a fallback from.
+        main source `verdict` stamps a fallback from (the other is the plan-routing fallback: a same-model review is
+        recorded as a fallback when plan routing has the paired reviewer unavailable and no review dispatch exists at
+        that SHA).
         --runner print is a preview that writes no implementer or reviewer record. A print dispatch (the default
         outside Orca) leaves verdict nothing to pair against or stamp a SAME_MODEL fallback from: dispatch
         with --runner orca or --runner agent for a recorded session.
@@ -315,6 +317,9 @@ instead of blocking). Plan format: docs/schemas/pipeline-plan.schema.json.
         --note explaining the outage. AGENT is the paired reviewer that was unavailable, never the replacement that
         reviewed: --fallback 'codex unavailable' --by claude when codex (the paired reviewer) was down and claude
         reviewed instead. Legacy --fallback AGENT (no "unavailable") also requires that agent to be unavailable now.
+        Plan routing: with no review dispatch at this SHA, no --fallback and no earlier review fallback, a review by the
+        implementer's model is recorded as a SAME_MODEL fallback when the plan's routing has the paired reviewer
+        unavailable (agents --down, RPG_FACTORY_AGENTS, a missing binary); a review dispatch at the SHA decides alone.
         --failed-suites (qa FAIL only): comma-separated suites (names run-all --list-suites prints, or (tests|testlab|
         scripts)/ .sh or .py paths; never tests/run-all.sh), the next QA dispatch reruns them.
         Tier S lead QA: `--phase qa --state PASS --by <lead model> --note 'tier S: lead ran task suites'`.
@@ -349,7 +354,9 @@ instead of blocking). Plan format: docs/schemas/pipeline-plan.schema.json.
         clean merge of the dependency into the dependent is a sync merge and never makes the dependency's review
         STALE. A task review recorded at a later SHA of an already reviewed task (a delta review, `verdict --phase
         review`) keeps the fallback that dispatch recorded for the earlier review by the same model, so SAME_MODEL
-        stays an accepted note; a task never reviewed before still needs its dispatch record. With
+        stays an accepted note; a task never reviewed before still needs its dispatch record or the plan-routing fallback
+        (a same-model review is recorded as a fallback when plan routing has the paired reviewer unavailable and no review
+        dispatch exists at that SHA). With
         --no-run-checks the state is UNVERIFIED (no delivery commands).
         Then prints the push, `gh pr create`, and `gh pr checks <pr> --watch` commands (run them only when the user authorized
         `deliver: pr` in this task; merging stays with the user). Exit 0 READY, 1 not ready.
@@ -1518,7 +1525,7 @@ def worktree_waivers(plan, reg):
         if empty:
             errors.append(f"{where}: needs a non-empty string {', '.join(empty)}")
             continue
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", e["date"]):
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", e["date"]):
             errors.append(f"{where}: date {json.dumps(e['date'])} is not YYYY-MM-DD")
             continue
         try:
@@ -4544,10 +4551,11 @@ def cmd_verdict(a, reg):
                 rec["fallback"], rec["fallback_from"] = earlier
                 print(f"factory-pipeline: delta review of {a.task} at {full[:10]} keeps the dispatch-recorded fallback of "
                       f"its review at {earlier[1][:10]}", file=sys.stderr)
-        if "fallback" not in rec and a.fallback is None and a.by == impl:
+        if "fallback" not in rec and a.fallback is None and a.by == impl and not disp:
             # no dispatch, --fallback or earlier review recorded a fallback: the plan's own routing still knows when the
             # paired reviewer cannot run (agents --down, RPG_FACTORY_AGENTS, a missing binary). Record that, so a same-model
-            # review by the implementer is not a blocker only because the task lead left --fallback out.
+            # review by the implementer is not a blocker only because the task lead left --fallback out. A review dispatch
+            # at this SHA (even one that was not a fallback) decides alone: plan routing never overrides it.
             want = pr.paired(pipe, task, impl)
             state = pr.available(pipe, plan).get(want) if want != impl else None
             if state is not None and not state.get("available"):
@@ -4982,6 +4990,9 @@ def merged_into_base_note(plan, reg, key, info):
     local, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")
     if rc == 0 and local and not is_ancestor(path, local, tip):
         return None
+    remote, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{plan['topic']}^{{commit}}")
+    if rc == 0 and remote and not is_ancestor(path, remote, tip):
+        return None  # the pushed topic has commits origin/<base> lacks (local branch deleted): not merged
     tasks = [t for t in plan.get("tasks", []) if t.get("repo") == key]
     if not tasks:
         return None
