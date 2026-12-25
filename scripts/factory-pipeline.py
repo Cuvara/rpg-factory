@@ -6098,7 +6098,8 @@ def serial_start(plan, reg, info, task, prev, head):
     strict ancestor of the task's EARLIEST evidence on head: its review and QA records (current and per candidate,
     any state or plan version: they only show when it started) and its lead report. Without such a PASS, or without
     own evidence, the rule is the predecessor's current QA PASS on an ancestor of head (else None): a task that
-    never started stays pending."""
+    never started stays pending. When the earliest evidence is only a lead report (no review or QA record at that
+    sha), a predecessor PASS equal to it also counts: the report may precede the task's first commit."""
     path = info["path"]
     cur = verdict_of(plan, reg, prev, "qa")[0]
     current = cur["sha"] if cur and cur.get("state") == "PASS" and is_ancestor(path, cur["sha"], head) else None
@@ -6109,19 +6110,27 @@ def serial_start(plan, reg, info, task, prev, head):
         pattern = os.path.join(vdir, glob.escape(f"{safe_name(task_id)}__{phase}__") + "*.json")
         return found + [fstate.read_json(p) for p in glob.glob(pattern)]
 
-    own = [r.get("sha") for phase in ("review", "qa") for r in records(task["id"], phase) if isinstance(r, dict)]
+    def on_head(shas):
+        return {s for s in shas if isinstance(s, str) and s and is_ancestor(path, s, head)}
+
+    judged = on_head(r.get("sha") for phase in ("review", "qa") for r in records(task["id"], phase)
+                     if isinstance(r, dict))
     lead = fstate.read_json(lead_report_file(plan, task["id"]))
-    own += [lead.get("sha")] if isinstance(lead, dict) else []
-    own = {s for s in own if isinstance(s, str) and s and is_ancestor(path, s, head)}
+    reported = on_head([lead.get("sha")] if isinstance(lead, dict) else [])
+    own = judged | reported
     if not own:
         return current
     earliest = min(own, key=lambda s: commit_rank(path, s))
+    full = git(path, "rev-parse", "--verify", "-q", f"{earliest}^{{commit}}")[0]
+    # A review or QA record is made after the task's own commit, so a predecessor PASS at that sha is not the task's
+    # start (strict). A lead report alone may sit at the predecessor's PASS before the task committed anything: a PASS
+    # equal to it ends the range (non-strict), so the predecessor's fix commit is not the task's own.
+    strict = any(git(path, "rev-parse", "--verify", "-q", f"{s}^{{commit}}")[0] == full for s in judged)
     fingerprint = scope_fingerprint(plan, reg, prev)
     passes = {r["sha"] for r in records(prev, "qa")
               if isinstance(r, dict) and r.get("state") == "PASS" and r.get("sha") and r.get("fingerprint") == fingerprint}
-    full = git(path, "rev-parse", "--verify", "-q", f"{earliest}^{{commit}}")[0]
     before = [s for s in passes if is_ancestor(path, s, head) and is_ancestor(path, s, earliest)
-              and git(path, "rev-parse", "--verify", "-q", f"{s}^{{commit}}")[0] != full]
+              and (not strict or git(path, "rev-parse", "--verify", "-q", f"{s}^{{commit}}")[0] != full)]
     return max(before, key=lambda s: commit_rank(path, s)) if before else current
 
 
