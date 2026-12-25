@@ -27,6 +27,10 @@ from .probe import ServerProbe
 CHURN_KINDS = ("firewall_cut", "leave_relaunch")
 # The watchdog removes the cell's rules this long after the scenario should have ended (G5-CHURN.md "Firewall cut").
 WATCHDOG_TAIL_S = 120.0
+# The watchdog's deadline is a wall-clock epoch, but the run is timed on the monotonic clock, and this host's wall
+# clock runs up to 17 % fast against it (lab/util.py `mono`, rpg-mmo-server#153). The planned run length is scaled by
+# this factor (above 1.17) so the watchdog cannot fire inside the last cut of a U1 or U3 cell.
+WATCHDOG_CLOCK_MARGIN = 1.25
 # The runner loop's period; the dry run steps its virtual clock by the same amount.
 LOOP_S = 0.2
 
@@ -408,10 +412,9 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         mark("clients_launching")
         if fw is not None:
             # Removes every rule of this cell at the deadline, also when this process dies.
-            deadline = (time.time() + float(sc["join_timeout_s"]) + float(sc["start_delay_s"]) + float(sc["duration_s"])
-                        + WATCHDOG_TAIL_S)
-            wd = fw.start_watchdog(deadline)
-            meta["churn"]["watchdog"] = wd
+            inputs = watchdog_deadline(sc, time.time())
+            wd = fw.start_watchdog(inputs["deadline_epoch"])
+            meta["churn"]["watchdog"] = {**wd, "formula": inputs}
             if not (wd["started"] or wd["dry_run"]):
                 raise RuntimeError(f"firewall watchdog: {wd['error']}")
             log(f"churn: firewall watchdog pid {wd['pid']} fires at {wd['deadline_utc']}")
@@ -755,6 +758,19 @@ def firewall_end(fw, log=None) -> dict:
     return out
 
 
+def watchdog_deadline(sc: dict, launch_epoch: float) -> dict:
+    """The firewall watchdog's deadline and its inputs: launch_epoch + WATCHDOG_CLOCK_MARGIN x (join_timeout_s +
+    start_delay_s + duration_s + finish_grace_s) + WATCHDOG_TAIL_S. Recorded in run.json churn.watchdog.formula."""
+    planned = (float(sc["join_timeout_s"]) + float(sc["start_delay_s"]) + float(sc["duration_s"])
+               + float(sc.get("finish_grace_s", 20)))
+    deadline = launch_epoch + WATCHDOG_CLOCK_MARGIN * planned + WATCHDOG_TAIL_S
+    return {"launch_epoch": launch_epoch, "join_timeout_s": float(sc["join_timeout_s"]),
+            "start_delay_s": float(sc["start_delay_s"]), "duration_s": float(sc["duration_s"]),
+            "finish_grace_s": float(sc.get("finish_grace_s", 20)), "planned_s": planned,
+            "clock_margin": WATCHDOG_CLOCK_MARGIN, "tail_s": WATCHDOG_TAIL_S, "deadline_epoch": deadline,
+            "rule": "launch_epoch + clock_margin x (join_timeout_s + start_delay_s + duration_s + finish_grace_s) + tail_s"}
+
+
 def _register(cfg: LabConfig, run_id: str, players) -> None:
     clients.register_active(cfg, run_id, [p.pid for p in players], cfg.player_exe,
                             exes={p.pid: p.exe for p in players if p.exe is not None and p.pid is not None})
@@ -833,8 +849,8 @@ def dry_run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None
                                clock=lambda: base + vt[0], mono=lambda: vt[0])
         pf = fw.preflight()
         if pf["ok"]:
-            fw.start_watchdog(base + float(sc["join_timeout_s"]) + float(sc["start_delay_s"]) + float(sc["duration_s"])
-                              + WATCHDOG_TAIL_S)
+            inputs = watchdog_deadline(sc, base)
+            meta["watchdog"] = {**fw.start_watchdog(inputs["deadline_epoch"]), "formula": inputs}
         else:
             problems.append(f"firewall preflight refused: {pf['error']}")
 

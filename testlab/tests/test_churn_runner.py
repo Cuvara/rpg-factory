@@ -350,6 +350,43 @@ class DriverWiringTests(unittest.TestCase):
         self.assertFalse(restore({"client": 0})["ok"])
 
 
+class WatchdogDeadlineTests(unittest.TestCase):
+    # This host's wall clock runs up to 17 % fast against the monotonic clock the run is timed on (lab/util.py mono).
+    FAST = 1.17
+
+    def test_the_cut_cells_deadline_survives_a_17_percent_fast_wall_clock(self):
+        launch = 1_800_000_000.0
+        for sid in ("G5U1", "G5U3", "G5CAL"):
+            with self.subTest(cell=sid):
+                sc = runner.scenarios.load(sid)
+                planned = (float(sc["join_timeout_s"]) + float(sc["start_delay_s"]) + float(sc["duration_s"])
+                           + float(sc.get("finish_grace_s", 20)))
+                inputs = runner.watchdog_deadline(sc, launch)
+                self.assertEqual(inputs["planned_s"], planned)
+                # the planned wall end on a 17 % fast clock, plus the 120 s tail
+                self.assertGreater(inputs["deadline_epoch"], launch + self.FAST * planned + 120.0)
+                # and so after the last cut of the cell ends, however late the join came within its timeout
+                last_end = max(d["end_s"] for d in sc["churn_schedule"])
+                worst = launch + self.FAST * (float(sc["join_timeout_s"]) + float(sc["start_delay_s"]) + last_end)
+                self.assertGreater(inputs["deadline_epoch"], worst)
+                self.assertEqual(inputs["clock_margin"], runner.WATCHDOG_CLOCK_MARGIN)
+                self.assertGreater(runner.WATCHDOG_CLOCK_MARGIN, self.FAST)
+
+    def test_the_formula_inputs_are_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = config.LabConfig(workspace=Path(tmp), runs_root=Path(tmp) / "runs")
+            with mock.patch.object(firewall.subprocess, "Popen", _forbid("a watchdog process")):
+                doc = runner.dry_run(cfg, "G5U1")
+        wd = doc["churn"]["watchdog"]
+        self.assertTrue(wd["dry_run"])
+        f = wd["formula"]
+        for key in ("launch_epoch", "join_timeout_s", "start_delay_s", "duration_s", "finish_grace_s", "planned_s",
+                    "clock_margin", "tail_s", "deadline_epoch", "rule"):
+            self.assertIn(key, f)
+        self.assertEqual(wd["deadline_epoch"], f["deadline_epoch"])
+        self.assertAlmostEqual(f["deadline_epoch"], f["launch_epoch"] + f["clock_margin"] * f["planned_s"] + f["tail_s"])
+
+
 class TablesTests(unittest.TestCase):
     def test_thresholds_summarise_a_churn_cell_in_one_row(self):
         text = thresholds.render()
