@@ -6278,9 +6278,10 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
     if row["phase"] != "candidate" or not rv:
         return row, info
     review_target = topic_head if is_ancestor(path, rv["sha"], topic_head) else row["sha"]
-    changed = uncovered_changes(plan, reg, task, rv["sha"], review_target)
+    cache = {}  # one walk per (verdict sha, target): uncovered_changes and lead_files_note share it
+    changed = uncovered_changes(plan, reg, task, rv["sha"], review_target, cache=cache)
     if row["sha"] != review_target and not is_ancestor(path, row["sha"], rv["sha"]):
-        changed = sorted(set(changed) | set(uncovered_changes(plan, reg, task, rv["sha"], row["sha"])))
+        changed = sorted(set(changed) | set(uncovered_changes(plan, reg, task, rv["sha"], row["sha"], cache=cache)))
     if changed:
         details, attributed = stale_review_details(plan, reg, task, rv["sha"], review_target, changed[:5])
         message = f"review at {rv['sha'][:10]} is STALE: owned paths changed since"
@@ -6288,7 +6289,7 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
         row["stale"]["review"] = message + (": " + details if attributed else "")
         return row, info
     row["phase"] = "reviewed"
-    kept = lead_files_note(plan, reg, task, "review", rv["sha"], review_target)
+    kept = lead_files_note(plan, reg, task, "review", rv["sha"], review_target, cache=cache)
     if kept:
         row["notes"].append(kept)
     if rv.get("state") != "PASS" or not is_ancestor(path, rv["sha"], topic_head):
@@ -6301,12 +6302,12 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
         qa = integration_qa
     if qa and qa.get("state") == "PASS" and is_ancestor(path, rv["sha"], qa["sha"]):
         row["phase"] = "qa"
-        if topic_head != qa["sha"] and uncovered_changes(plan, reg, task, qa["sha"], topic_head):
+        if topic_head != qa["sha"] and uncovered_changes(plan, reg, task, qa["sha"], topic_head, cache=cache):
             row["phase"] = "integrated"
             row["notes"].append(f"QA at {qa['sha'][:10]} is STALE: owned paths changed on {topic} since")
             row["stale"]["qa"] = f"QA at {qa['sha'][:10]} is STALE: owned paths changed on {topic} since"
         elif topic_head != qa["sha"]:
-            kept = lead_files_note(plan, reg, task, "QA", qa["sha"], topic_head)
+            kept = lead_files_note(plan, reg, task, "QA", qa["sha"], topic_head, cache=cache)
             if kept:
                 row["notes"].append(kept)
     return row, info

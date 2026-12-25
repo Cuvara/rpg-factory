@@ -446,7 +446,7 @@ HEAD='"schema":"rpg-factory.pipeline-plan/1","id":"demo","title":"Demo change","
 # dir, so they run in the background, at most $PIPELINE_TEST_JOBS at once, while the linear scenario runs; each
 # section prints its results at its place, in the original order.
 ROUTING_CASES="model-composition kind-lead kind-plan kind-docs kind-policy kind-design kind-code kind-test kind-fix kind-refactor kind-generated overrides-and-qa availability-claude availability-codex marks-and-empty orca-no-auth orca-system-auth orca-account-auth orca-malformed orca-offline codex-provider codex-no-config codex-openai-provider codex-no-base-url codex-invalid-toml codex-non-utf8 codex-api-key codex-override validation followup-validation followup-legacy followup-preview dispatch-claude dispatch-codex status-claude status-codex registry-defaults planned-warning subtask-kind no-probe kinds-single-list enum-copy-original enum-copy-subplan enum-copy-registry codex-header codex-no-auth codex-login codex-env-key codex-openai-auth codex-profile codex-malformed codex-secrets codex-precedence codex-hooks-recorded codex-hooks-untrusted codex-hooks-unknown codex-hooks-disabled codex-hooks-silent"
-MULTIWAVE_CASES="shared-path-branch shared-path-review covered direct post-review outside-owner invalid-review missing-review evil-merge task-qa integration-qa report implementer override legacy-implementer serial-covered serial-missing-qa subtask-covered subtask-legacy subtask-direct subtask-post-review subtask-missing-review subtask-evil-merge subtask-same-task subtask-sibling-covered subtask-sibling-pre-start subtask-sibling-unknown-start subtask-sibling-post-review subtask-sibling-outside subtask-sibling-missing subtask-sibling-unpaired subtask-sibling-fingerprint repo-path stack-base stack-two-deps stack-one-integrated stack-xs stack-no-worktree stack-gate-dispatch stack-gate-order stack-gate-correct stack-gate-delta stack-gate-delta-both stack-gate-delta-late stack-gate-missing stack-sync-merge stack-sync-evil stack-sync-verb stack-sync-no-orca stack-dispatch-handoff stack-dispatch-order stack-deps-merged stack-stale-record topic-start-no-deps merged-topic-review-base"
+MULTIWAVE_CASES="shared-path-branch shared-path-review covered direct post-review outside-owner invalid-review missing-review evil-merge task-qa integration-qa report implementer override legacy-implementer serial-covered serial-missing-qa serial-run-lead run-lead-git-error subtask-covered subtask-legacy subtask-direct subtask-post-review subtask-missing-review subtask-evil-merge subtask-same-task subtask-sibling-covered subtask-sibling-pre-start subtask-sibling-unknown-start subtask-sibling-post-review subtask-sibling-outside subtask-sibling-missing subtask-sibling-unpaired subtask-sibling-fingerprint repo-path stack-base stack-two-deps stack-one-integrated stack-xs stack-no-worktree stack-gate-dispatch stack-gate-order stack-gate-correct stack-gate-delta stack-gate-delta-both stack-gate-delta-late stack-gate-missing stack-sync-merge stack-sync-evil stack-sync-verb stack-sync-no-orca stack-dispatch-handoff stack-dispatch-order stack-deps-merged stack-stale-record topic-start-no-deps merged-topic-review-base"
 cat > "$TMP/routing-cases.py" <<'ROUTING'
 import importlib.util, json, os, pathlib, sys
 from unittest.mock import patch
@@ -1122,6 +1122,85 @@ def assert_unstacked_lead(tid='b'):
     for text in (r.stdout, spec_of(r.stdout) or ''):
         assert 'Implement now' not in text and 'run no verify' not in text, text
     assert m.stack_record(plan, tid) is None, m.stack_record(plan, tid)
+if case == 'serial-run-lead':
+    # a no-worktree repo with two serial tasks (gate: per-task QA): a task owning docs/ with review and QA PASS keeps both
+    # when only a run lead file (docs/plans/<id>/report.md) changed since; another owned docs file makes both STALE
+    plan['tasks'][0]['paths'] = ['docs/']
+    plan['tasks'][1]['paths'] = ['shared.txt']
+    save()
+    assert not m.repo_info(plan, reg, 'fixture')['worktrees']
+    (repo / 'docs').mkdir()
+    a = commit('a', 'docs/a.md')
+    verdict('a', 'review', a); verdict('a', 'qa', a)
+    b = commit('b', 'shared.txt')
+    verdict('b', 'review', b); verdict('b', 'qa', b)
+    verdict('integration:fixture', 'qa', b)
+    a10 = a[:10]
+    lead = 'docs/plans/' + plan['id'] + '/report.md'
+    kept = {'review': 'a: review at ' + a10 + ' covers HEAD: only run lead files changed since (' + lead + ')',
+            'QA': 'a: QA at ' + a10 + ' covers HEAD: only run lead files changed since (' + lead + ')'}
+    def a_stale(g):
+        return [x for x in g['blockers'] if x.startswith('a: ') and 'STALE' in x]
+    g = m.gate(plan, reg)
+    assert not a_stale(g) and not [n for n in g['notes'] if 'only run lead files' in n], g
+    # (1) a commit of only the run lead's report.md: gate and status keep review and QA, and say so
+    (repo / 'docs/plans' / plan['id']).mkdir(parents=True)
+    h1 = commit('report', lead)
+    verdict('integration:fixture', 'qa', h1)
+    g = m.gate(plan, reg)
+    assert not a_stale(g), g
+    assert kept['review'] in g['notes'] and kept['QA'] in g['notes'], g['notes']
+    row = m.task_status(plan, reg, plan['tasks'][0], 2)[0]
+    assert not [n for n in row['notes'] if 'STALE' in n] and not row['stale'], row
+    assert kept['review'][3:] in row['notes'] and kept['QA'][3:] in row['notes'], row['notes']
+    assert row['phase'] == 'qa', row
+    # (2) another owned file after it: gate keeps both verdicts STALE, no NOTE, and status agrees
+    commit('other', 'docs/other.md')
+    verdict('integration:fixture', 'qa', git('rev-parse', 'HEAD'))
+    g = m.gate(plan, reg)
+    assert any(x.startswith('a: QA is STALE - owned paths changed after ' + a10) for x in g['blockers']), g['blockers']
+    assert any(x.startswith('a: review is STALE - owned paths changed after ' + a10 + ': docs/other.md') for x in g['blockers']), g['blockers']
+    assert not [n for n in g['notes'] if n.startswith('a: ') and 'only run lead files' in n], g['notes']
+    row = m.task_status(plan, reg, plan['tasks'][0], 2)[0]
+    assert [n for n in row['notes'] if n.startswith('review at ' + a10 + ' is STALE') and 'docs/other.md' in n], row
+    assert 'review' in row['stale'] and not [n for n in row['notes'] if 'only run lead files' in n], row
+    print(case + ' assertions passed')
+    sys.exit(0)
+if case == 'run-lead-git-error':
+    # fail safe: when git errors make _uncovered_changes fall back to the owned paths (failed=True), a run lead file among
+    # them is NOT dropped, so the verdict stays STALE and no NOTE is printed. Without the failed flag, uncovered_changes
+    # would filter the owned run lead file out ([]) and lead_files_only would report it as the only change: STALE lost.
+    lead = 'docs/plans/' + plan['id'] + '/report.md'
+    plan['tasks'][0]['paths'] = [lead]
+    save()
+    task = plan['tasks'][0]
+    start = git('rev-parse', 'HEAD')
+    (repo / 'docs/plans' / plan['id']).mkdir(parents=True)
+    tip = commit('report', lead)
+    # control: git works, only the run lead file changed: nothing is uncovered and the NOTE names it
+    assert m.uncovered_changes(plan, reg, task, start, tip) == []
+    assert m.lead_files_only(plan, reg, task, start, tip) == [lead]
+    assert m.lead_files_note(plan, reg, task, 'review', start, tip).startswith('review at ' + start[:10] + ' covers HEAD')
+    # git error 1: the diff of the owned paths fails (net unknown, per-commit files fall back to the owned paths)
+    real_git = m.git
+    m.git = lambda repo_path, *a: (None, 1) if a[:2] == ('diff', '--name-only') else real_git(repo_path, *a)
+    try:
+        assert m.uncovered_pair(plan, reg, task, start, tip)[1] is True
+        assert m.uncovered_changes(plan, reg, task, start, tip) == [lead]
+        assert m.lead_files_only(plan, reg, task, start, tip) == []
+        assert m.lead_files_note(plan, reg, task, 'review', start, tip) is None
+    finally:
+        m.git = real_git
+    # git error 2: the verdict SHA is no ancestor of the target (an unusable range): the owned paths, flagged failed
+    git('switch', '--no-track', '-c', 'side', start)
+    side = commit('side', 'side.txt')
+    git('switch', 'topic')
+    assert m.uncovered_pair(plan, reg, task, side, tip) == ([lead], True)
+    assert m.uncovered_changes(plan, reg, task, side, tip) == [lead]
+    assert m.lead_files_only(plan, reg, task, side, tip) == []
+    assert m.lead_files_note(plan, reg, task, 'QA', side, tip) is None
+    print(case + ' assertions passed')
+    sys.exit(0)
 if case.startswith('serial-'):
     a = commit('a')
     verdict('a', 'review', a); verdict('a', 'qa', a)
