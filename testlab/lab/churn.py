@@ -244,7 +244,7 @@ def player_copies(exe, root, n: int) -> list[dict]:
 
 # --------------------------------------------------------------------------- driver
 
-_CUT_OWN = ("kind", "client", "drop", "at_s", "st", "context")
+_CUT_OWN = ("kind", "client", "drop", "at_s", "st", "tick_st", "context")
 _RESTORE_OWN = ("kind", "client", "drop", "st")
 _LEAVE_OWN = ("kind", "client", "drop", "at_s", "exit_st", "exited", "relaunch_st", "context")
 
@@ -275,12 +275,16 @@ class ChurnDriver:
     `end_s` (or at once when the exit comes later), and records `exited: false` without relaunching
     when the process has not exited `leave_timeout_s` after `at_s`. `none` drops need nothing.
     Callbacks return a dict (merged into the record: `ok`, `rules`, `error`, `elapsed_s`, `pid`,
-    `relaunched`, `mono`), a bool (`ok`) or raise (a failed action)."""
+    `relaunched`, `mono`), a bool (`ok`) or raise (a failed action).
 
-    def __init__(self, schedule, *, cut, restore, relaunch, exited, leave_timeout_s: float = 20.0):
+    A cut record's `st` is the scenario time when the `cut` callback returned (`clock()`, the instant the block
+    is in place), `tick_st` the tick that started it; without a `clock` both are the tick time."""
+
+    def __init__(self, schedule, *, cut, restore, relaunch, exited, leave_timeout_s: float = 20.0, clock=None):
         self.schedule = sorted((dict(d) for d in schedule), key=lambda d: (d["at_s"], d["client"], d["drop"]))
         self.cut, self.restore, self.relaunch, self.exited = cut, restore, relaunch, exited
         self.leave_timeout_s = float(leave_timeout_s)
+        self.clock = clock
         self.records: list[dict] = []
         self._state = ["pending"] * len(self.schedule)
         self._cut_st: dict[int, float] = {}
@@ -302,10 +306,13 @@ class ChurnDriver:
             mech = d["mechanism"]
             if mech == "firewall_cut":
                 if state == "pending":
+                    res = _call(self.cut, d)
+                    done_st = float(self.clock()) if self.clock is not None else now_st
                     rec = {"kind": "firewall_cut", "client": d["client"], "drop": d["drop"], "at_s": d["at_s"],
-                           "st": now_st, "ok": False, "rules": [], "error": None, "context": d["context"]}
-                    out.append(_merge(rec, _call(self.cut, d), _CUT_OWN))
-                    self._cut_st[i] = now_st
+                           "st": done_st, "tick_st": now_st, "ok": False, "rules": [], "error": None,
+                           "context": d["context"]}
+                    out.append(_merge(rec, res, _CUT_OWN))
+                    self._cut_st[i] = done_st
                     self._state[i] = "cut"
                 elif state == "cut" and now_st >= d["end_s"]:
                     rec = {"kind": "firewall_restore", "client": d["client"], "drop": d["drop"], "st": now_st,

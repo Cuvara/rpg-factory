@@ -24,6 +24,48 @@ EXE = r"C:\Users\alice\rpg\runs\players\p1\Player.exe"
 EXE2 = r"C:\Users\alice\rpg\runs\players\p2\Player.exe"
 
 
+class SlowBackend(DryRunBackend):
+    """A DryRunBackend whose every create call takes `create_s` on `clock` (PowerShell 5.1 takes 1-3 s)."""
+
+    def __init__(self, log_dir, clock, create_s, **kw):
+        super().__init__(log_dir, **kw)
+        self.clock, self.create_s = clock, create_s
+
+    def _run(self, script):
+        if "New-NetFirewallRule" in script:
+            self.clock.advance(self.create_s)
+        return super()._run(script)
+
+
+class FakeProc:
+    """A watchdog process handle: `terminate` ends it unless `stuck`."""
+
+    def __init__(self, pid=4321, exited=False, stuck=False):
+        self.pid, self.returncode, self.stuck = pid, (0 if exited else None), stuck
+        self.calls = []
+
+    def poll(self):
+        self.calls.append("poll")
+        return self.returncode
+
+    def terminate(self):
+        self.calls.append("terminate")
+        if not self.stuck:
+            self.returncode = 1
+
+    def wait(self, timeout=None):
+        self.calls.append(("wait", timeout))
+        if self.returncode is None:
+            raise firewall.subprocess.TimeoutExpired("watchdog", timeout)
+        return self.returncode
+
+
+class LiveDryRunBackend(DryRunBackend):
+    """A DryRunBackend that claims to be live, so start_watchdog starts (a fake) process."""
+
+    dry_run = False
+
+
 class FakeClock:
     """One clock for both the epoch and the monotonic reading; `sleep` advances it."""
 
@@ -88,16 +130,22 @@ class RuleNameTests(unittest.TestCase):
 
 
 class ScriptTests(Base):
-    def test_cut_emits_two_block_rules_with_exact_names(self):
+    def test_cut_emits_two_block_rules_with_exact_names_in_one_call(self):
         fw = self.fw()
         rec = fw.cut(0, EXE)
         out, inn = firewall.rule_names(CELL, 0)
         self.assertTrue(rec["ok"], rec)
         self.assertEqual(rec["rules"], [out, inn])
+        self.assertEqual(rec["created"], [out, inn])
         creates = [s for s in self.backend.scripts if "New-NetFirewallRule" in s]
-        self.assertEqual(len(creates), 2)
-        for script, name, direction in zip(creates, (out, inn), ("Outbound", "Inbound")):
+        self.assertEqual(len(creates), 1)
+        self.assertEqual(creates[0], firewall.cut_script((out, inn), EXE))
+        stmts = creates[0][len("$ErrorActionPreference = 'Stop'; "):].split("; New-NetFirewallRule")
+        self.assertEqual(len(stmts), 2)
+        self.assertLess(creates[0].index("-Direction Outbound"), creates[0].index("-Direction Inbound"))
+        for script, name, direction in zip(stmts, (out, inn), ("Outbound", "Inbound")):
             self.assertIn(f"-DisplayName '{name}' ", script)
+            self.assertIn(f"'created={name}'", script)
             self.assertIn(f"-Program '{EXE}' ", script)
             self.assertIn(f"-Direction {direction} -Action Block -Profile Any", script)
             self.assertNotIn("-Protocol", script)
@@ -126,7 +174,61 @@ class ScriptTests(Base):
         rec = fw.cut(0, EXE)
         self.assertFalse(rec["ok"])
         self.assertIn("already cut", rec["error"])
-        self.assertEqual(len([s for s in self.backend.scripts if "New-NetFirewallRule" in s]), 2)
+        self.assertEqual(len([s for s in self.backend.scripts if "New-NetFirewallRule" in s]), 1)
+
+    def test_the_rules_life_starts_when_the_one_call_returns(self):
+        backend = SlowBackend(self.dir, self.clock, 2.5)
+        fw = self.fw(backend)
+        start = self.clock.now
+        rec = fw.cut(0, EXE)
+        self.assertTrue(rec["ok"], rec)
+        self.assertEqual(rec["epoch"], start)
+        self.assertEqual(rec["done_epoch"], start + 2.5)
+        creates = [r for r in self.rows() if r["event"] == "create"]
+        self.assertEqual([r["epoch"] for r in creates], [start + 2.5, start + 2.5])
+        self.clock.advance(12.0)
+        self.assertEqual(fw.restore(0)["elapsed_s"], 12.0)
+
+    def test_a_cut_call_that_exits_0_without_both_names_fails_and_rolls_back(self):
+        out, inn = firewall.rule_names(CELL, 0)
+
+        class Partial(DryRunBackend):
+            def _run(self, script):
+                rc, stdout, err = super()._run(script)
+                if "New-NetFirewallRule" in script:
+                    self.rules.pop(inn, None)
+                    return 0, f"created={out}\n", ""
+                return rc, stdout, err
+
+        fw = self.fw(Partial(self.dir))
+        rec = fw.cut(0, EXE)
+        self.assertFalse(rec["ok"])
+        self.assertTrue(rec["rolled_back"])
+        self.assertEqual(rec["created"], [out])
+        self.assertIn("reported only", rec["error"])
+        self.assertEqual(self.backend.rules, {})
+
+    def test_the_powershell_cut_reads_the_created_names_from_a_failed_call(self):
+        out, inn = firewall.rule_names(CELL, 0)
+        calls = []
+
+        class Done:
+            def __init__(self, rc, stdout, stderr):
+                self.returncode, self.stdout, self.stderr = rc, stdout, stderr
+
+        def runner(argv, **kw):
+            calls.append(argv[-1])
+            if "New-NetFirewallRule" in argv[-1]:
+                return Done(1, f"created={out}\n", "New-NetFirewallRule : Access is denied.")
+            return Done(0, "", "")
+
+        fw = self.fw(firewall.PowerShellBackend(runner=runner))
+        rec = fw.cut(0, EXE)
+        self.assertFalse(rec["ok"])
+        self.assertTrue(rec["rolled_back"])
+        self.assertIn("Access is denied", rec["error"])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1], firewall.remove_script(out))
 
     def test_listing_filters_by_an_ordinal_prefix_not_a_wildcard(self):
         script = firewall.list_script("g5unity-")
@@ -208,6 +310,7 @@ class RollbackTests(Base):
         self.assertFalse(rec["ok"])
         self.assertTrue(rec["rolled_back"])
         self.assertEqual(rec["rules"], [])
+        self.assertEqual(rec["created"], [out])
         self.assertIn(inn, rec["error"])
         self.assertEqual(self.backend.rules, {})
         self.assertEqual([(r["event"], r["name"], r["ok"]) for r in self.rows()],
@@ -220,6 +323,7 @@ class RollbackTests(Base):
         rec = fw.cut(0, EXE)
         self.assertFalse(rec["ok"])
         self.assertFalse(rec["rolled_back"])
+        self.assertEqual(rec["created"], [])
         self.assertEqual(len(self.backend.scripts), 1)
         self.assertEqual(self.backend.rules, {})
 
@@ -263,6 +367,14 @@ class PreflightTests(Base):
         rec = self.fw(DryRunBackend(self.dir, service="Stopped")).preflight()
         self.assertFalse(rec["ok"])
         self.assertFalse(rec["available"])
+
+    def test_a_disabled_firewall_profile_refuses(self):
+        rec = self.fw(DryRunBackend(self.dir, disabled_profiles=["Public"])).preflight()
+        self.assertFalse(rec["ok"])
+        self.assertEqual(rec["disabled_profiles"], ["Public"])
+        self.assertIn("profile(s) disabled: Public", rec["error"])
+        row = self.rows()[-1]
+        self.assertEqual((row["event"], row["ok"], row["disabled_profiles"]), ("preflight", False, ["Public"]))
 
     def test_a_failed_listing_refuses(self):
         rec = self.fw(DryRunBackend(self.dir, fail_list=True)).preflight()
@@ -410,6 +522,43 @@ class WatchdogTests(Base):
                                    sleep=self.fail)
         self.assertEqual(result["removed"], [firewall.rule_names(CELL, 0)[0]])
 
+    def test_a_listing_that_keeps_failing_is_not_ok_and_says_the_rules_are_unknown(self):
+        name = firewall.rule_names(CELL, 0)[0]
+        backend = DryRunBackend(self.dir, rules=[name], fail_list=True)
+        self.backend = backend
+        result = firewall.watchdog(CELL, self.clock.now, self.dir, backend, clock=self.clock, mono=self.clock,
+                                   sleep=self.clock.sleep, list_tries=3, list_retry_s=2.0)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["listed"])
+        self.assertIn("rules unknown", result["error"])
+        self.assertEqual(self.clock.sleeps, [2.0, 2.0])
+        self.assertEqual(len([s for s in backend.scripts if "Get-NetFirewallRule" in s]), 3)
+        self.assertEqual(self.removes(), [])
+        fired = [r for r in self.rows(firewall.WATCHDOG_LOG) if r.get("phase") == "fired"]
+        self.assertEqual(len(fired), 1)
+        self.assertFalse(fired[0]["ok"])
+        self.assertIn("rules unknown", fired[0]["error"])
+
+    def test_a_listing_that_fails_once_is_retried(self):
+        name = firewall.rule_names(CELL, 0)[0]
+
+        class FlakyList(DryRunBackend):
+            lists = 0
+
+            def _run(self, script):
+                if "Get-NetFirewallRule" in script:
+                    FlakyList.lists += 1
+                    if FlakyList.lists == 1:
+                        return 1, "", "transient"
+                return super()._run(script)
+
+        backend = FlakyList(self.dir, rules=[name])
+        result = firewall.watchdog(CELL, self.clock.now, self.dir, backend, clock=self.clock, mono=self.clock,
+                                   sleep=self.clock.sleep)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["removed"], [name])
+        self.assertEqual(self.clock.sleeps, [firewall.WATCHDOG_LIST_RETRY_S])
+
     def test_a_failed_removal_is_reported(self):
         name = firewall.rule_names(CELL, 0)[0]
         backend = DryRunBackend(self.dir, rules=[name], fail_remove={name})
@@ -431,6 +580,44 @@ class WatchdogTests(Base):
         self.assertEqual(argv[argv.index("--log-dir") + 1], firewall.scrub_program(self.dir))
         row = self.rows()[-1]
         self.assertEqual((row["event"], row["ok"], row["phase"]), ("watchdog", True, "start"))
+
+    def test_stop_watchdog_terminates_the_process_it_started_by_its_handle(self):
+        proc = FakeProc(pid=4321)
+        started = []
+        fw = self.fw(LiveDryRunBackend(self.dir))
+
+        def popen(argv, **kw):
+            started.append(argv)
+            return proc
+
+        rec = fw.start_watchdog(self.clock.now + 1200, popen=popen)
+        self.assertEqual((rec["started"], rec["pid"]), (True, 4321))
+        stop = fw.stop_watchdog()
+        self.assertEqual((stop["stopped"], stop["pid"], stop["error"]), (True, 4321, None))
+        self.assertEqual(proc.calls, ["poll", "terminate", ("wait", firewall.WATCHDOG_STOP_WAIT_S)])
+        row = self.rows()[-1]
+        self.assertEqual((row["event"], row["phase"], row["pid"], row["ok"]), ("watchdog", "stopped", 4321, True))
+        # a second stop has no process left to stop
+        self.assertFalse(fw.stop_watchdog()["stopped"])
+
+    def test_stop_watchdog_of_an_exited_or_stuck_process(self):
+        fw = self.fw(LiveDryRunBackend(self.dir))
+        done = FakeProc(exited=True)
+        fw.start_watchdog(self.clock.now + 1200, popen=lambda argv, **kw: done)
+        rec = fw.stop_watchdog()
+        self.assertTrue(rec["stopped"] and rec["already_exited"])
+        self.assertNotIn("terminate", done.calls)
+        stuck = FakeProc(stuck=True)
+        fw.start_watchdog(self.clock.now + 1200, popen=lambda argv, **kw: stuck)
+        rec = fw.stop_watchdog(wait_s=0.5)
+        self.assertFalse(rec["stopped"])
+        self.assertIn("still runs", rec["error"])
+
+    def test_stop_watchdog_in_a_dry_run_has_no_process(self):
+        fw = self.fw()
+        fw.start_watchdog(self.clock.now + 1200)
+        rec = fw.stop_watchdog()
+        self.assertEqual((rec["stopped"], rec["pid"], rec["error"], rec["dry_run"]), (False, None, None, True))
 
     def test_bad_deadlines_are_refused(self):
         fw = self.fw()

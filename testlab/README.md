@@ -227,13 +227,14 @@ client events it reads (R2) are not part of the testlab.
   from copy *i*, so a program path names exactly one player. A copy is reused only while the sha256 of its `.exe` and of
   `NDC.TestLab.dll` match the build's; the run refuses on a difference it cannot repair.
 - **Firewall cut** (`firewall_cut` cells). Two rules per client (`g5unity-<cell_id>-p<i+1>-out` and `-in`), scoped to that
-  client's copy, created at the drop and removed by exact name after `offline_s`. Never a kill, a lookup by image name, a
+  client's copy, created at the drop in one PowerShell call and removed by exact name after `offline_s`. Never a kill, a lookup by image name, a
   port or adapter cut or a route change. A detached watchdog removes the rules after a harness crash, and the end of the
-  cell lists every `g5unity-` rule into `firewall/after.json` (zero expected).
+  cell lists every `g5unity-` rule into `firewall/after.json` (zero expected); after a clean end the runner stops the
+  watchdog by its own process handle.
 - **Human gate: the elevated shell.** Creating firewall rules needs an elevated (Administrator) shell. The harness never
   elevates itself: the owner opens the elevated shell and starts the cut cells (`G5CAL`, `G5U1`, `G5U3`) from it. The
-  preflight refuses to start (before any player) when the shell is not elevated, the Windows Firewall is not running or a
-  `g5unity-` rule already exists. `G5U0` and `G5U2` create no rule.
+  preflight refuses to start (before any player) when the shell is not elevated, the Windows Firewall is not running, a
+  firewall profile is disabled or a `g5unity-` rule already exists. `G5U0` and `G5U2` create no rule.
 - **Checks.** `churn_schedule`, `firewall_clean` (cut cells), `cut_silence` (cut cells) and `churn_observers`, next to
   `clients_in_world`, `server_alive` and `server_tick`.
 - **Suite `g5-churn`.** `python3 testlab/testlab.py suite g5-churn` runs `G5CAL`, `G5U0`, `G5U1`, `G5U2`, `G5U3` in that

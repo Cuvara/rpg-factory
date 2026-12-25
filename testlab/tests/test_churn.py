@@ -401,6 +401,35 @@ class DriverTests(unittest.TestCase):
         self.assertFalse(drv.done())
         self.assertEqual(len(drv.records), 2)
 
+    def test_a_cut_is_timed_when_its_callback_returns(self):
+        # fw.cut runs one PowerShell call (1-3 s on Windows PowerShell 5.1): the record's st is the instant the call
+        # returned (the block is in place), tick_st the tick that started it; validity 1 is graded on st.
+        sc = scenarios.load("G5CAL")
+        now = [0.0]
+
+        def slow_cut(d):
+            now[0] += 2.5
+            return {"ok": True, "rules": ["g5unity-t-p1-out", "g5unity-t-p1-in"]}
+
+        drv = churn.ChurnDriver(sc["churn_schedule"][:1], cut=slow_cut, restore=lambda d: {"ok": True},
+                                relaunch=None, exited=None, clock=lambda: now[0])
+        at = sc["churn_schedule"][0]["at_s"]
+        now[0] = at + 0.1
+        rec = drv.tick(at + 0.1)[0]
+        self.assertEqual((rec["tick_st"], rec["st"]), (at + 0.1, at + 2.6))
+        end = sc["churn_schedule"][0]["end_s"]
+        now[0] = end
+        restore = drv.tick(end)[0]
+        self.assertAlmostEqual(restore["elapsed_s"], end - (at + 2.6))
+
+    def test_without_a_clock_the_cut_is_timed_at_its_tick(self):
+        sc = scenarios.load("G5CAL")
+        drv = churn.ChurnDriver(sc["churn_schedule"][:1], cut=lambda d: {"ok": True}, restore=lambda d: {"ok": True},
+                                relaunch=None, exited=None)
+        at = sc["churn_schedule"][0]["at_s"]
+        rec = drv.tick(at + 0.2)[0]
+        self.assertEqual((rec["tick_st"], rec["st"]), (at + 0.2, at + 0.2))
+
     def test_leave_cell_waits_for_exit_and_relaunches_at_end(self):
         sc = scenarios.load("G5U2")
         exits = {(d["client"], d["drop"]): d["at_s"] + 1.5 for d in sc["churn_schedule"]}

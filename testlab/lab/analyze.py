@@ -4032,7 +4032,8 @@ def _g5_verdict(rows, *, key="valid"):
 
 def check_churn_schedule(ev, a):
     """Validity 1 and 4 (prereg section 9), per drop of the churn schedule. A cut or leave record exists and its time is
-    within 1.0 s of the planned `at_s`; a cut was restored (`ok`); a leave exited, was relaunched and the relaunched process
+    within 1.0 s of the planned `at_s` (a cut's `st` is when the one PowerShell call creating both rules returned, so
+    the block was in place then; `tick_st` is the driver tick that started it); a cut was restored (`ok`); a leave exited, was relaunched and the relaunched process
     logged `in_world`. A control drop (`none`) is scheduled, not injected: an injection for it is a failure. A drop that
     fails is INVALID in the judge's denominator; a drop whose evidence is missing is not judged (INCONCLUSIVE)."""
     sched = _g5_schedule(ev)
@@ -4058,6 +4059,7 @@ def check_churn_schedule(ev, a):
                 bad.append("no firewall_cut record")
             else:
                 row["cut_st"] = rec.get("st")
+                row["cut_tick_st"] = rec.get("tick_st")
                 if not rec.get("ok"):
                     bad.append(f"the cut failed: {rec.get('error')}")
                 if rec.get("st") is None:
@@ -4180,11 +4182,15 @@ def check_firewall_clean(ev, a):
             remaining = [_g5_rule_name(x) for x in rem]
             if remaining:
                 bad.append(f"{len(remaining)} rule(s) remain on the host: {remaining[:6]}")
-    # rule name -> the drops whose cut record names it, in drop order (the n-th create belongs to the n-th)
+    # rule name -> the drops whose cut created it, in drop order (the n-th create belongs to the n-th). `created`
+    # also names a rule the cut rolled back (its `rules` is then empty), so a rolled-back cut keeps its own place in
+    # the pairing; a record without `created` (older runs) falls back to `rules`.
     cut_records = _g5_records(ev, "firewall_cut")
     owners = {}
     for key in sorted(cut_records, key=lambda k: (k[1], k[0])):
-        for r in cut_records[key].get("rules") or []:
+        rec = cut_records[key]
+        made = rec.get("created") if isinstance(rec.get("created"), list) else rec.get("rules")
+        for r in made or []:
             owners.setdefault(_g5_rule_name(r), []).append(key)
     offline = {(d["client"], d["drop"]): d["end_s"] - d["at_s"] for d in cut_drops}
     timing = []

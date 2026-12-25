@@ -284,6 +284,41 @@ class FirewallCleanTests(unittest.TestCase):
         cell.rules = [r for r in cell.rules if not (r["event"] == "remove" and r["client"] == 0)]
         self.assertEqual(_run("firewall_clean", cell.ev())["status"], analyze.FAIL)
 
+    def test_a_rolled_back_cut_keeps_its_own_place_in_the_pairing(self):
+        # Drop 1 of client 0: the outbound rule was created, the inbound one failed, the outbound one was rolled back
+        # (cut record rules [], created [out]). Drop 2 is a normal cut. The n-th create of a name pairs with the
+        # n-th drop that created it, so the rollback's create/remove is drop 1's, not drop 2's.
+        cell = Cell()
+        d1, d2 = cell.drop(0, 1), cell.drop(0, 2)
+        out, inn = cell.rule_names(d1)
+        cut1 = cell.record("firewall_cut", 0, 1)
+        cut1.update(ok=False, rules=[], created=[out], rolled_back=True, error=f"{inn}: denied")
+        cell.record("firewall_cut", 0, 2)["created"] = [out, inn]
+        cell.disruptions.remove(cell.record("firewall_restore", 0, 1))
+        others = [r for r in cell.rules if r["client"] != 0]
+        mine = [{"event": "create", "name": out, "client": 0, "ok": True, "error": None},
+                {"event": "create", "name": inn, "client": 0, "ok": False, "error": "denied"},
+                {"event": "remove", "name": out, "client": 0, "ok": True, "error": None, "elapsed_s": 0.0}]
+        for n in (out, inn):
+            mine.append({"event": "create", "name": n, "client": 0, "ok": True, "error": None})
+        for n in (out, inn):
+            mine.append({"event": "remove", "name": n, "client": 0, "ok": True, "error": None,
+                         "elapsed_s": d2["end_s"] - d2["at_s"] + 0.2})
+        cell.rules = mine + others
+        res = _run("firewall_clean", cell.ev())
+        self.assertEqual(res["status"], analyze.PASS, res)
+        self.assertEqual(res["measured"]["failed_creates"], 1)
+        self.assertEqual([r["drop"] for r in res["detail"]["rules"] if r["rule"] == out], [(0, 1), (0, 2)])
+        self.assertEqual([r["drop"] for r in res["detail"]["rules"] if r["rule"] == inn], [(0, 2)])
+        # the rolled-back cut still fails its drop in churn_schedule
+        self.assertEqual(_run("churn_schedule", cell.ev())["measured"]["invalid"], [(0, 1)])
+
+    def test_a_cut_record_without_created_falls_back_to_its_rules(self):
+        cell = Cell()
+        for r in cell.disruptions:
+            r.pop("created", None)
+        self.assertEqual(_run("firewall_clean", cell.ev())["status"], analyze.PASS)
+
     def test_a_removal_without_elapsed_is_not_judged(self):
         cell = Cell()
         for r in cell.rules:

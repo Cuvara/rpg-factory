@@ -344,6 +344,49 @@ class DriverWiringTests(unittest.TestCase):
         self.assertEqual(end["remaining"], [])
         self.assertEqual(util.read_json(self.dir / "firewall" / "after.json"), {"remaining": []})
 
+    def test_the_watchdog_is_stopped_by_its_handle_only_after_a_clean_sweep(self):
+        class Proc:
+            pid, returncode = 7777, None
+            terminated = 0
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                Proc.terminated += 1
+                self.returncode = 1
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        class Live(firewall.DryRunBackend):
+            dry_run = False
+
+        fw_dir = self.dir / "firewall"
+        fw = firewall.Firewall("u1-20261225t000000z", fw_dir, Live(fw_dir))
+        self.assertTrue(fw.start_watchdog(2_000_000_000.0, popen=lambda argv, **kw: Proc())["started"])
+        fw.cut(0, "C:/runs/players/p1/Game.exe")
+        fw.backend.fail_remove.add(firewall.rule_names("u1-20261225t000000z", 0)[1])
+        dirty = runner.firewall_end(fw)
+        kept = runner.stop_watchdog_if_clean(fw, dirty)
+        self.assertEqual((kept["stopped"], kept["kept"], Proc.terminated), (False, True, 0))
+        fw.backend.fail_remove.clear()
+        clean = runner.firewall_end(fw)
+        self.assertTrue(runner.is_clean_end(clean), clean)
+        stop = runner.stop_watchdog_if_clean(fw, clean)
+        self.assertEqual((stop["stopped"], stop["kept"], stop["pid"], Proc.terminated), (True, False, 7777, 1))
+        rows = util.read_ndjson(fw_dir / firewall.RULES_LOG)
+        self.assertEqual([(r.get("phase"), r.get("pid")) for r in rows if r["event"] == "watchdog"],
+                         [("start", 7777), ("stopped", 7777)])
+
+    def test_the_dry_run_records_the_watchdog_stop(self):
+        cfg = config.LabConfig(workspace=self.dir, runs_root=self.dir / "runs")
+        with mock.patch.object(firewall.subprocess, "Popen", _forbid("a watchdog process")):
+            doc = runner.dry_run(cfg, "G5CAL")
+        self.assertTrue(doc["ok"], doc["problems"])
+        stop = doc["churn"]["watchdog_stop"]
+        self.assertEqual((stop["stopped"], stop["kept"], stop["dry_run"], stop["pid"]), (False, False, True, None))
+
     def test_a_cut_without_a_firewall_is_a_failed_record(self):
         cut, restore = runner.fw_callbacks(None, lambda i: "x", lambda: 0.0)
         self.assertFalse(cut({"client": 0})["ok"])

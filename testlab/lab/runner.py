@@ -480,7 +480,9 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
                 return p.proc is not None and p.proc.poll() is not None
 
             cut, restore = fw_callbacks(fw, lambda i: str(players[i].exe or cfg.player_exe), util.mono)
-            driver = churn.ChurnDriver(sc["churn_schedule"], cut=cut, restore=restore, relaunch=relaunch, exited=exited)
+            # A cut's st is taken when fw.cut returns (the block is in place), not at the tick that started it.
+            driver = churn.ChurnDriver(sc["churn_schedule"], cut=cut, restore=restore, relaunch=relaunch, exited=exited,
+                                       clock=lambda: util.mono() - start_mono)
         end_at = probe.start_mono + float(sc["duration_s"])
         while util.mono() < end_at + float(sc.get("finish_grace_s", 20)):
             now_st = util.mono() - probe.start_mono
@@ -538,6 +540,8 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         if fw is not None:
             # First, whatever happened (a harness error or Ctrl-C too): no rule of this cell outlives it.
             meta["churn"]["firewall_end"] = firewall_end(fw, log)
+            if meta["churn"].get("watchdog"):
+                meta["churn"]["watchdog_stop"] = stop_watchdog_if_clean(fw, meta["churn"]["firewall_end"], log)
         if driver is not None:
             meta["churn"]["undriven"] = [{"client": d["client"], "drop": d["drop"], "mechanism": d["mechanism"]}
                                          for d in driver.pending()]
@@ -717,7 +721,7 @@ def fw_callbacks(fw, program_of, mono):
         i = int(d["client"])
         rec = fw.cut(i, program_of(i))
         return {"ok": rec["ok"], "rules": rec["rules"], "error": rec["error"], "mono": mono(),
-                "rolled_back": rec.get("rolled_back", False)}
+                "rolled_back": rec.get("rolled_back", False), "created": rec.get("created", rec["rules"])}
 
     def restore(d):
         if fw is None:
@@ -756,6 +760,32 @@ def firewall_end(fw, log=None) -> dict:
         log(f"churn: firewall end: swept {len(out['swept'])}, failed {len(out['sweep_failed'])}, remaining "
             f"{'unknown' if out['remaining'] is None else len(out['remaining'])}" + (f" ({out['error']})" if out["error"] else ""))
     return out
+
+
+def is_clean_end(end: dict) -> bool:
+    """A firewall_end record whose sweep removed everything it tried and whose listing shows no g5unity- rule."""
+    return end.get("error") is None and not end.get("sweep_failed") and end.get("remaining") == []
+
+
+def stop_watchdog_if_clean(fw, end: dict, log=None) -> dict:
+    """After a clean end-of-cell sweep, stop the cell's watchdog through its own process handle (its recorded PID,
+    never a process name), so it does not wake after the run and append to a finished run's evidence. Otherwise
+    the watchdog keeps running: it is the safety net for the rules left. Never raises. Recorded in run.json
+    churn.watchdog_stop."""
+    if not is_clean_end(end):
+        rec = {"stopped": False, "kept": True, "pid": None, "error": None,
+               "reason": "the end-of-cell sweep was not clean: the watchdog stays armed"}
+    else:
+        try:
+            rec = {**fw.stop_watchdog(), "kept": False, "reason": "clean end-of-cell sweep"}
+        except Exception as exc:  # noqa: BLE001 - the run record must still be written
+            rec = {"stopped": False, "kept": True, "pid": None, "error": f"{type(exc).__name__}: {exc}",
+                   "reason": "stopping the watchdog failed"}
+    if log is not None:
+        state = "stopped" if rec["stopped"] else "kept" if rec["kept"] else "not stopped"
+        log(f"churn: firewall watchdog {state} (pid {rec.get('pid')}): "
+            f"{rec['reason']}" + (f" ({rec['error']})" if rec.get("error") else ""))
+    return rec
 
 
 def watchdog_deadline(sc: dict, launch_epoch: float) -> dict:
@@ -873,7 +903,8 @@ def dry_run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None
 
     cut, restore = fw_callbacks(fw, program_of, lambda: vt[0])
     # The virtual client quits by its plan at at_s: the driver sees it exited at its first tick from at_s.
-    driver = churn.ChurnDriver(schedule, cut=cut, restore=restore, relaunch=relaunch, exited=lambda d: True)
+    driver = churn.ChurnDriver(schedule, cut=cut, restore=restore, relaunch=relaunch, exited=lambda d: True,
+                               clock=lambda: vt[0])
     records = []
     if not problems:
         end = float(sc["duration_s"]) + float(sc.get("finish_grace_s", 20))
@@ -889,6 +920,8 @@ def dry_run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None
     if not (out / "disruptions.ndjson").exists():
         (out / "disruptions.ndjson").write_text("", encoding="utf-8")
     end_rec = firewall_end(fw) if fw is not None else None
+    if end_rec is not None and meta is not None and "watchdog" in meta:
+        meta["watchdog_stop"] = stop_watchdog_if_clean(fw, end_rec)
     remaining = [] if end_rec is None else end_rec["remaining"]
     rules = util.read_ndjson(out / "firewall" / firewall.RULES_LOG) if fw is not None else []
     created = sum(1 for r in rules if r.get("event") == "create" and r.get("ok"))

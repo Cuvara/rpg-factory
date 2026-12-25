@@ -2,7 +2,8 @@
 "Firewall cut", pre-registration section 5).
 
 One cut is two rules scoped to one player copy's program path, `g5unity-<cell_id>-p<i+1>-out` and `-in`
-(`New-NetFirewallRule -Direction Outbound|Inbound -Action Block -Profile Any`, all protocols and ports).
+(`New-NetFirewallRule -Direction Outbound|Inbound -Action Block -Profile Any`, all protocols and ports),
+created by one PowerShell call so the block is in place when that call returns.
 Removal always names one rule by its exact `-DisplayName`: a name is validated against `^[a-z0-9-]+$`
 before it reaches PowerShell, so no wildcard character can ever be part of a removal. Listing filters by
 an ordinal `StartsWith` prefix, never by a wildcard either.
@@ -16,7 +17,8 @@ a human gate).
 
 Watchdog: `python -m lab.firewall watchdog --cell-id <id> --deadline-epoch <epoch> --log-dir <dir>`,
 started detached after the preflight; at the deadline it removes every `g5unity-<cell_id>-` rule by exact
-name, also after a harness crash.
+name, also after a harness crash. After a clean end-of-cell sweep the harness stops it through the process
+handle it started (its own PID, never a process name).
 """
 
 from __future__ import annotations
@@ -42,6 +44,10 @@ RULES_LOG = "rules.ndjson"
 WATCHDOG_LOG = "watchdog.ndjson"
 COMMANDS_LOG = "commands.ps1"
 PS_TIMEOUT_S = 60.0
+CREATED_TAG = "created="
+WATCHDOG_LIST_TRIES = 3
+WATCHDOG_LIST_RETRY_S = 2.0
+WATCHDOG_STOP_WAIT_S = 5.0
 TESTLAB_ROOT = Path(__file__).resolve().parents[1]
 
 # PowerShell treats the four Unicode single quotes like the ASCII one, inside single-quoted strings too.
@@ -106,12 +112,38 @@ def scrub_program(path) -> str:
 _STOP = "$ErrorActionPreference = 'Stop'; "
 
 
-def create_script(name: str, program: str, direction: str) -> str:
+def _create_stmt(name: str, program: str, direction: str) -> str:
     check_rule_name(name)
     if direction not in ("Outbound", "Inbound"):
         raise FirewallError(f"direction {direction!r}")
-    return (f"{_STOP}New-NetFirewallRule -DisplayName {ps_quote(name)} -Program {ps_quote(check_program(program))} "
-            f"-Direction {direction} -Action Block -Profile Any | Out-Null")
+    return (f"New-NetFirewallRule -DisplayName {ps_quote(name)} -Program {ps_quote(check_program(program))} "
+            f"-Direction {direction} -Action Block -Profile Any | Out-Null; {ps_quote(CREATED_TAG + name)}")
+
+
+def create_script(name: str, program: str, direction: str) -> str:
+    """One rule; prints `created=<name>` once it exists."""
+    return _STOP + _create_stmt(name, program, direction)
+
+
+def cut_script(names, program: str) -> str:
+    """Both rules of one cut in one PowerShell call: outbound first, then inbound. Each prints `created=<name>`
+    once it exists; with `$ErrorActionPreference = 'Stop'` the first failure ends the script with a non-zero exit,
+    so the printed names are exactly the rules that exist."""
+    if len(names) != len(DIRECTIONS):
+        raise FirewallError(f"a cut needs {len(DIRECTIONS)} rule names, got {names!r}")
+    return _STOP + "; ".join(_create_stmt(n, program, d) for n, (_, d) in zip(names, DIRECTIONS))
+
+
+def created_names(out: str) -> list[str]:
+    """The `created=<name>` lines of a create or cut script's output, in order."""
+    seen = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if line.startswith(CREATED_TAG):
+            name = line[len(CREATED_TAG):]
+            if NAME_RE.fullmatch(name) and name not in seen:
+                seen.append(name)
+    return seen
 
 
 def remove_script(name: str) -> str:
@@ -204,14 +236,25 @@ class DryRunBackend:
             return 0, ("True" if self.elevated else "False") + "\n", ""
         if script == PROBE_SCRIPT:
             return 0, f"service={self.service}\ndisabled={','.join(self.disabled_profiles)}\n", ""
-        m = re.fullmatch(re.escape(_STOP) + rf"New-NetFirewallRule -DisplayName {_Q} -Program {_Q} "
-                         r"-Direction (Outbound|Inbound) -Action Block -Profile Any \| Out-Null", script)
-        if m:
-            name, program = ps_unquote(m.group(1)), ps_unquote(m.group(2))
-            if name in self.fail_create:
-                return 1, "", f"dry-run: New-NetFirewallRule failed for {name}"
-            self.rules[name] = {"direction": m.group(3), "program": program}
-            return 0, "", ""
+        if script.startswith(_STOP + "New-NetFirewallRule "):
+            stmts, pos = [], len(_STOP)
+            while pos < len(script):
+                m = _CREATE_STMT.match(script, pos)
+                if not m or ps_unquote(m.group(4)) != CREATED_TAG + ps_unquote(m.group(1)):
+                    return 1, "", "dry-run: unrecognised script"
+                stmts.append((ps_unquote(m.group(1)), ps_unquote(m.group(2)), m.group(3)))
+                pos = m.end()
+                if pos < len(script):
+                    if not script.startswith("; ", pos):
+                        return 1, "", "dry-run: unrecognised script"
+                    pos += 2
+            out = ""
+            for name, program, direction in stmts:
+                if name in self.fail_create:
+                    return 1, out, f"dry-run: New-NetFirewallRule failed for {name}"
+                self.rules[name] = {"direction": direction, "program": program}
+                out += CREATED_TAG + name + "\n"
+            return 0, out, ""
         m = re.fullmatch(re.escape(_STOP) + rf"Remove-NetFirewallRule -DisplayName {_Q}", script)
         if m:
             name = ps_unquote(m.group(1))
@@ -232,6 +275,10 @@ class DryRunBackend:
             prefix = ps_unquote(m.group(1))
             return 0, "".join(n + "\n" for n in sorted(self.rules) if n.startswith(prefix)), ""
         return 1, "", "dry-run: unrecognised script"
+
+
+_CREATE_STMT = re.compile(rf"New-NetFirewallRule -DisplayName {_Q} -Program {_Q} "
+                          rf"-Direction (Outbound|Inbound) -Action Block -Profile Any \| Out-Null; {_Q}")
 
 
 # ---- the firewall of one cell
@@ -264,6 +311,8 @@ class Firewall:
         self._active: dict[int, dict] = {}
         # rule name -> created mono, for every rule this instance created and has not removed
         self._created: dict[str, float] = {}
+        # the watchdog process this instance started (start_watchdog), stopped by stop_watchdog
+        self._watchdog = None
 
     # ---- log
 
@@ -307,7 +356,8 @@ class Firewall:
         return info
 
     def preflight(self) -> dict:
-        """ok only when elevated, the Windows Firewall runs and no g5unity- rule exists."""
+        """ok only when elevated, the Windows Firewall runs with every profile enabled and no g5unity- rule exists.
+        A block rule in a disabled profile does nothing: the cell would run and end INVALID on cut_silence."""
         elevated = self.is_elevated()
         fw = self.probe()
         errors = []
@@ -315,6 +365,9 @@ class Firewall:
             errors.append("not elevated: the owner opens the elevated shell (human gate)")
         if not fw["available"]:
             errors.append(fw["error"] or "Windows Firewall not available")
+        if fw["disabled_profiles"]:
+            errors.append(f"firewall profile(s) disabled: {', '.join(fw['disabled_profiles'])}; a block rule does "
+                          "nothing there (the owner enables every profile)")
         try:
             existing = self._list(PREFIX)
         except FirewallError as e:
@@ -370,8 +423,9 @@ class Firewall:
         return {"name": name, "ok": ok, "error": error, "elapsed_s": elapsed}
 
     def cut(self, client_index: int, program) -> dict:
-        """Block client `client_index`'s program in both directions. If the second rule fails the first is
-        removed again and the cut is recorded as failed."""
+        """Block client `client_index`'s program in both directions, both rules in one PowerShell call. If the
+        second rule fails the first is removed again (rolled back) and the cut is recorded as failed. `created`
+        names every rule the call created (also the rolled-back ones); `done_epoch` is when the call returned."""
         names = rule_names(self.cell_id, client_index)
         program = check_program(program)
         rec = {"client": client_index, "ok": False, "rules": [], "error": None, "rolled_back": False,
@@ -380,21 +434,31 @@ class Firewall:
         if client_index in self._active:
             rec["error"] = f"client {client_index} is already cut"
             return rec
-        made: list[str] = []
-        for name, (short, direction) in zip(names, DIRECTIONS):
-            rc, out, err = self.backend.run(create_script(name, program, direction))
-            ok = rc == 0
-            error = None if ok else _err(rc, out, err)
-            self.log("create", name=name, direction=short, client=client_index, program=program, ok=ok, error=error)
-            if not ok:
+        rc, out, err = self.backend.run(cut_script(names, program))
+        # On success the block is in place from here: both rules exist once this one call has returned.
+        done = self.mono()
+        printed = created_names(out)
+        made = [n for n in names if n in printed]
+        if rc == 0 and len(made) < len(names):
+            rc, err = 1, f"the cut script exited 0 but reported only {made}"
+        error = None if rc == 0 else _err(rc, out, err)
+        for name, (short, _) in zip(names, DIRECTIONS):
+            if name in made:
+                self._created[name] = done
+                self.log("create", name=name, direction=short, client=client_index, program=program, ok=True)
+            elif error is not None:
+                self.log("create", name=name, direction=short, client=client_index, program=program, ok=False,
+                         error=error)
                 rec["error"] = f"{name}: {error}"
                 break
-            self._created[name] = self.mono()
-            made.append(name)
-        if rec["error"] is None:
+        rec["created"] = list(made)
+        rec["done_epoch"] = self.clock()
+        if rc == 0:
             self._active[client_index] = {"program": program, "rules": list(made)}
             rec.update(ok=True, rules=made)
             return rec
+        if rec["error"] is None:
+            rec["error"] = error
         kept = []
         for name in made:
             r = self._remove(name, client=client_index, program=program)
@@ -436,13 +500,14 @@ class Firewall:
             rec["ok"] = True
         return rec
 
-    def sweep(self) -> list[dict]:
+    def sweep(self, names=None) -> list[dict]:
         """Remove every `g5unity-<cell_id>-` rule, one exact name at a time. When the listing fails, the
-        rules this instance created are removed instead."""
-        try:
-            names = self.remaining(self.prefix)
-        except FirewallError:
-            names = sorted(self._created)
+        rules this instance created are removed instead. `names` (already listed) skips the listing."""
+        if names is None:
+            try:
+                names = self.remaining(self.prefix)
+            except FirewallError:
+                names = sorted(self._created)
         records = []
         for name in names:
             client = next((c for c, a in self._active.items() if name in a["rules"]), None)
@@ -462,7 +527,7 @@ class Firewall:
         return [python or sys.executable, "-B", "-m", "lab.firewall", "watchdog", "--cell-id", self.cell_id,
                 "--deadline-epoch", repr(float(deadline_epoch)), "--log-dir", str(self.log_dir)]
 
-    def start_watchdog(self, deadline_epoch: float) -> dict:
+    def start_watchdog(self, deadline_epoch: float, *, popen=None) -> dict:
         """Start the detached watchdog process (DryRunBackend: only record it)."""
         deadline_epoch = _check_deadline(deadline_epoch)
         argv = self.watchdog_argv(deadline_epoch)
@@ -470,21 +535,49 @@ class Firewall:
                "argv": [scrub_program(a) for a in argv], "pid": None, "started": False,
                "dry_run": bool(getattr(self.backend, "dry_run", False)), "error": None}
         if not rec["dry_run"]:
+            popen = popen or subprocess.Popen
             try:
                 if os.name == "nt":
                     flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-                    proc = subprocess.Popen(argv, cwd=str(TESTLAB_ROOT), stdin=subprocess.DEVNULL,
-                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                            creationflags=flags, close_fds=True)
+                    proc = popen(argv, cwd=str(TESTLAB_ROOT), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 creationflags=flags, close_fds=True)
                 else:
-                    proc = subprocess.Popen(argv, cwd=str(TESTLAB_ROOT), stdin=subprocess.DEVNULL,
-                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                            start_new_session=True, close_fds=True)
+                    proc = popen(argv, cwd=str(TESTLAB_ROOT), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True, close_fds=True)
+                self._watchdog = proc
                 rec.update(pid=proc.pid, started=True)
             except OSError as e:
                 rec["error"] = f"watchdog did not start: {e}"
         self.log("watchdog", ok=rec["dry_run"] or rec["started"], error=rec["error"], phase="start",
                  deadline_epoch=deadline_epoch, pid=rec["pid"], dry_run=rec["dry_run"])
+        return rec
+
+    def stop_watchdog(self, *, wait_s: float = WATCHDOG_STOP_WAIT_S) -> dict:
+        """Stop the watchdog this instance started, through its own process handle (the recorded PID, never a
+        process name). Call it only after a clean end-of-cell sweep: otherwise the watchdog is the safety net.
+        `stopped` is true when the process is gone; one that already exited counts as stopped."""
+        proc = self._watchdog
+        rec = {"pid": None if proc is None else proc.pid, "stopped": False, "already_exited": False, "error": None,
+               "dry_run": bool(getattr(self.backend, "dry_run", False))}
+        if proc is None:
+            rec["error"] = None if rec["dry_run"] else "no watchdog process was started by this harness"
+        else:
+            try:
+                if proc.poll() is not None:
+                    rec["already_exited"] = True
+                else:
+                    proc.terminate()
+                    proc.wait(timeout=wait_s)
+                rec["stopped"] = True
+                self._watchdog = None
+            except subprocess.TimeoutExpired:
+                rec["error"] = f"watchdog pid {proc.pid} still runs {wait_s} s after terminate"
+            except OSError as e:
+                rec["error"] = f"watchdog pid {proc.pid} could not be stopped: {e}"
+        self.log("watchdog", ok=rec["stopped"] or (proc is None and rec["dry_run"]), error=rec["error"],
+                 phase="stopped", pid=rec["pid"], dry_run=rec["dry_run"])
         return rec
 
 
@@ -500,9 +593,11 @@ def _check_deadline(deadline_epoch) -> float:
 
 def watchdog(cell_id: str, deadline_epoch: float, log_dir, backend, *, clock: Callable[[], float] = time.time,
              mono: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-             poll_s: float = 5.0) -> dict:
-    """Wait until `deadline_epoch`, then remove every `g5unity-<cell_id>-` rule by exact name. Logs to
-    `<log_dir>/watchdog.ndjson`."""
+             poll_s: float = 5.0, list_tries: int = WATCHDOG_LIST_TRIES,
+             list_retry_s: float = WATCHDOG_LIST_RETRY_S) -> dict:
+    """Wait until `deadline_epoch`, then list every `g5unity-<cell_id>-` rule and remove each by exact name. Logs
+    to `<log_dir>/watchdog.ndjson`. The listing is tried `list_tries` times, `list_retry_s` apart: this process
+    created no rule, so a listing that keeps failing leaves the rules unknown and the result is `ok: false`."""
     deadline_epoch = _check_deadline(deadline_epoch)
     fw = Firewall(cell_id, log_dir, backend, clock=clock, mono=mono, log_name=WATCHDOG_LOG)
     fw.log("watchdog", ok=True, phase="armed", deadline_epoch=deadline_epoch, pid=os.getpid())
@@ -512,13 +607,27 @@ def watchdog(cell_id: str, deadline_epoch: float, log_dir, backend, *, clock: Ca
             break
         sleep(max(0.0, min(poll_s, deadline_epoch - now)))
     fired = clock()
-    records = fw.sweep()
+    names, list_error = None, None
+    for attempt in range(max(1, int(list_tries))):
+        if attempt:
+            sleep(list_retry_s)
+        try:
+            names = fw.remaining(fw.prefix)
+            break
+        except FirewallError as e:
+            list_error = str(e)
+    records = [] if names is None else fw.sweep(names)
     failed = [r["name"] for r in records if not r["ok"]]
+    errors = []
+    if names is None:
+        errors.append(f"listing failed {max(1, int(list_tries))} time(s), rules unknown: {list_error}")
+    if failed:
+        errors.append(f"removal failed: {', '.join(failed)}")
     result = {"cell_id": cell_id, "deadline_epoch": deadline_epoch, "fired_epoch": fired,
-              "removed": [r["name"] for r in records if r["ok"]], "failed": failed, "ok": not failed}
-    fw.log("watchdog", ok=result["ok"], phase="fired", error=(f"removal failed: {', '.join(failed)}" if failed
-                                                             else None),
-           deadline_epoch=deadline_epoch, names=result["removed"])
+              "listed": names is not None, "removed": [r["name"] for r in records if r["ok"]], "failed": failed,
+              "ok": not errors, "error": "; ".join(errors) or None}
+    fw.log("watchdog", ok=result["ok"], phase="fired", error=result["error"], deadline_epoch=deadline_epoch,
+           names=result["removed"])
     return result
 
 

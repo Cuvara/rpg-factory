@@ -1,2 +1,3 @@
 # Split entries from reasons at the last " #" so regexes may contain it.
 tests/portable-paths.test.sh:/home/(?:workspaceowner|anotherowner) # Fixture verifies that changing the registry default changes the allowed path.
+testlab/tests/test_firewall.py:(?i)(?:[a-z]:[\\/]|/c/|/mnt/c/)users[\\/](?:alice|bob) # Fixture: scrub_program must replace the user name of a player-copy path.

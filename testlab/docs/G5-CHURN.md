@@ -73,19 +73,30 @@ its own hashes differ, and only under `<runs_root>/players/`.
   lower case (`u1-20261222t143015z`), validated against `^[a-z0-9-]+$`. The record cell id of the
   pre-registration is `g5u-<cell_id>`; both are in `run.json` `churn`.
 - Cut: two `New-NetFirewallRule -DisplayName <name> -Program <copy exe> -Direction Outbound|Inbound
-  -Action Block -Profile Any` (all protocols and ports). If the second rule fails, the first is removed
-  and the cut is recorded as failed.
+  -Action Block -Profile Any` (all protocols and ports), outbound first, in one PowerShell call; each
+  prints `created=<name>` once it exists and `$ErrorActionPreference = 'Stop'` ends the call at the first
+  failure, so the printed names are the rules that exist. The block is in place when that call returns:
+  the cut record's `st` and each rule's creation time are taken then. If the second rule fails, the
+  first is removed (rolled back) and the cut is recorded as failed; the record's `created` still names
+  the rolled-back rule.
 - Restore after `offline_s`: `Remove-NetFirewallRule -DisplayName <exact name>` for each rule, never a
   wildcard. A listing (`Get-NetFirewallRule`) may filter by prefix; removal always names one rule.
 - Preflight (before any player starts): the harness runs elevated (the owner opens the elevated shell:
-  human gate) and no rule whose display name starts with `g5unity-` exists. Otherwise the run refuses.
+  human gate), the Windows Firewall service runs with every profile enabled (a block rule in a disabled
+  profile does nothing) and no rule whose display name starts with `g5unity-` exists. Otherwise the run
+  refuses.
   A cut cell on a host without the Windows firewall refuses too (outside `--dry-run`).
 - Watchdog: a detached process (`python -m lab.firewall watchdog ...`) started after the preflight,
   which at `deadline_epoch` (`launch_epoch + 1.25 x (join_timeout_s + start_delay_s + duration_s +
   finish_grace_s) + 120 s`; the 1.25 margin covers this host's wall clock running up to 17 % fast against the
   monotonic clock the run is timed on; the inputs are in `run.json` `churn.watchdog.formula`)
   lists the rules with prefix `g5unity-<cell_id>` and removes each by exact name, also after a harness
-  crash. It logs to `firewall/watchdog.ndjson`.
+  crash. It logs to `firewall/watchdog.ndjson`. It created no rule itself, so it tries the listing 3
+  times, 2 s apart; a listing that keeps failing ends it `ok: false` ("rules unknown", exit 1).
+  After a clean end of cell (every sweep removal ok, `remaining` empty) the runner stops it through the
+  process handle it started (its recorded PID, never a process name), so it does not wake after the run
+  and append to the finished run's evidence; otherwise it stays armed as the safety net. The outcome is
+  in `run.json` `churn.watchdog_stop` and a `watchdog` line with `phase: stopped` in `rules.ndjson`.
 - End of cell (the runner's `finally`): remove every remaining `g5unity-<cell_id>` rule by exact name,
   then list every `g5unity-` rule into `firewall/after.json` (`{"remaining": [...]}`, zero expected).
 - Log `firewall/rules.ndjson`, one line per action: `{"event": "preflight"|"create"|"remove"|"list"|
@@ -108,13 +119,14 @@ recorded (`exited: false`), not killed, and not relaunched.
 
 ## Driver and evidence
 
-`churn.ChurnDriver(schedule, *, cut, restore, relaunch, exited)` owns the timing: the runner calls
-`driver.tick(now_st)` from its loop; the callbacks do the work. The same driver runs in `--dry-run`
-with a virtual clock and fake callbacks. Records appended to `disruptions.ndjson`:
+`churn.ChurnDriver(schedule, *, cut, restore, relaunch, exited, clock)` owns the timing: the runner calls
+`driver.tick(now_st)` from its loop; the callbacks do the work. A cut record's `st` is `clock()` (scenario
+time) when the `cut` callback returned, `tick_st` the tick that started it. The same driver runs in
+`--dry-run` with a virtual clock and fake callbacks. Records appended to `disruptions.ndjson`:
 
 | kind | fields |
 |---|---|
-| `firewall_cut` | `client`, `drop`, `at_s`, `st`, `mono`, `ok`, `rules`, `error`, `context` |
+| `firewall_cut` | `client`, `drop`, `at_s`, `st`, `tick_st`, `mono`, `ok`, `rules`, `created`, `rolled_back`, `error`, `context` |
 | `firewall_restore` | `client`, `drop`, `st`, `mono`, `ok`, `elapsed_s`, `error` |
 | `leave_relaunch` | `client`, `drop`, `at_s`, `exit_st`, `exited`, `relaunch_st`, `relaunched`, `pid`, `context` |
 
@@ -122,8 +134,8 @@ with a virtual clock and fake callbacks. Records appended to `disruptions.ndjson
 
 | check | grades |
 |---|---|
-| `churn_schedule` | every drop of `churn_schedule` has its record; the cut or leave happened within 1.0 s of `at_s` (validity 1); a cut was restored; a leave was relaunched and the relaunched process reached `in_world` (validity 4) |
-| `firewall_clean` | every created rule was removed (`ok`), `firewall/after.json` `remaining` is empty, each rule's `elapsed_s` is at most `offline_s + 2.0`; a missing log is FAIL for a cut cell |
+| `churn_schedule` | every drop of `churn_schedule` has its record; the cut or leave happened within 1.0 s of `at_s` (validity 1; a cut on its `st`, when the block was in place); a cut was restored; a leave was relaunched and the relaunched process reached `in_world` (validity 4) |
+| `firewall_clean` | every created rule was removed (`ok`), `firewall/after.json` `remaining` is empty, each rule's `elapsed_s` is at most `offline_s + 2.0` (the n-th create of a name pairs with the n-th cut whose `created` names it, so a rolled-back cut keeps its place); a missing log is FAIL for a cut cell |
 | `cut_silence` | the dropped client received zero snapshots between `at_s + 1.0` and `at_s + offline_s` (validity 2) |
 | `churn_observers` | outside its own drop windows (`[at_s, first snapshot after the rejoin]`) no client has a `session_closed` or `reconnect_attempt` event and no snapshot gap above `max_gap_ms` (250) (validity 6, and the control rule: an unplanned reconnect is FAIL) |
 
