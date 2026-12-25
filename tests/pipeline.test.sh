@@ -7454,6 +7454,36 @@ python3 -B "$TMP/gate-domains.py" "$ROOT" "$TMP" > "$TMP/gate-domains.out" 2>&1
 if [ $? -eq 0 ] && grep -q "gate-domains assertions passed" "$TMP/gate-domains.out"
 then pass=$((pass + 1)); echo "PASS  gate-merge: a repo whose tasks own paths of two domains is graded with one run-checks call per domain, rows merged; a single-domain repo keeps one call"
 else fail=$((fail + 1)); echo "FAIL  gate-merge: a two-domain repo gate must call run-checks once per domain"; cat "$TMP/gate-domains.out"; fi
+# A task that owns docs/ contains the run lead files (docs/plans/<id>/report.md): a commit of only run lead files after the
+# task's review and QA keeps both current in gate and status (a NOTE names the kept verdict); a change to another file under
+# docs/ makes the review STALE again in both. The plan file sits outside the repo.
+RL="$TMP/rl-repo"; git init -q -b main "$RL"; mkdir -p "$RL/docs"; echo a > "$RL/docs/a.md"; gi "$RL" add -A; gi "$RL" commit -qm base
+gi "$RL" checkout -qb feat/rl; echo t > "$RL/docs/t.md"; gi "$RL" add -A; gi "$RL" commit -qm "docs: task"
+RP=$(plan rl "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"rl\",\"title\":\"Rl\",\"topic\":\"feat/rl\",\"deliver\":\"pr\",\"repos\":{\"r\":{\"path\":\"$RL\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t\",\"repo\":\"r\",\"objective\":\"o\",\"paths\":[\"docs/\"],\"acceptance\":[\"a\"]}]}")
+rlv() { python3 -B "$P" verdict "$RP" "$@" >/dev/null || echo "verdict failed: $*"; }
+RL0=$(git -C "$RL" rev-parse HEAD); RL10=${RL0:0:10}
+rlv --task t --phase review --sha "$RL0" --by codex --state PASS
+rlv --task t --phase qa --sha "$RL0" --by codex --state PASS
+rlv --task integration:r --phase qa --sha "$RL0" --by codex --state PASS
+expect "gate-runlead: reviewed and QA'd: READY_FOR_PR" 0 "^Gate: READY_FOR_PR" gate "$RP" --no-run-checks
+refute "gate-runlead: no NOTE before any later commit" "only run lead files changed since" gate "$RP" --no-run-checks
+# (1) a commit of only the run lead's report.md, inside the task's owned docs/
+mkdir -p "$RL/docs/plans/rl"; echo r > "$RL/docs/plans/rl/report.md"; gi "$RL" add -A; gi "$RL" commit -qm "docs(plans): rl report"
+rlv --task integration:r --phase qa --sha "$(git -C "$RL" rev-parse HEAD)" --by codex --state PASS
+refute "gate-runlead: a run lead file commit does not make the task review STALE" "BLOCKER t: review is STALE" gate "$RP" --no-run-checks
+refute "gate-runlead: a run lead file commit does not make the task QA STALE" "BLOCKER t: QA is STALE" gate "$RP" --no-run-checks
+expect "gate-runlead: a run lead file commit keeps READY_FOR_PR" 0 "^Gate: READY_FOR_PR" gate "$RP" --no-run-checks
+expect "gate-runlead: gate notes the kept review" 0 "NOTE +t: review at $RL10 covers HEAD: only run lead files changed since" gate "$RP" --no-run-checks
+refute "gate-runlead: status shows no STALE review after a run lead file commit" "review at .* is STALE" status "$RP"
+refute "gate-runlead: status shows no STALE QA after a run lead file commit" "QA at .* is STALE" status "$RP"
+expect "gate-runlead: status shows the same kept review as gate" 0 "covers HEAD: only run lead files changed since" status "$RP"
+# (2) a change to another file under docs/ keeps the verdicts STALE
+echo o > "$RL/docs/other.md"; gi "$RL" add -A; gi "$RL" commit -qm "docs: other"
+rlv --task integration:r --phase qa --sha "$(git -C "$RL" rev-parse HEAD)" --by codex --state PASS
+expect "gate-runlead: another owned file changed after the review keeps it STALE" 1 "BLOCKER t: review is STALE - owned paths changed after $RL10.*docs/other.md" gate "$RP" --no-run-checks
+refute "gate-runlead: a STALE review prints no kept-review NOTE" "NOTE +t: review at .* covers HEAD" gate "$RP" --no-run-checks
+expect "gate-runlead: status agrees with gate: the review is STALE" 0 "review at $RL10 is STALE: owned paths changed since" status "$RP"
+refute "gate-runlead: status prints no kept-review note when a non-run-lead file changed" "covers HEAD: only run lead files changed since" status "$RP"
 
 case_end gate-merge
 fi
