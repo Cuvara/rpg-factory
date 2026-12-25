@@ -56,7 +56,9 @@ def _server_repo(cfg: LabConfig) -> dict:
         head = stack.server_head(cfg)
         res = remote.shell(cfg, f"{base} rev-parse --abbrev-ref HEAD", timeout=30)
         branch = res.stdout.strip() or None if res.returncode == 0 else None
-        res = remote.shell(cfg, f"{base} status --porcelain", timeout=60)
+        # The lab-owned scratch copy of backend/deploy (stack.remote_deploy_dir) is not a change of the checkout.
+        res = remote.shell(cfg, f"{base} status --porcelain -- . "
+                                + shlex.quote(f":(exclude)backend/{stack.SCRATCH_DEPLOY_NAME}"), timeout=60)
         dirty = res.returncode == 0 and bool(res.stdout.strip())
     except remote.RemoteError:
         pass       # the record says "unknown" (None) rather than failing the run before it starts
