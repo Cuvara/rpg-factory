@@ -1404,6 +1404,10 @@ run "testlab: failure-summary unit tests" python3 -B testlab/tests/test_failsum.
 run "testlab: harness defects H1-H7 (M4) unit tests" python3 -B testlab/tests/test_m4_harness.py
 run "testlab: frame GC columns (UCF F-21) unit tests" python3 -B testlab/tests/test_framegc.py
 run "testlab: external stack mode (SSH remote layer, wiring, host preflight) unit tests" python3 -B testlab/tests/test_external.py
+run "testlab: G5 churn firewall cut unit tests" python3 -B testlab/tests/test_firewall.py
+run "testlab: G5 churn family (schedule, copies, driver) unit tests" python3 -B testlab/tests/test_churn.py
+run "testlab: G5 churn checks unit tests" python3 -B testlab/tests/test_churn_checks.py
+run "testlab: G5 churn runner and dry run unit tests" python3 -B testlab/tests/test_churn_runner.py
 run "testlab: scenarios load" python3 -B testlab/testlab.py list
 find testlab -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null
 

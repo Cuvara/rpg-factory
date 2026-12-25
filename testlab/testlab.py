@@ -4,6 +4,7 @@
     python testlab/testlab.py list
     python testlab/testlab.py run S01 [S02 ...] [--server-repo PATH] [--player PATH] [--build-server]
     python testlab/testlab.py suite smoke|crowding|load|soak|full
+    python testlab/testlab.py run G5U1 --dry-run         # churn cell on a virtual clock: no stack, player or firewall
     python testlab/testlab.py sweep S07 --levels 0,25,50,100 [--stop-on-fail]
     python testlab/testlab.py analyze <run_dir> [--out DIR]      # re-evaluate stored evidence
     python testlab/testlab.py analyze --delivery <run_dir> [--out DIR]   # snapshot delivery path (#473)
@@ -186,8 +187,26 @@ def _client_host_no_anydesk(args) -> str | None:
     return str(reason).strip() if reason is not None else None
 
 
+def _dry_run(cfg: config.LabConfig, names, args) -> int:
+    """--dry-run of run and suite (testlab/docs/G5-CHURN.md "Dry run"): no stack, no player, no firewall command; each
+    cell writes <runs_root>/dry-runs/<run_id>/ with dry-run.json. Exit 0 only when every cell is ok, else 1."""
+    docs = []
+    for name in names:
+        doc = runner.dry_run(cfg, name, overrides=_overrides(args))
+        docs.append(doc)
+        print(f"dry-run {doc['scenario']} ({doc['cell'] or 'no churn'}, {doc['mechanism'] or '-'}): "
+              f"{'ok' if doc['ok'] else 'NOT OK'}; {doc['drops']} drops, {doc['cuts']} cuts, "
+              f"{doc['relaunches']} relaunches, rules {doc['rules_created']} created / {doc['rules_removed']} removed, "
+              f"remaining {doc['remaining']} -> {doc['dir']}", flush=True)
+        for problem in doc["problems"]:
+            print(f"  problem: {problem}", flush=True)
+    return 0 if docs and all(d["ok"] for d in docs) else 1
+
+
 def cmd_run(args) -> int:
     cfg = _cfg(args)
+    if getattr(args, "dry_run", False):
+        return _dry_run(cfg, args.scenarios, args)
     unmanaged = _client_host_unmanaged(cfg, args)
     refused = _refuse_stale_soak_inputs(cfg, args.scenarios, args)
     if refused is not None:
@@ -559,6 +578,9 @@ def main(argv=None) -> int:
                         help="record the server snapshot trace (GAMESERVER_SNAPSHOT_TRACE) into server/")
     for sp in (r, s):
         _unmanaged_arg(sp)
+        sp.add_argument("--dry-run", action="store_true",
+                        help="G5 churn cells: drive the schedule on a virtual clock with an in-memory firewall; starts no "
+                             "stack, no player and no firewall command (testlab/docs/G5-CHURN.md \"Dry run\")")
         sp.add_argument("--keep-clients", action="store_true")
         sp.add_argument("--require-clean-host", action="store_true",
                         help="run the host preflight (P1-P6) and refuse to start on a FAIL; always on for scenarios "

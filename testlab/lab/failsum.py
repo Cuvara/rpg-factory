@@ -42,6 +42,9 @@ LAYER_BY_CHECK = {
     "provenance": "harness", "clients_completed": "harness", "clients_in_world": "harness",
     "distinct_user_ids": "harness", "same_game_server": "harness", "bots_joined": "harness",
     "netem_applied": "harness", "netem_cleanup": "harness",
+    # G5 churn (testlab/docs/G5-CHURN.md "Checks"): whether the harness injected and undid each drop on time and the
+    # cut silenced the client are injection validity; an observer disturbed by another client's drop is the server's.
+    "churn_schedule": "harness", "firewall_clean": "harness", "cut_silence": "harness",
     "server_tick": "server", "server_alive": "server", "server_config": "server", "kcp_health": "server",
     "snapshot_cadence": "server", "snapshot_update_gap": "server", "snapshot_order": "server",
     "tick_adoption": "server", "enemy_bounds": "server", "enemy_budget": "server", "enemy_crowding": "server",
@@ -50,7 +53,7 @@ LAYER_BY_CHECK = {
     "input_rejections": "server", "malformed_input": "server", "inputs_consumed": "server",
     "debug_kill_respawn": "server", "cast_damage_bound": "server", "combat_effect": "server",
     "trajectory_bound": "server", "entity_stability": "server", "graceful_leave": "server",
-    "reconnect": "server", "churn_cycles": "server", "churn_ghosts": "server",
+    "reconnect": "server", "churn_cycles": "server", "churn_ghosts": "server", "churn_observers": "server",
     "render_jumps": "netcode", "entity_lifecycle": "netcode", "cross_client_convergence": "netcode",
     "prediction_bound": "netcode", "render_freshness": "netcode", "stall_recovery": "netcode",
     "enemy_render_speed": "netcode", "position_divergence": "netcode", "client_sessions": "netcode",
