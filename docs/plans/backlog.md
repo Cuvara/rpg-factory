@@ -255,6 +255,35 @@ From plan gate-run-lead-files (`docs/plans/gate-run-lead-files/report.md`), revi
   its `report.md` and `backlog.md` as run lead files but not `docs/plans/backlog.md` by path, which `run_lead_files`
   and `docs/pipeline-cli.md` include; name it there.
 
+### mvvm-rollout-followups
+
+From plan mvvm-rollout (client PR Cuvara/IndieRPGMMOAdventure#200, plugin #188, bridge
+Cuvara/penpot-uitoolkit-bridge#18; run report `docs/plans/mvvm-rollout/report.md` in each repo):
+
+- The client csc harness falls back to the main checkout's `Library/ScriptAssemblies`, so assemblies of a removed
+  package still resolve (it hid `3rd.IAP` after `com.gdk.3rd` was removed). Make the harness deny assemblies of
+  removed packages, or drop the fallback for them.
+- An asmdef-name grep in the client checks must accept names that start with a digit (`3rd.*`).
+- A local csc pass does not compile embedded third-party test assemblies (`com.gdk.core` tests broke only in Unity
+  CI); either compile them or say so in the QA report.
+- Timing flakes in package testables run by the client 01-ci: uitoolkit
+  `PrototypeRunnerTests.AfterDelayTriggerFiresOnItsOwn` ("Expected: \"Menu\" But was: \"Timer\""), netcode
+  `TransportReceivePacingTests.AReceiveLoopContinuedOnTheFrameContext_ReadsTheBacklog(False)` ("Expected: 30 But was:
+  31"). Both passed on a re-run of the failed jobs.
+- A post-merge cleanup removed the UIToolkit integration worktree three times while the plan was still open; the gate
+  then reports the topic missing or its fast checks STALE. The gate should treat a topic already merged into its
+  base as done.
+- The gate blocks a no-worktree repo that uses one linked worktree by owner decision (client
+  `wt/client-mvvm-rollout`); it needs a recorded waiver form instead of a per-run owner waiver.
+- `cleanup --after-merge` compares task and topic branches with the local base branch, so a stale local `main`
+  reports merged branches as "not in main"; compare with `origin/<base>` after a fetch.
+- A review verdict recorded by a task lead without the codex fallback blocked the gate as "cross-model review needs
+  codex" while codex was off for the plan; the run lead re-recorded it. `verdict` should take the plan's routing
+  (codex off) into account.
+- Client follow-up for the next client plan: `com.frostbun` is still in the manifest `scopedRegistries`,
+  `ProjectSettings/PackageManagerSettings.asset` and `CLAUDE.md` after the GameFoundation removal; `CurrencyHudPresenter`
+  and `SessionStatusPresenter` still need the MVVM conversion.
+
 ## Covered
 
 - **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):
