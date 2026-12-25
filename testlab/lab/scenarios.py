@@ -23,7 +23,10 @@ _DISRUPTIONS = {"kill_client", "restart_gameserver", "debug_kill",
                 # Raw-client steps (lab/rawprobe.py): S16 malformed input, S17 churn.
                 "raw_malformed", "raw_churn",
                 # Packet impairment (lab/netem.py): S18.
-                "netem"}
+                "netem",
+                # G5 churn family (lab/churn.py, docs/G5-CHURN.md): written by churn.expand.
+                "firewall_cut", "leave_relaunch"}
+_CLIENT_DISRUPTIONS = {"kill_client", "debug_kill", "firewall_cut", "leave_relaunch"}
 
 DEFAULTS = {
     "clients": 3,
@@ -83,6 +86,8 @@ def load(name: str, overrides: dict | None = None) -> dict:
         if v is not None:
             sc[k] = v
     sc["_path"] = str(path)
+    from . import churn
+    churn.expand(sc)
     validate(sc)
     return sc
 
@@ -95,6 +100,8 @@ def validate(sc: dict) -> None:
             raise ScenarioError(f"{sc.get('_path')}: '{key}' is required")
     if int(sc["clients"]) < 1:
         raise ScenarioError("clients must be >= 1")
+    if "player_copies" in sc and not isinstance(sc["player_copies"], bool):
+        raise ScenarioError(f"{sc['id']}: player_copies must be true or false: {sc['player_copies']!r}")
     for block in [sc["client_defaults"], *sc["per_client"]]:
         if "predictor_trace" in (block or {}) and not isinstance(block["predictor_trace"], bool):
             raise ScenarioError(f"{sc['id']}: predictor_trace must be true or false: {block['predictor_trace']!r}")
@@ -111,7 +118,7 @@ def validate(sc: dict) -> None:
     for d in sc["disruptions"]:
         if d.get("kind") not in _DISRUPTIONS:
             raise ScenarioError(f"{sc['id']}: unknown disruption {d.get('kind')}")
-        if d["kind"] in ("kill_client", "debug_kill") and not 0 <= int(d.get("client", -1)) < int(sc["clients"]):
+        if d["kind"] in _CLIENT_DISRUPTIONS and not 0 <= int(d.get("client", -1)) < int(sc["clients"]):
             raise ScenarioError(f"{sc['id']}: disruption {d['kind']} needs a client index: {d}")
         if d["kind"] == "raw_malformed":
             from . import rawprobe
