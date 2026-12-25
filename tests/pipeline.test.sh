@@ -7086,7 +7086,7 @@ expect "merged integration branch is removable" 1 "branch -d feat/merged$" clean
 expect "merged task branch is removable" 1 "branch -d feat/merged-task$" cleanup "$MP" --after-merge
 expect "merged remote branch is removable" 1 "push origin --delete feat/merged-task$" cleanup "$MP" --after-merge
 expect "merged remote integration branch is removable" 1 "push origin --delete feat/merged$" cleanup "$MP" --after-merge
-expect "unmerged remote branch is kept" 1 "remote branch feat/merged-task-other is not in main" cleanup "$MP" --after-merge
+expect "unmerged remote branch is kept" 1 "remote branch feat/merged-task-other is not in origin/main" cleanup "$MP" --after-merge
 refute "unmerged remote branch is never deleted" "push origin --delete feat/merged-task-other$" cleanup "$MP" --after-merge
 refute "primary checkout is never removed" "worktree remove .*merged-repo$" cleanup "$MP" --after-merge
 MWP=$(plan merged-wt "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"merged-wt\",\"title\":\"t\",\"topic\":\"feat/merged\",\"repos\":{\"srv\":{\"path\":\"$MW\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"task\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"change\"],\"acceptance\":[\"a\"]}]}")
@@ -7105,6 +7105,51 @@ git -C "$M" push -q origin --delete feat/merged-task feat/merged-task-other
 git -C "$M" branch -D feat/merged-task-other >/dev/null
 expect "cleanup is clean after removal" 0 "^Cleanup: CLEAN" cleanup "$MP" --after-merge
 expect "clean cleanup names the next plan" 0 "^Next: start the next plan from main$" cleanup "$MP" --after-merge
+
+# --after-merge compares with origin/<base> after a fetch, not the local base or a stale remote-tracking ref
+CMSR="$TMP/stale-repo"; CMSO="$TMP/stale-origin.git"; CMSC="$TMP/stale-clone"
+git init -q --bare "$CMSO"
+git init -q -b main "$CMSR"
+echo base > "$CMSR/base"; gi "$CMSR" add base; gi "$CMSR" commit -qm base
+git -C "$CMSR" remote add origin "$CMSO"; git -C "$CMSR" push -qu origin main
+git -C "$CMSR" switch -q -c feat/stale; echo s > "$CMSR/change"; gi "$CMSR" add change; gi "$CMSR" commit -qm change
+git -C "$CMSR" branch feat/stale-task feat/stale
+git -C "$CMSR" push -q origin feat/stale feat/stale-task
+git -C "$CMSR" switch -q main
+git clone -q -b main "$CMSO" "$CMSC"
+git -C "$CMSC" merge -q --ff-only origin/feat/stale; git -C "$CMSC" push -q origin HEAD:main
+CMSP=$(plan stale "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"stale\",\"title\":\"t\",\"topic\":\"feat/stale\",\"repos\":{\"srv\":{\"path\":\"$CMSR\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"task\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"change\"],\"acceptance\":[\"a\"]}]}")
+expect "after-merge: origin/main advanced by another clone (stale local refs): the merged task branch is removable" 1 "branch -d feat/stale-task$" cleanup "$CMSP" --after-merge
+expect "after-merge: the merged topic branch is removable after the fetch" 1 "branch -d feat/stale$" cleanup "$CMSP" --after-merge
+expect "after-merge: the merged remote task branch is removable after the fetch" 1 "push origin --delete feat/stale-task$" cleanup "$CMSP" --after-merge
+refute "after-merge: a merged branch is not reported as not in origin/main" "is not in origin/main" cleanup "$CMSP" --after-merge
+# an unreachable origin is a kept note, never a crash; the last fetched origin/main is used
+git -C "$CMSR" remote set-url origin "$TMP/stale-no-such-origin.git"
+expect "after-merge: an unreachable origin is a kept note" 1 "KEPT  srv: git fetch origin main failed: compared with the last fetched origin/main" cleanup "$CMSP" --after-merge
+refute "after-merge: an unreachable origin does not crash" "Traceback" cleanup "$CMSP" --after-merge
+expect "after-merge: an unreachable origin still compares with the last fetched ref" 1 "branch -d feat/stale-task$" cleanup "$CMSP" --after-merge
+
+# a repo whose base is develop is compared with origin/develop, never main
+CMDR="$TMP/dev-repo"; CMDO="$TMP/dev-origin.git"
+git init -q --bare "$CMDO"
+git init -q -b develop "$CMDR"
+echo base > "$CMDR/base"; gi "$CMDR" add base; gi "$CMDR" commit -qm base
+git -C "$CMDR" branch main
+git -C "$CMDR" remote add origin "$CMDO"; git -C "$CMDR" push -q origin develop main
+git -C "$CMDR" switch -q -c feat/dev; echo d > "$CMDR/change"; gi "$CMDR" add change; gi "$CMDR" commit -qm change
+git -C "$CMDR" branch feat/dev-task feat/dev
+git -C "$CMDR" branch feat/dev-task-other develop
+git -C "$CMDR" push -q origin feat/dev feat/dev-task feat/dev-task-other
+git -C "$CMDR" switch -q develop
+git -C "$CMDR" merge -q --ff-only feat/dev; git -C "$CMDR" push -q origin develop
+CMDP=$(plan devbase "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"devbase\",\"title\":\"t\",\"topic\":\"feat/dev\",\"repos\":{\"srv\":{\"path\":\"$CMDR\",\"base\":\"develop\"}},\"tasks\":[{\"id\":\"task\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"change\"],\"acceptance\":[\"a\"]}]}")
+expect "after-merge: a develop-based repo compares with origin/develop (task branch removable)" 1 "branch -d feat/dev-task$" cleanup "$CMDP" --after-merge
+expect "after-merge: a develop-based repo deletes the merged remote branch" 1 "push origin --delete feat/dev-task$" cleanup "$CMDP" --after-merge
+expect "after-merge: an unmerged remote branch is kept and names origin/develop" 1 "remote branch feat/dev-task-other is not in origin/develop - not deleted" cleanup "$CMDP" --after-merge
+# no origin/<base> ref at all: the local base is the fallback, with a kept note
+git -C "$CMDR" remote remove origin
+expect "after-merge: without origin/develop the local develop is the fallback, with a note" 1 "KEPT  srv: origin/develop does not exist: compared with the local develop" cleanup "$CMDP" --after-merge
+expect "after-merge: the local fallback still lists the merged branch" 1 "branch -d feat/dev-task$" cleanup "$CMDP" --after-merge
 
 case_end cleanup-merged
 fi

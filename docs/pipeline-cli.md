@@ -962,9 +962,15 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   `--json`: repo, dep, dependents, order, states `merged|not merged|gone`, text); they never change the state. A
   stacked dependent's worktree is a task worktree, never "child of <dependency>".
 - `cleanup plan.json --after-merge`, once the integration PR is merged, lists the integration checkout, the local and
-  origin branches of the plan that main contains (`git merge-base --is-ancestor <branch> origin/main` or
-  `git branch --merged origin/main`; never `git branch -D`), and unreleased workers, and reports CLEAN only when none
-  is left.
+  origin branches of the plan that `origin/<base>` contains (`git merge-base --is-ancestor <branch> origin/<base>`;
+  never `git branch -D`), and unreleased workers, and reports CLEAN only when none is left. `<base>` is the repo's
+  `base` (`main` when unset), so a develop-based repo is compared with `origin/develop`. Only with `--after-merge`,
+  `cleanup` first runs one `git fetch --quiet origin <base>` per repo, the one write it makes (`board` calls the same
+  code without the fetch and stays free of network commands). A failed fetch is not fatal: it adds the KEPT note
+  `<repo>: git fetch origin <base> failed: compared with the last fetched origin/<base>`. The local `<base>` is the
+  fallback only when no `origin/<base>` ref exists, with the KEPT note `<repo>: origin/<base> does not exist: compared
+  with the local <base>`. An unmerged branch is kept as `branch <b> is not in origin/<base>` (remote branches:
+  `remote branch <b> is not in origin/<base>`).
   The plan's `repos` path must point at the main checkout; a missing path is LEFTOVER.
 
 ## Model flags and runners

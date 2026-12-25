@@ -469,7 +469,9 @@ instead of blocking). Plan format: docs/schemas/pipeline-plan.schema.json.
   cleanup <plan.json> [--after-merge] [--orca-run RUN_ID]... [--json]
         CLEAN when the run left no worktree or task branch (<topic>-*) and no settled worker of a named Orca Run
         (as in status) is unreleased; with --after-merge, also lists removal of its integration worktree and
-        lists local and origin branch deletion for plan branches contained in main. Otherwise prints removal commands and
+        lists local and origin branch deletion for plan branches contained in origin/<base> (the repo's base; one
+        `git fetch --quiet origin <base>` per repo first, a failed fetch is a KEPT note; the local <base> only when
+        origin/<base> does not exist). Otherwise prints removal commands and
         `orca orchestration worker-release --dispatch <id>` per unreleased worker, names each leftover child worktree
         as "child of <task>" (`orca worktree rm` once merged), names the rest, and reminds to
         release every worker session. `orca worktree rm` removes asynchronously: before the first `git branch -d` of a
@@ -5872,12 +5874,15 @@ BUSY_NOTE = ("if `orca worktree rm` reports the directory busy (Windows: 'being 
              "candidates it sees as BUSY? lines: PID, command, start time)")
 
 
-def cleanup(plan, reg, orca_run=None, after_merge=False):
+def cleanup(plan, reg, orca_run=None, after_merge=False, fetch=False):
     """Worktrees and task branches the run left (the plan's own: Lineage.owns, as in status; never every <topic>-*),
     with the commands that remove them, and settled
     Orca workers of the task leads' Runs that are not released. `stacked`: the stacked siblings (stack_groups) with
     their merge order, information only (no effect on state, left, commands or kept). A stacked dependent's worktree
-    is a sibling task worktree, never "child of <dependency>": is_child and Lineage skip the plan's own task branches."""
+    is a sibling task worktree, never "child of <dependency>": is_child and Lineage skip the plan's own task branches.
+    With `after_merge` the plan's branches are compared with origin/<base> (the repo's base, `main` when unset).
+    `fetch` (only `cmd_cleanup --after-merge`; the board stays free of network commands) first runs one
+    `git fetch --quiet origin <base>` per repo; a failed fetch is a kept note, never fatal."""
     left, commands, kept, leftovers, users = [], [], [], [], []
     orca_paths = []  # the Orca records, read once and only when a task worktree path is no git worktree any more
     for key in sorted({t["repo"] for t in plan.get("tasks", []) if t.get("repo")}):
@@ -5892,8 +5897,16 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
         topic = plan["topic"]
         integrated = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{topic}")[0]
         remote_topic = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{topic}")[0]
-        main = (git(info["path"], "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")[0]
-                or git(info["path"], "rev-parse", "--verify", "--quiet", "refs/heads/main")[0])
+        base_name = info["base"] or "main"
+        if after_merge and fetch:
+            _, frc = git(info["path"], "fetch", "--quiet", "origin", base_name)
+            if frc != 0:
+                kept.append(f"{key}: git fetch origin {base_name} failed: compared with the last fetched origin/{base_name}")
+        main = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base_name}")[0]
+        if not main:
+            main = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{base_name}")[0]
+            if after_merge and main:
+                kept.append(f"{key}: origin/{base_name} does not exist: compared with the local {base_name}")
         topic_head = integrated or remote_topic
         merged = bool(after_merge and main and topic_head and is_ancestor(info["path"], topic_head, main))
         _, trees = worktree_for(info["path"], topic)
@@ -6004,7 +6017,7 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
                     commands.append(orca_cmd.quote(["git", "-C", command_repo, "branch", "-d", br]))
             else:
                 left.append(br)
-                kept.append(f"{key}: branch {br} is not in {'main' if after_merge else topic} - not deleted (integrate it or name it in the report)")
+                kept.append(f"{key}: branch {br} is not in {('origin/' + base_name) if after_merge else topic} - not deleted (integrate it or name it in the report)")
         if after_merge:
             remote_refs, _ = git(info["path"], "for-each-ref", "--format=%(refname)",
                                  f"refs/remotes/origin/{topic}", f"refs/remotes/origin/{topic}-*",
@@ -6017,7 +6030,7 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
                 if main and is_ancestor(info["path"], ref, main):
                     commands.append(orca_cmd.quote(["git", "-C", command_repo, "push", "origin", "--delete", br]))
                 else:
-                    kept.append(f"{key}: remote branch {br} is not in main - not deleted")
+                    kept.append(f"{key}: remote branch {br} is not in origin/{base_name} - not deleted")
         elif not topic_head:
             remote_refs, _ = git(info["path"], "for-each-ref", "--format=%(refname)",
                                  f"refs/remotes/origin/{topic}-*", f"refs/remotes/origin/*/{topic}-*")
@@ -6047,7 +6060,7 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
 def cmd_cleanup(a, reg):
     plan = read_plan(a.plan, reg)
     plan["_path"] = a.plan
-    out = cleanup(plan, reg, a.orca_run, a.after_merge)
+    out = cleanup(plan, reg, a.orca_run, a.after_merge, fetch=a.after_merge)
     if a.json:
         print(json.dumps(out, indent=2))
     else:
