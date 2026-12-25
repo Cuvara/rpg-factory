@@ -612,8 +612,16 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   owned paths) exceeds the XS rule (a non-prose path, files, changed lines, a contract or generated path).
 - The integration QA (or the tier XS lead QA) stays current after a later commit when its SHA is an ancestor of the
   integration HEAD and every file changed between them is a run lead file (the plan file, its `report.md` and the
-  `backlog.md` beside it); the gate then prints a NOTE instead of rerunning the workspace QA. Any other changed file,
-  a QA SHA that is not an ancestor or a failing git command keeps the `QA is STALE` blocker (fail safe).
+  `backlog.md` beside it, and `docs/plans/backlog.md`); the gate then prints a NOTE instead of rerunning the workspace
+  QA. Any other changed file, a QA SHA that is not an ancestor or a failing git command keeps the `QA is STALE`
+  blocker (fail safe).
+- A task's review and QA follow the same run lead file rule. A task verdict is STALE when its owned paths changed
+  after the verdict SHA (`review is STALE - owned paths changed after`, `QA is STALE - owned paths changed after`),
+  but every changed file that is a run lead file is ignored. A commit that changes only run lead files never makes a
+  task review or task QA STALE. The gate prints one NOTE per kept verdict, never silently:
+  `<task>: review at <sha> covers HEAD: only run lead files changed since (<files>)`, or `QA at <sha>` for a QA
+  verdict. A change to any other owned path, or a failing git command, keeps the STALE blocker (fail safe). `gate`
+  and `status` use one shared helper, so they never disagree.
 - The gate checks the run lead files present on the integration branch with the machine-path rule of
   `scripts/lib/plan_paths.py` (the same rule as the portable-plans case of `tests/parallel-policy.test.sh`) and lists
   a blocker naming each file that holds machine-specific path text, so it is caught before the PR, not by CI.
@@ -895,6 +903,11 @@ nothing and stops nothing: it prints the commands of `SESSION` and `WORKER` find
   in "board", including waits and `- none` without a command or notes), then the `Context:` line, and nothing else
   (no model, widening, note or report lines). Run leads poll it instead of the full text. `--brief --json` is a usage
   error (exit 2) and `--json` is unchanged. An invalid plan prints `INVALID <first error>` before the Context line and exits 1.
+- `status` ignores run lead files (the plan file, its `report.md` and the `backlog.md` beside it, and
+  `docs/plans/backlog.md`) when it decides whether a task review or QA is STALE, exactly as `gate` does (see "gate"):
+  a commit that changes only run lead files keeps the verdict current and `status` prints the note
+  `<task>: review at <sha> covers HEAD: only run lead files changed since (<files>)` (or `QA at <sha>`). Any other
+  owned-path change, or a failing git command, keeps the verdict STALE.
 - `integrated` is derived from git (the task branch is contained in the topic). The `<task>__integrated.json` record that `integrate` writes is informational: `status` never reads it.
 - `stuck?: session <handle> still shows its start prompt after a nudge at <time>: relaunch the session` on a task row:
   the latest `nudge` record still shows the unsubmitted prompt and the task made no progress since (`nudge`).
