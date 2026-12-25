@@ -1,10 +1,10 @@
-PENDING: PR and CI not settled yet
+PENDING: https://github.com/Cuvara/rpg-factory/pull/186, CI rerun after the portable-path fix of this report
 
 # Run report - factory-fixes-1225 / plugin (integration)
 
 Candidate SHA: 0539932c414ec9425a444e45ee535b6e535cb8bd   (`git rev-parse HEAD` in the QA tree: 0539932c414ec9425a444e45ee535b6e535cb8bd - equal)
 QA agent: claude (claude-opus-5-5)   Implementers: report-path: claude-sonnet-5-5, kill-pattern-advisory: claude-sonnet-5-5, testlab-external-scratch: claude-sonnet-5-5
-Tree: C:/Workspaces/UnityIndie/fix-pipeline-factory-fixes-1225
+Tree: integration checkout fix-pipeline-factory-fixes-1225 (branch fix/pipeline/factory-fixes-1225)
 
 ## Acceptance criteria
 | Task | Criterion | State | Evidence |
@@ -47,22 +47,23 @@ Fixed: none
 Test slots: both run-all runs (PID 162747, 164927) exited on their own; no slot under locks/run-all-slots names this checkout.
 
 ## Gate
-Command: `factory-pipeline.py gate C:\Users\duycu\.claude\plans\factory-fixes-1225.plan.json`   Result: READY (Gate: READY_FOR_PR, deliver: pr, exit 0)
+Command: `factory-pipeline.py gate factory-fixes-1225.plan.json`   Result: READY (Gate: READY_FOR_PR, deliver: pr, exit 0)
 - Blockers: none (NOTEs only: SAME_MODEL review and QA per task, codex unavailable)
 - Commands the gate printed: `git push -u origin fix/pipeline/factory-fixes-1225`, `gh pr create --base origin/main --head fix/pipeline/factory-fixes-1225 --title 'rpg-factory: per-repo run report path, kill-by-pattern advisory, testlab external scratch isolation + https readiness'`, `gh pr checks <pr> --watch`
 
 ## PR
-- URL: see the first line
+- URL: https://github.com/Cuvara/rpg-factory/pull/186
 - Title: rpg-factory: per-repo run report path, kill-by-pattern advisory, testlab external scratch isolation + https readiness
 - Base: main   Head: fix/pipeline/factory-fixes-1225
 
 ## CI
 Command: `gh pr checks <pr> --watch`
-Final state: see the first line (ci-ok is the required check)
+Final state: pending rerun
+- First CI run (run 51694695363) failed suite tests/parallel-policy.test.sh case portable-plans: this report named the integration checkout and the plan file by absolute paths; the report now names them by file and directory name only. The m17 IsADirectoryError traceback in that log is printed by a passing case and is not the failure.
 
 ## Follow-ups
 Added to `docs/plans/backlog.md` (Open): process-guard-pid-liveness, git-safety-kill-by-pattern, report-path-followups,
-testlab-external-scratch-followups.
+testlab-external-scratch-followups, integrator-report-portable-paths.
 
 ## Cost
 - Sessions: 3 task leads, their implementer and verify sessions, 1 integrator

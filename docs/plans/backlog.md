@@ -227,6 +227,16 @@ From plan factory-fixes-1225 (testlab-external-scratch lead report):
 - `testlab/README.md` section "External stack" still describes running `stack.sh` in `backend/deploy` and does not
   link `testlab/docs/EXTERNAL-STACK.md`.
 
+### integrator-report-portable-paths
+
+From plan factory-fixes-1225 (`docs/plans/factory-fixes-1225/report.md`), recurring (also plan s6-h5-testlab-g3-fixes):
+
+- The integrator wrote the integration checkout and the plan file by absolute path into the run report (`Tree:` and
+  the gate `Command:` line), and CI failed `tests/parallel-policy.test.sh` case portable-plans after the PR was open.
+  The integrator spec or `templates/pipeline/integrator-report.md` should say "directory or file name only", and the
+  integrator should run the portable-plans check (`scripts/lib/plan_paths.py` `machine_path_hit`) on the report
+  before it commits.
+
 ## Covered
 
 - **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):
