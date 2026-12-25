@@ -6,6 +6,7 @@ by its run id, so no artifact of an earlier run can be read as this run's eviden
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import platform
 import re
@@ -17,9 +18,21 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analyze, clients, hostguard, native, netem, provenance, rawprobe, remote, report, scenarios, soakinputs, stack, util
+from . import analyze, churn, clients, firewall, hostguard, native, netem, provenance, rawprobe, remote, report, scenarios, soakinputs, stack, util
 from .config import LabConfig
 from .probe import ServerProbe
+
+# Disruption kinds the churn driver owns (lab/churn.py ChurnDriver, testlab/docs/G5-CHURN.md "Driver and evidence");
+# _disrupt never handles them, so a drop has exactly one record of each kind.
+CHURN_KINDS = ("firewall_cut", "leave_relaunch")
+# The watchdog removes the cell's rules this long after the scenario should have ended (G5-CHURN.md "Firewall cut").
+WATCHDOG_TAIL_S = 120.0
+# The watchdog's deadline is a wall-clock epoch, but the run is timed on the monotonic clock, and this host's wall
+# clock runs up to 17 % fast against it (lab/util.py `mono`, rpg-mmo-server#153). The planned run length is scaled by
+# this factor (above 1.17) so the watchdog cannot fire inside the last cut of a U1 or U3 cell.
+WATCHDOG_CLOCK_MARGIN = 1.25
+# The runner loop's period; the dry run steps its virtual clock by the same amount.
+LOOP_S = 0.2
 
 
 def _git(repo: Path, *args) -> str | None:
@@ -227,6 +240,9 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
     native_log_offset = native.log_offset(cfg) if cfg.native else 0
     raw_threads: list[threading.Thread] = []   # raw-client steps (lab/rawprobe.py) running beside the players
     raw_stop = threading.Event()
+    fw: firewall.Firewall | None = None        # G5 churn cut cells: this cell's firewall rules (lab/firewall.py)
+    driver: churn.ChurnDriver | None = None    # G5 churn cells: drives every drop of sc["churn_schedule"]
+    copies: list[dict] = []                    # player_copies: one program per client (lab/churn.py)
 
     def mark(event: str, **kw) -> None:
         meta["timeline"].append({"event": event, "mono": util.mono(), **kw})
@@ -277,6 +293,33 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
             hostguard.enforce(pf)
         for note in clients.clean_orphans(cfg):
             log(note)
+        if sc.get("churn") or any(d.get("kind") in CHURN_KINDS for d in sc["disruptions"]):
+            # G5 churn family (testlab/docs/G5-CHURN.md): the firewall preflight refuses before the stack or any player
+            # starts; the copies are built and verified before the first launch.
+            if not sc.get("churn_schedule"):
+                raise RuntimeError("a firewall_cut or leave_relaunch disruption needs a churn block (lab/churn.py)")
+            meta["churn"] = churn_meta(cfg, sc)
+            log(f"churn: cell {meta['churn']['cell']} ({meta['churn']['mechanism']}), record id "
+                f"{meta['churn']['cell_record_id']}, {len(sc['churn_schedule'])} drops")
+            if meta["churn"]["loopback"]["note"]:
+                log("churn: " + meta["churn"]["loopback"]["note"])
+            if is_cut_cell(sc):
+                fw_dir = run_dir / "firewall"
+                backend = _firewall_backend(fw_dir)
+                fw = firewall.Firewall(meta["churn"]["firewall_cell_id"], fw_dir, backend)
+                pf = fw.preflight()
+                if not util.IS_WINDOWS and not getattr(backend, "dry_run", False):
+                    pf = {**pf, "ok": False, "error": "; ".join(filter(None, [
+                        pf.get("error"), "a cut cell needs the Windows firewall; this host is not Windows"]))}
+                meta["churn"]["firewall_preflight"] = pf
+                log(f"churn: firewall preflight {'ok' if pf['ok'] else 'REFUSED'}: {pf.get('error') or 'elevated, no g5unity- rule'}")
+                if not pf["ok"]:
+                    raise RuntimeError(f"firewall preflight refused the cut cell: {pf.get('error')}")
+        if sc.get("player_copies"):
+            copies = churn.player_copies(cfg.player_exe, cfg.runs_root, int(sc["clients"]))
+            meta["player_copies"] = copies
+            log(f"player copies: {len(copies)} verified ({sum(c['copied'] for c in copies)} copied) under "
+                f"{cfg.runs_root / 'players'}")
         pre = stack.preflight(cfg)
         meta["preflight"] = pre
         for check in pre.get("checks") or []:
@@ -367,19 +410,28 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
             log(f"probe: no /status row recorded within {PROBE_FIRST_STATUS_WAIT_S:.0f}s; the combat check cannot find "
                 "a baseline before the first client launch and will be INCONCLUSIVE")
         mark("clients_launching")
+        if fw is not None:
+            # Removes every rule of this cell at the deadline, also when this process dies.
+            inputs = watchdog_deadline(sc, time.time())
+            wd = fw.start_watchdog(inputs["deadline_epoch"])
+            meta["churn"]["watchdog"] = {**wd, "formula": inputs}
+            if not (wd["started"] or wd["dry_run"]):
+                raise RuntimeError(f"firewall watchdog: {wd['error']}")
+            log(f"churn: firewall watchdog pid {wd['pid']} fires at {wd['deadline_utc']}")
 
         control_path = run_dir / "control.json"
         clients.write_control(control_path, 0, [])
         for i in range(int(sc["clients"])):
-            p = clients.Player(i, run_dir, run_id, device=f"testlab-{run_id}-{i}")
+            p = clients.Player(i, run_dir, run_id, device=f"testlab-{run_id}-{i}",
+                               exe=Path(copies[i]["exe"]) if copies else None)
             plan = scenarios.client_plan(sc, i, run_id)
             p.dir.mkdir(parents=True, exist_ok=True)
             util.write_json(p.dir / "plan.json", plan)
             clients.launch(cfg, sc, p, p.dir / "plan.json", control_path)
             players.append(p)
-            log(f"client {i}: launched pid {p.pid} device {p.device}")
+            log(f"client {i}: launched pid {p.pid} device {p.device}" + (f" from copy {p.exe}" if p.exe else ""))
             time.sleep(float(sc.get("launch_stagger_s", 1.0)))
-        clients.register_active(cfg, run_id, [p.pid for p in players], cfg.player_exe)
+        _register(cfg, run_id, players)
         mark("clients_launched")
 
         t0 = util.mono()
@@ -405,8 +457,32 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
 
         redis_taken = False
         end_scraped = False
-        disruptions = sorted(sc["disruptions"], key=lambda d: d["at_s"])
+        # The churn driver owns firewall_cut and leave_relaunch; every other kind goes through _disrupt.
+        disruptions = sorted((d for d in sc["disruptions"] if d.get("kind") not in CHURN_KINDS), key=lambda d: d["at_s"])
         pending_relaunch: list[tuple[float, clients.Player]] = []
+        if sc.get("churn_schedule"):
+            start_mono = probe.start_mono
+
+            def relaunch(d, _players=players):
+                p = _players[int(d["client"])]
+                now_st = util.mono() - start_mono
+                plan = util.read_json(p.dir / "plan.json", default=None)
+                if not isinstance(plan, dict):
+                    return {"ok": False, "error": f"{p.dir / 'plan.json'} is not readable"}
+                path = p.dir / f"plan-{p.launches + 1}.json"
+                util.write_json(path, churn.relaunch_plan(plan, now_st))
+                clients.launch(cfg, sc, p, path, control_path)
+                _register(cfg, run_id, _players)
+                return {"ok": True, "pid": p.pid, "mono": util.mono(), "plan": path.name}
+
+            def exited(d, _players=players):
+                p = _players[int(d["client"])]
+                return p.proc is not None and p.proc.poll() is not None
+
+            cut, restore = fw_callbacks(fw, lambda i: str(players[i].exe or cfg.player_exe), util.mono)
+            # A cut's st is taken when fw.cut returns (the block is in place), not at the tick that started it.
+            driver = churn.ChurnDriver(sc["churn_schedule"], cut=cut, restore=restore, relaunch=relaunch, exited=exited,
+                                       clock=lambda: util.mono() - start_mono)
         end_at = probe.start_mono + float(sc["duration_s"])
         while util.mono() < end_at + float(sc.get("finish_grace_s", 20)):
             now_st = util.mono() - probe.start_mono
@@ -425,15 +501,22 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
                 d = disruptions.pop(0)
                 _disrupt(cfg, sc, d, players, pending_relaunch, probe, log, run_dir, raw_threads, raw_stop)
                 mark("disruption", **d)
+            if driver is not None:
+                for rec in driver.tick(now_st):
+                    _append_disruption(run_dir, rec)
+                    mark("churn", kind=rec["kind"], client=rec["client"], drop=rec["drop"], st=now_st)
+                    log("churn: " + _describe_churn_record(rec))
             for item in list(pending_relaunch):
                 if util.mono() >= item[0]:
                     pending_relaunch.remove(item)
                     p = item[1]
                     clients.launch(cfg, sc, p, p.dir / "plan.json", control_path)
-                    clients.register_active(cfg, run_id, [q.pid for q in players], cfg.player_exe)
+                    _register(cfg, run_id, players)
                     log(f"client {p.index}: relaunched pid {p.pid} (same device {p.device})")
                     mark("relaunch", client=p.index, pid=p.pid)
-            if util.mono() >= end_at and all((p.proc and p.proc.poll() is not None) for p in players)                     and not pending_relaunch and not any(t.is_alive() for t in raw_threads):
+            if util.mono() >= end_at and all((p.proc and p.proc.poll() is not None) for p in players) \
+                    and not pending_relaunch and not any(t.is_alive() for t in raw_threads) \
+                    and (driver is None or driver.done()):
                 break
             time.sleep(0.2)
 
@@ -454,6 +537,14 @@ def run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, bu
         log("HARNESS ERROR: " + harness_error)
         (run_dir / "harness-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
     finally:
+        if fw is not None:
+            # First, whatever happened (a harness error or Ctrl-C too): no rule of this cell outlives it.
+            meta["churn"]["firewall_end"] = firewall_end(fw, log)
+            if meta["churn"].get("watchdog"):
+                meta["churn"]["watchdog_stop"] = stop_watchdog_if_clean(fw, meta["churn"]["firewall_end"], log)
+        if driver is not None:
+            meta["churn"]["undriven"] = [{"client": d["client"], "drop": d["drop"], "mechanism": d["mechanism"]}
+                                         for d in driver.pending()]
         # Raw-client steps end with the scenario; one still running (or a harness error) is told to stop.
         for t in raw_threads:
             t.join(timeout=0 if harness_error else 60)
@@ -579,6 +670,282 @@ def _provenance(cfg: LabConfig, meta: dict, run_dir: Path, server_image: str | N
     }
 
 
+# --------------------------------------------------------------------------- G5 churn family
+
+def _firewall_backend(log_dir: Path):
+    """The backend a real cut cell uses (elevated PowerShell, a human gate). Tests replace this function."""
+    return firewall.PowerShellBackend()
+
+
+def is_cut_cell(sc: dict) -> bool:
+    return any(d.get("kind") == "firewall_cut" for d in sc.get("disruptions") or [])
+
+
+def _is_loopback(host) -> bool:
+    text = str(host or "").strip().strip("[]")
+    if text.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
+def churn_meta(cfg: LabConfig, sc: dict, stamp: str | None = None) -> dict:
+    """run.json `churn`: the cell, its ids and the schedule. `cell_id` is `<cell>-<UTC stamp>` in lower case (the
+    firewall rule names use it); the pre-registration's record cell id is `g5u-<cell_id>`. `loopback` is evidence only:
+    the Windows firewall does not filter loopback traffic, so with a loopback gateway or Nakama host (SSH-forwarded
+    hops) a cut leaves those hops open and silences only the KCP path to the game server."""
+    ch = sc["churn"]
+    cell_id = firewall.check_cell_id(f"{ch['cell']}-{stamp or util.utc_stamp()}".lower())
+    gw, nk = _is_loopback(cfg.gateway_host), _is_loopback(cfg.nakama_host)
+    hops = [name for name, on in (("gateway", gw), ("nakama", nk)) if on]
+    note = None
+    if hops and ch.get("mechanism") == "firewall_cut":
+        note = (f"{' and '.join(hops)} host is loopback: the Windows firewall does not filter loopback, so a cut leaves "
+                f"the {' and '.join(hops)} hop open and silences only the KCP path (evidence only, not a refusal)")
+    return {"cell": ch["cell"], "mechanism": ch.get("mechanism"), "cell_id": cell_id,
+            "cell_record_id": f"g5u-{cell_id}",
+            "firewall_cell_id": cell_id if is_cut_cell(sc) else None,
+            "schedule": list(sc.get("churn_schedule") or []),
+            "loopback": {"gateway_host": gw, "nakama_host": nk, "note": note}}
+
+
+def fw_callbacks(fw, program_of, mono):
+    """The driver's `cut` and `restore` for firewall `fw`; `program_of(client)` is that client's program (its copy).
+    Without a firewall (no cut cell) both fail, so a stray cut is a failed record, never a silent one."""
+
+    def cut(d):
+        if fw is None:
+            return {"ok": False, "error": "no firewall for this cell"}
+        i = int(d["client"])
+        rec = fw.cut(i, program_of(i))
+        return {"ok": rec["ok"], "rules": rec["rules"], "error": rec["error"], "mono": mono(),
+                "rolled_back": rec.get("rolled_back", False), "created": rec.get("created", rec["rules"])}
+
+    def restore(d):
+        if fw is None:
+            return {"ok": False, "error": "no firewall for this cell"}
+        rec = fw.restore(int(d["client"]))
+        out = {"ok": rec["ok"], "rules": rec["rules"], "error": rec["error"], "mono": mono()}
+        if rec.get("elapsed_s") is not None:
+            out["elapsed_s"] = rec["elapsed_s"]   # the rules' own monotonic life, not the driver's tick distance
+        return out
+
+    return cut, restore
+
+
+def firewall_end(fw, log=None) -> dict:
+    """End of a cut cell: remove every remaining rule of the cell by exact name, then list every g5unity- rule into
+    firewall/after.json (`{"remaining": [...]}`, zero expected; `remaining` null and `error` when the listing failed).
+    Never raises: the run record must still be written."""
+    out = {"swept": [], "sweep_failed": [], "remaining": None, "error": None}
+    try:
+        for r in fw.sweep():
+            (out["swept"] if r["ok"] else out["sweep_failed"]).append(r["name"])
+    except Exception as exc:  # noqa: BLE001 - the listing below still records what is left
+        out["error"] = f"sweep: {type(exc).__name__}: {exc}"
+    try:
+        out["remaining"] = fw.remaining()
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = "; ".join(filter(None, [out["error"], f"listing: {type(exc).__name__}: {exc}"]))
+    after = {"remaining": out["remaining"]}
+    if out["error"]:
+        after["error"] = firewall.scrub_program(out["error"])
+    try:
+        util.write_json(fw.log_dir / "after.json", after)
+    except OSError as exc:
+        out["error"] = "; ".join(filter(None, [out["error"], f"after.json: {exc}"]))
+    if log is not None:
+        log(f"churn: firewall end: swept {len(out['swept'])}, failed {len(out['sweep_failed'])}, remaining "
+            f"{'unknown' if out['remaining'] is None else len(out['remaining'])}" + (f" ({out['error']})" if out["error"] else ""))
+    return out
+
+
+def is_clean_end(end: dict) -> bool:
+    """A firewall_end record whose sweep removed everything it tried and whose listing shows no g5unity- rule."""
+    return end.get("error") is None and not end.get("sweep_failed") and end.get("remaining") == []
+
+
+def stop_watchdog_if_clean(fw, end: dict, log=None) -> dict:
+    """After a clean end-of-cell sweep, stop the cell's watchdog through its own process handle (its recorded PID,
+    never a process name), so it does not wake after the run and append to a finished run's evidence. Otherwise
+    the watchdog keeps running: it is the safety net for the rules left. Never raises. Recorded in run.json
+    churn.watchdog_stop."""
+    if not is_clean_end(end):
+        rec = {"stopped": False, "kept": True, "pid": None, "error": None,
+               "reason": "the end-of-cell sweep was not clean: the watchdog stays armed"}
+    else:
+        try:
+            rec = {**fw.stop_watchdog(), "kept": False, "reason": "clean end-of-cell sweep"}
+        except Exception as exc:  # noqa: BLE001 - the run record must still be written
+            rec = {"stopped": False, "kept": True, "pid": None, "error": f"{type(exc).__name__}: {exc}",
+                   "reason": "stopping the watchdog failed"}
+    if log is not None:
+        state = "stopped" if rec["stopped"] else "kept" if rec["kept"] else "not stopped"
+        log(f"churn: firewall watchdog {state} (pid {rec.get('pid')}): "
+            f"{rec['reason']}" + (f" ({rec['error']})" if rec.get("error") else ""))
+    return rec
+
+
+def watchdog_deadline(sc: dict, launch_epoch: float) -> dict:
+    """The firewall watchdog's deadline and its inputs: launch_epoch + WATCHDOG_CLOCK_MARGIN x (join_timeout_s +
+    start_delay_s + duration_s + finish_grace_s) + WATCHDOG_TAIL_S. Recorded in run.json churn.watchdog.formula."""
+    planned = (float(sc["join_timeout_s"]) + float(sc["start_delay_s"]) + float(sc["duration_s"])
+               + float(sc.get("finish_grace_s", 20)))
+    deadline = launch_epoch + WATCHDOG_CLOCK_MARGIN * planned + WATCHDOG_TAIL_S
+    return {"launch_epoch": launch_epoch, "join_timeout_s": float(sc["join_timeout_s"]),
+            "start_delay_s": float(sc["start_delay_s"]), "duration_s": float(sc["duration_s"]),
+            "finish_grace_s": float(sc.get("finish_grace_s", 20)), "planned_s": planned,
+            "clock_margin": WATCHDOG_CLOCK_MARGIN, "tail_s": WATCHDOG_TAIL_S, "deadline_epoch": deadline,
+            "rule": "launch_epoch + clock_margin x (join_timeout_s + start_delay_s + duration_s + finish_grace_s) + tail_s"}
+
+
+def _register(cfg: LabConfig, run_id: str, players) -> None:
+    clients.register_active(cfg, run_id, [p.pid for p in players], cfg.player_exe,
+                            exes={p.pid: p.exe for p in players if p.exe is not None and p.pid is not None})
+
+
+def _append_disruption(run_dir: Path, record: dict) -> None:
+    with open(run_dir / "disruptions.ndjson", "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(record) + "\n")
+
+
+def _describe_churn_record(rec: dict) -> str:
+    head = f"{rec['kind']} client {rec['client']} drop {rec['drop']}"
+    if rec["kind"] == "leave_relaunch":
+        return (f"{head}: exited {rec.get('exited')}, relaunched {rec.get('relaunched')} pid {rec.get('pid')}"
+                + (f" ({rec['error']})" if rec.get("error") else ""))
+    return f"{head} at st {rec.get('st')}: ok {rec.get('ok')}" + (f" ({rec['error']})" if rec.get("error") else "")
+
+
+def _check_dry_drops(schedule, records, relaunches) -> list[str]:
+    """Problems of a dry run's drops: a cut needs one ok cut and one ok restore, a leave one exited and relaunched
+    record, a control drop none; a relaunch plan must hold no step or action at or before its relaunch time."""
+    problems = []
+    by = {}
+    for r in records:
+        by.setdefault((r["kind"], r["client"], r["drop"]), []).append(r)
+    for d in schedule:
+        key = (d["client"], d["drop"])
+        name = f"client {d['client']} drop {d['drop']}"
+        if d["mechanism"] == "firewall_cut":
+            for kind in ("firewall_cut", "firewall_restore"):
+                got = by.get((kind, *key), [])
+                if len(got) != 1 or not got[0].get("ok"):
+                    problems.append(f"{name}: {len(got)} {kind} record(s), ok {[g.get('ok') for g in got]}")
+        elif d["mechanism"] == "leave_relaunch":
+            got = by.get(("leave_relaunch", *key), [])
+            if len(got) != 1 or not (got[0].get("exited") and got[0].get("relaunched")):
+                problems.append(f"{name}: {len(got)} leave_relaunch record(s), not exited and relaunched once")
+        elif any(k[1:] == key for k in by):
+            problems.append(f"{name}: a control drop was injected")
+    for r in relaunches:
+        past = [x for x in (*r["plan"].get("steps", []), *r["plan"].get("actions", [])) if float(x["t0"]) <= r["st"]]
+        if past:
+            problems.append(f"client {r['client']} {r['file']}: {len(past)} step(s)/action(s) at or before st {r['st']}")
+    return problems
+
+
+def dry_run(cfg: LabConfig, scenario_name: str, *, overrides: dict | None = None, run_id: str | None = None,
+            backend=None) -> dict:
+    """`--dry-run` of one cell (testlab/docs/G5-CHURN.md "Dry run"): no stack, no player, no firewall command. The
+    scenario's plans, schedule and the DryRunBackend's firewall logs go to `<runs_root>/dry-runs/<run_id>/`, the
+    ChurnDriver runs on a virtual clock stepped like the runner loop, and `dry-run.json` says whether every drop was
+    driven and every rule removed (`ok`)."""
+    sc = scenarios.load(scenario_name, overrides)
+    run_id = run_id or util.new_run_id(sc["id"])
+    out = cfg.runs_root / "dry-runs" / run_id
+    out.mkdir(parents=True, exist_ok=False)
+    util.write_json(out / "scenario.json", sc)
+    n = int(sc["clients"])
+    plans = []
+    for i in range(n):
+        plan = scenarios.client_plan(sc, i, run_id)
+        util.write_json(out / f"client-{i}" / "plan.json", plan)
+        plans.append(plan)
+    schedule = list(sc.get("churn_schedule") or [])
+    util.write_json(out / "schedule.json", schedule)
+    meta = churn_meta(cfg, sc) if sc.get("churn") else None
+    problems = []
+    if not schedule and any(d.get("kind") in CHURN_KINDS for d in sc["disruptions"]):
+        problems.append("a firewall_cut or leave_relaunch disruption without a churn schedule")
+    vt = [0.0]
+    base = time.time()
+    fw = None
+    if meta is not None and is_cut_cell(sc):
+        fw_dir = out / "firewall"
+        fw = firewall.Firewall(meta["firewall_cell_id"], fw_dir, backend or firewall.DryRunBackend(fw_dir),
+                               clock=lambda: base + vt[0], mono=lambda: vt[0])
+        pf = fw.preflight()
+        if pf["ok"]:
+            inputs = watchdog_deadline(sc, base)
+            meta["watchdog"] = {**fw.start_watchdog(inputs["deadline_epoch"]), "formula": inputs}
+        else:
+            problems.append(f"firewall preflight refused: {pf['error']}")
+
+    def program_of(i):
+        if sc.get("player_copies"):
+            return str(cfg.runs_root / "players" / f"p{i + 1}" / cfg.player_exe.name)
+        return str(cfg.player_exe)
+
+    launches = [1] * n
+    relaunches = []
+
+    def relaunch(d):
+        i = int(d["client"])
+        launches[i] += 1
+        name = f"plan-{launches[i]}.json"
+        plan = churn.relaunch_plan(plans[i], vt[0])
+        util.write_json(out / f"client-{i}" / name, plan)
+        relaunches.append({"client": i, "file": name, "st": vt[0], "plan": plan})
+        return {"ok": True, "pid": None, "mono": vt[0], "plan": name}
+
+    cut, restore = fw_callbacks(fw, program_of, lambda: vt[0])
+    # The virtual client quits by its plan at at_s: the driver sees it exited at its first tick from at_s.
+    driver = churn.ChurnDriver(schedule, cut=cut, restore=restore, relaunch=relaunch, exited=lambda d: True,
+                               clock=lambda: vt[0])
+    records = []
+    if not problems:
+        end = float(sc["duration_s"]) + float(sc.get("finish_grace_s", 20))
+        k = 0
+        while True:
+            vt[0] = round(k * LOOP_S, 6)
+            if vt[0] > end or (driver.done() and vt[0] > float(sc["duration_s"])):
+                break
+            for rec in driver.tick(vt[0]):
+                _append_disruption(out, rec)
+                records.append(rec)
+            k += 1
+    if not (out / "disruptions.ndjson").exists():
+        (out / "disruptions.ndjson").write_text("", encoding="utf-8")
+    end_rec = firewall_end(fw) if fw is not None else None
+    if end_rec is not None and meta is not None and "watchdog" in meta:
+        meta["watchdog_stop"] = stop_watchdog_if_clean(fw, end_rec)
+    remaining = [] if end_rec is None else end_rec["remaining"]
+    rules = util.read_ndjson(out / "firewall" / firewall.RULES_LOG) if fw is not None else []
+    created = sum(1 for r in rules if r.get("event") == "create" and r.get("ok"))
+    removed = sum(1 for r in rules if r.get("event") == "remove" and r.get("ok"))
+    if not driver.done():
+        problems.append(f"{len(driver.pending())} drop(s) not driven")
+    problems += _check_dry_drops(schedule, records, relaunches)
+    if created != removed:
+        problems.append(f"{created} rule(s) created, {removed} removed")
+    if remaining is None or remaining:
+        problems.append(f"remaining rules: {remaining if remaining is not None else 'unknown (listing failed)'}")
+    if end_rec is not None and end_rec["swept"]:
+        problems.append(f"the end-of-cell sweep had to remove {end_rec['swept']}")
+    doc = {"cell": (sc.get("churn") or {}).get("cell"), "scenario": sc["id"], "run_id": run_id,
+           "mechanism": (sc.get("churn") or {}).get("mechanism"),
+           "drops": len(schedule),
+           "cuts": sum(1 for r in records if r["kind"] == "firewall_cut" and r.get("ok")),
+           "relaunches": sum(1 for r in records if r["kind"] == "leave_relaunch" and r.get("relaunched")),
+           "rules_created": created, "rules_removed": removed, "remaining": remaining,
+           "ok": not problems, "problems": problems, "churn": meta, "dir": str(out)}
+    util.write_json(out / "dry-run.json", doc)
+    return doc
+
+
 def _take_redis(cfg, sc, run_dir):
     util.write_json(run_dir / "redis.json", {
         "session_keys": len(stack.redis_session_keys(cfg)),
@@ -591,6 +958,8 @@ def _disrupt(cfg, sc, d, players, pending, probe, log, run_dir=None, raw_threads
     """Apply one disruption and append what happened to disruptions.ndjson (the evidence the
     checks read: a debug_kill that did not answer 200 makes its dependent assertions INCONCLUSIVE)."""
     kind = d["kind"]
+    if kind in CHURN_KINDS:
+        return   # the churn driver records these (one record per drop); a bare record here would be a duplicate
     record = {"kind": kind, "at_s": d.get("at_s"), "client": d.get("client"), "mono": util.mono(),
               "st": probe.scenario_time(util.mono()) if probe is not None else None}
     if kind == "kill_client":

@@ -1,0 +1,23 @@
+{
+  "schema": "rpg.testlab.scenario.v1",
+  "id": "G5CAL",
+  "version": 1,
+  "title": "G5 calibration (not counted): one client, three 12 s program-scoped firewall cuts",
+  "description": "Cell CAL of the G5 rendered-client churn pre-registration (rpg-mmo-server backend/docs/measurements/2026-12-21-g5-unity-churn-prereg.md, section 4). One rendered client on map_01, enemy AI as shipped. Every 75 s the client is connected and settled for 15 s, then a per-client program-scoped Windows firewall block (inbound and outbound) cuts it for 12 s. Odd drops are engaged (cast at the nearest enemy for the 10 s before the cut), even drops idle. Checks the premises only: the cut silences both directions, the rejoin lands inside the 30 s hold, and every firewall rule is gone afterwards. Judges and counts nothing.",
+  "clients": 1,
+  "map": "map_01",
+  "seed": 5,
+  "duration_s": 300,
+  "join_timeout_s": 120,
+  "player_copies": true,
+  "churn": {"cell": "cal", "mechanism": "firewall_cut", "clients": [0], "cycle_s": 75, "offsets_s": [0], "drops_per_client": 3, "connected_s": 15, "engaged_s": 10, "offline_s": 12},
+  "assertions": [
+    {"id": "in_world", "check": "clients_in_world"},
+    {"id": "server_alive", "check": "server_alive"},
+    {"id": "tick", "check": "server_tick"},
+    {"id": "schedule", "check": "churn_schedule", "title": "every scheduled drop has its record, on time, restored or relaunched"},
+    {"id": "observers", "check": "churn_observers", "max_gap_ms": 250, "title": "outside its own drop windows no client sees a session close, a reconnect or a snapshot gap above 250 ms"},
+    {"id": "firewall_clean", "check": "firewall_clean", "title": "every firewall rule was removed in time and none remains"},
+    {"id": "cut_silence", "check": "cut_silence", "title": "a cut client receives no snapshot from 1 s after the cut to its end"}
+  ]
+}
