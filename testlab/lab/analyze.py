@@ -76,6 +76,9 @@ def load_evidence(run_dir: Path) -> dict:
         "bots": util.read_json(run_dir / "bots" / "loadtest.json", default=None),
         # What each scripted disruption did (runner._disrupt): debug_kill HTTP status, outcome, tick.
         "disruptions": util.read_ndjson(run_dir / "disruptions.ndjson"),
+        # What the G5 churn cut recorded (lab/firewall.py): every rule action and the rules left at the end of the cell.
+        "firewall": {"rules": util.read_ndjson(run_dir / "firewall" / "rules.ndjson"),
+                     "after": util.read_json(run_dir / "firewall" / "after.json", default=None)},
         # What the raw-client steps (S16 malformed input, S17 churn) recorded: rawprobe.ndjson.
         "rawprobe": util.read_ndjson(run_dir / "rawprobe.ndjson"),
         # What the packet-impairment step (S18) recorded: netem.ndjson.
@@ -3961,6 +3964,380 @@ CHECKS.update({
     "churn_ghosts": check_churn_ghosts,
     "player_count_baseline": check_player_count_baseline,
     "redis_leak": check_redis_leak,
+})
+
+
+# --------------------------------------------------------------------------- G5 Unity churn family
+# Per-drop validity checks of testlab/docs/G5-CHURN.md "Checks" (pre-registration section 9, checks 1, 2, 4, 6).
+# The schedule is scenario["churn_schedule"] (lab/churn.py); a drop is judged from the harness records
+# (disruptions.ndjson, firewall/) and the clients' own events and snapshots. A drop that fails is reported with its
+# reason and counted, never hidden; a check whose input is missing is INCONCLUSIVE (a missing firewall log of a cut
+# cell is FAIL).
+
+G5_ON_TIME_S = 1.0           # validity 1: the cut or leave happens within this of the planned time
+G5_SILENCE_AFTER_S = 1.0     # validity 2: no snapshot from cut start + this until the cut ends
+G5_RESTORE_SLACK_S = 2.0     # a rule is removed within offline_s + this
+G5_OBSERVER_MAX_GAP_MS = 250.0   # validity 6 default; the assertion may set max_gap_ms
+G5_QUIT_SEARCH_S = 10.0      # the quit_requested event looked for around a planned leave
+
+
+def _g5_schedule(ev) -> list:
+    rows = [d for d in (ev["scenario"].get("churn_schedule") or []) if isinstance(d, dict)]
+    return sorted(rows, key=lambda d: (d["at_s"], d["client"], d["drop"]))
+
+
+def _g5_records(ev, kind: str) -> dict:
+    """The records of one disruption kind by (client, drop); the first record of a drop wins."""
+    out = {}
+    for r in ev.get("disruptions") or []:
+        if r.get("kind") == kind:
+            out.setdefault((r.get("client"), r.get("drop")), r)
+    return out
+
+
+def _g5_client(ev, index):
+    return next((c for c in ev["clients"] if c["index"] == index), None)
+
+
+def _g5_events(c, *names) -> list:
+    return [e for e in c["events"] if e.get("event") in names]
+
+
+def _g5_snapshot_st(c):
+    """The client's snapshot receive times in scenario seconds, sorted, or None when they cannot be placed.
+    Snapshots carry the client's realtime `t` only; `t - st` of the scenario_start event is the offset of that
+    process. A relaunched process restarts its realtime, so a backward step of `t` starts the next launch and
+    that launch's own scenario_start offset applies (the last offset when a launch logged none)."""
+    snaps = [x["t"] for x in c["snapshots"] if x.get("t") is not None]
+    offs = [e["t"] - e["st"] for e in _g5_events(c, "scenario_start") if e.get("t") is not None and e.get("st") is not None]
+    if not offs:
+        start = (c["summary"] or {}).get("start_realtime")
+        offs = [] if start is None else [float(start)]
+    if not snaps or not offs:
+        return None
+    out, seg, prev = [], 0, None
+    for t in snaps:
+        if prev is not None and t < prev - 1.0:
+            seg += 1
+        prev = t
+        out.append(t - offs[min(seg, len(offs) - 1)])
+    return sorted(out)
+
+
+def _g5_verdict(rows, *, key="valid"):
+    bad = [r for r in rows if r[key] is False]
+    unjudged = [r for r in rows if r[key] is None]
+    return (FAIL if bad else INCONCLUSIVE if unjudged else PASS), bad, unjudged
+
+
+def check_churn_schedule(ev, a):
+    """Validity 1 and 4 (prereg section 9), per drop of the churn schedule. A cut or leave record exists and its time is
+    within 1.0 s of the planned `at_s`; a cut was restored (`ok`); a leave exited, was relaunched and the relaunched process
+    logged `in_world`. A control drop (`none`) is scheduled, not injected: an injection for it is a failure. A drop that
+    fails is INVALID in the judge's denominator; a drop whose evidence is missing is not judged (INCONCLUSIVE)."""
+    sched = _g5_schedule(ev)
+    if not sched:
+        return _inconclusive("the scenario has no churn_schedule (not a churn scenario)", source="scenario.json churn_schedule")
+    if any(d["mechanism"] != "none" for d in sched) and not (ev.get("disruptions") or []):
+        return _inconclusive("no disruption record: the driver did not run", source="disruptions.ndjson")
+    cuts, restores, leaves = (_g5_records(ev, k) for k in ("firewall_cut", "firewall_restore", "leave_relaunch"))
+    rows = []
+    for d in sched:
+        key = (d["client"], d["drop"])
+        row = {"client": d["client"], "drop": d["drop"], "mechanism": d["mechanism"], "context": d.get("context"),
+               "planned_at_s": d["at_s"], "valid": None}
+        bad, unknown = [], []
+        c = _g5_client(ev, d["client"])
+        if d["mechanism"] == "none":
+            if key in cuts or key in leaves:
+                bad.append("a control drop was injected")
+            row["note"] = "control: scheduled, not injected"
+        elif d["mechanism"] == "firewall_cut":
+            rec = cuts.get(key)
+            if rec is None:
+                bad.append("no firewall_cut record")
+            else:
+                row["cut_st"] = rec.get("st")
+                if not rec.get("ok"):
+                    bad.append(f"the cut failed: {rec.get('error')}")
+                if rec.get("st") is None:
+                    unknown.append("the cut record has no st")
+                else:
+                    row["cut_delay_s"] = round(rec["st"] - d["at_s"], 3)
+                    if abs(rec["st"] - d["at_s"]) > G5_ON_TIME_S:
+                        bad.append(f"the cut happened {row['cut_delay_s']} s from the plan (limit {G5_ON_TIME_S} s)")
+                res = restores.get(key)
+                if res is None:
+                    bad.append("no firewall_restore record: the cut was not restored")
+                elif not res.get("ok"):
+                    bad.append(f"the restore failed: {res.get('error')}")
+                row["restore_st"] = None if res is None else res.get("st")
+            if c is not None and rec is not None and rec.get("st") is not None:
+                row["reconnected_event"] = any(e.get("st") is not None and e["st"] >= rec["st"]
+                                               for e in _g5_events(c, "reconnected"))
+        elif d["mechanism"] == "leave_relaunch":
+            rec = leaves.get(key)
+            if rec is None:
+                bad.append("no leave_relaunch record")
+            else:
+                if not rec.get("exited"):
+                    bad.append("the process did not exit after its quit")
+                if not rec.get("relaunched"):
+                    bad.append("the client was not relaunched")
+                row.update({"exit_st": rec.get("exit_st"), "relaunch_st": rec.get("relaunch_st")})
+                quits = [e["st"] for e in (_g5_events(c, "quit_requested") if c is not None else [])
+                         if e.get("st") is not None and abs(e["st"] - d["at_s"]) <= G5_QUIT_SEARCH_S]
+                if not quits:
+                    unknown.append("no quit_requested event near the planned leave")
+                else:
+                    q = min(quits, key=lambda s: abs(s - d["at_s"]))
+                    row["quit_st"] = q
+                    row["quit_delay_s"] = round(q - d["at_s"], 3)
+                    if abs(q - d["at_s"]) > G5_ON_TIME_S:
+                        bad.append(f"the leave happened {row['quit_delay_s']} s from the plan (limit {G5_ON_TIME_S} s)")
+                if rec.get("relaunched"):
+                    if rec.get("relaunch_st") is None:
+                        unknown.append("the leave record has no relaunch_st")
+                    elif c is None or not any(True for _ in c["events"]):
+                        unknown.append("no events of the relaunched client")
+                    else:
+                        back = [e["st"] for e in c["events"] if e.get("st") is not None and e["st"] >= rec["relaunch_st"]
+                                and (e.get("event") == "in_world" or
+                                     (e.get("event") == "net_state" and e.get("state") == "InWorld"))]
+                        row["in_world_st"] = min(back) if back else None
+                        if not back:
+                            bad.append("the relaunched process never reached in_world")
+        else:
+            bad.append(f"unknown mechanism {d['mechanism']!r}")
+        row["valid"] = False if bad else (None if unknown else True)
+        if bad:
+            row["problems"] = bad
+        if unknown:
+            row["not_judged"] = unknown
+        rows.append(row)
+    status, invalid, unjudged = _g5_verdict(rows)
+    return _result(status,
+                   {"drops": len(rows), "invalid": [(r["client"], r["drop"]) for r in invalid],
+                    "not_judged": [(r["client"], r["drop"]) for r in unjudged]},
+                   {"cut_or_leave_within_s": G5_ON_TIME_S, "restored": True, "relaunched_in_world": True},
+                   source="scenario churn_schedule; disruptions.ndjson firewall_cut / firewall_restore / leave_relaunch; "
+                          "client events.ndjson quit_requested / in_world",
+                   sampling="per drop",
+                   detail={"drops": rows},
+                   rationale="a drop that did not happen on time, was not undone, or whose relaunched client never got back "
+                             "into the world tells nothing about the rejoin; it is counted INVALID, not dropped",
+                   artifacts=[str(ev["run_dir"] / "disruptions.ndjson")])
+
+
+def _g5_rule_name(r):
+    return r.get("name") if isinstance(r, dict) else r
+
+
+def check_firewall_clean(ev, a):
+    """Every firewall rule a cut created was removed: each `create` (ok) has a `remove` (ok) by the same exact name,
+    `firewall/after.json` `remaining` is empty, and each removal took at most offline_s + 2.0 s. A cut cell without
+    `firewall/rules.ndjson` or `after.json` is FAIL: a rule left on the host blocks the player's traffic for good."""
+    sched = _g5_schedule(ev)
+    if not sched:
+        return _inconclusive("the scenario has no churn_schedule (not a churn scenario)", source="scenario.json churn_schedule")
+    fw = ev.get("firewall") or {}
+    log, after = fw.get("rules") or [], fw.get("after")
+    cut_drops = [d for d in sched if d["mechanism"] == "firewall_cut"]
+    arts = [str(ev["run_dir"] / "firewall" / "rules.ndjson"), str(ev["run_dir"] / "firewall" / "after.json")]
+    if not cut_drops and not log and after is None:
+        return _result(PASS, {"rules_created": 0, "remaining": 0}, {"remaining": 0},
+                       source="scenario churn_schedule (no firewall_cut drop); no firewall log", sampling="n/a",
+                       rationale="a cell without a cut touches no firewall rule", artifacts=arts)
+    bad, unknown = [], []
+    if cut_drops and not log:
+        bad.append("firewall/rules.ndjson is missing or empty: the cut cell logged no rule action")
+    if cut_drops and after is None:
+        bad.append("firewall/after.json is missing: the rules left on the host were not listed")
+    # A client's rule names are the same at every cut, so create and remove records pair by order per name:
+    # the n-th successful create of a name is closed by its n-th successful remove.
+    creates, removes, failed_create = {}, {}, []
+    for r in log:
+        name = r.get("name")
+        if r.get("event") == "create":
+            if r.get("ok"):
+                creates.setdefault(name, []).append(r)
+            else:
+                failed_create.append(name)
+        elif r.get("event") == "remove":
+            if r.get("ok"):
+                removes.setdefault(name, []).append(r)
+            else:
+                bad.append(f"removing rule {name} failed: {r.get('error')}")
+    unremoved = sorted(n for n, v in creates.items() if len(removes.get(n, [])) < len(v))
+    for n in unremoved:
+        bad.append(f"rule {n} was created {len(creates[n])} time(s) and removed {len(removes.get(n, []))} time(s)")
+    remaining = []
+    if after is not None:
+        rem = after.get("remaining") if isinstance(after, dict) else None
+        if not isinstance(rem, list):
+            bad.append("firewall/after.json has no remaining list")
+        else:
+            remaining = [_g5_rule_name(x) for x in rem]
+            if remaining:
+                bad.append(f"{len(remaining)} rule(s) remain on the host: {remaining[:6]}")
+    # rule name -> the drops whose cut record names it, in drop order (the n-th create belongs to the n-th)
+    cut_records = _g5_records(ev, "firewall_cut")
+    owners = {}
+    for key in sorted(cut_records, key=lambda k: (k[1], k[0])):
+        for r in cut_records[key].get("rules") or []:
+            owners.setdefault(_g5_rule_name(r), []).append(key)
+    offline = {(d["client"], d["drop"]): d["end_s"] - d["at_s"] for d in cut_drops}
+    timing = []
+    for name, made in creates.items():
+        for i, rm in enumerate(removes.get(name, [])[:len(made)]):
+            drop = owners.get(name, [])[i] if i < len(owners.get(name, [])) else None
+            if drop is not None:
+                lim = offline.get(drop)
+            else:
+                own = [v for k, v in offline.items() if k[0] == made[i].get("client")]
+                lim = max(own) if own else None
+            el = rm.get("elapsed_s")
+            row = {"rule": name, "drop": drop, "elapsed_s": el, "limit_s": None if lim is None else lim + G5_RESTORE_SLACK_S}
+            if lim is None or el is None:
+                unknown.append(f"rule {name}: " + ("no cut drop to take offline_s from" if lim is None else "no elapsed_s"))
+            elif el > lim + G5_RESTORE_SLACK_S:
+                bad.append(f"rule {name} was removed after {el} s (limit {lim + G5_RESTORE_SLACK_S} s)")
+                row["late"] = True
+            timing.append(row)
+    for key, rec in cut_records.items():
+        if rec.get("ok") and not rec.get("rules"):
+            unknown.append(f"cut of client {key[0]} drop {key[1]} names no rule")
+    for name, own in owners.items():
+        if len(creates.get(name, [])) < len(own):
+            bad.append(f"rule {name} is named by {len(own)} cut(s) and has {len(creates.get(name, []))} create record(s)")
+    status = FAIL if bad else INCONCLUSIVE if unknown else PASS
+    return _result(status,
+                   {"rules_created": sum(len(v) for v in creates.values()),
+                    "rules_removed": sum(min(len(v), len(removes.get(n, []))) for n, v in creates.items()),
+                    "remaining": len(remaining), "failed_creates": len(failed_create)},
+                   {"every_created_rule_removed": True, "remaining": 0, "removed_within_s": f"offline_s + {G5_RESTORE_SLACK_S}"},
+                   source="firewall/rules.ndjson create / remove, firewall/after.json remaining, scenario churn_schedule",
+                   sampling="per rule action",
+                   detail={"problems": bad, "not_judged": unknown, "rules": timing, "unremoved": unremoved,
+                           "failed_creates": failed_create, "remaining": remaining},
+                   rationale="a block rule that stays after the run keeps cutting the player's network; the cut must "
+                             "end by an exact-name removal in about the planned offline time",
+                   artifacts=arts)
+
+
+def check_cut_silence(ev, a):
+    """Validity 2, per cut drop: the dropped client received zero snapshots between `at_s + 1.0` and the end of the cut
+    (`end_s`). Snapshot times are placed on the scenario clock through the client's scenario_start event; a client without
+    placeable snapshots, or none before the cut, cannot show silence (not judged)."""
+    drops = [d for d in _g5_schedule(ev) if d["mechanism"] == "firewall_cut"]
+    if not drops:
+        return _inconclusive("no firewall_cut drop in churn_schedule", source="scenario.json churn_schedule")
+    rows, series = [], {}
+    for d in drops:
+        row = {"client": d["client"], "drop": d["drop"], "window_s": [round(d["at_s"] + G5_SILENCE_AFTER_S, 3), d["end_s"]],
+               "valid": None}
+        c = _g5_client(ev, d["client"])
+        if c is None:
+            row["not_judged"] = "the client is not in this run"
+        else:
+            if d["client"] not in series:
+                series[d["client"]] = _g5_snapshot_st(c)
+            st = series[d["client"]]
+            if st is None:
+                row["not_judged"] = "no snapshots of this client, or no scenario_start / start_realtime to place them"
+            elif not any(s < d["at_s"] for s in st):
+                row["not_judged"] = "no snapshot before the cut: the recording itself is not shown to work"
+            else:
+                inside = [round(s, 3) for s in st if row["window_s"][0] <= s <= d["end_s"]]
+                row.update({"snapshots_in_window": len(inside), "valid": not inside})
+                if inside:
+                    row["first_st"] = inside[0]
+        rows.append(row)
+    status, bad, unjudged = _g5_verdict(rows)
+    return _result(status,
+                   {"drops": len(rows), "with_snapshots_in_cut": [(r["client"], r["drop"]) for r in bad],
+                    "not_judged": [(r["client"], r["drop"]) for r in unjudged]},
+                   {"snapshots_in_window": 0},
+                   source="client snapshots.ndjson receive times placed on the scenario clock (events.ndjson scenario_start t/st)",
+                   sampling="every snapshot",
+                   detail={"drops": rows},
+                   rationale="a snapshot that reaches the client while the firewall blocks it means the cut did not cut: the "
+                             "drop proves nothing about the rejoin and is INVALID",
+                   artifacts=[str(c["dir"] / "snapshots.ndjson") for c in ev["clients"]])
+
+
+def check_churn_observers(ev, a):
+    """Validity 6 and the control rule. Outside its own drop windows (`[at_s, first snapshot after the rejoin]`; a control
+    drop has none) no client logs `session_closed` or `reconnect_attempt` inside the scenario window, and no client has a
+    snapshot gap above `max_gap_ms` (default 250). Each finding is attributed to the drop window (of any client) that
+    holds it, else listed as outside every window; on the control cell any reconnect_attempt is such a finding."""
+    sched = _g5_schedule(ev)
+    if not sched:
+        return _inconclusive("the scenario has no churn_schedule (not a churn scenario)", source="scenario.json churn_schedule")
+    if not ev["clients"]:
+        return _inconclusive("no clients in this run", source="client events.ndjson")
+    max_gap = float(a.get("max_gap_ms", G5_OBSERVER_MAX_GAP_MS)) / 1000.0
+    dur = float(ev["scenario"].get("duration_s", 0))
+    windows, series, unjudged, findings = [], {}, [], []
+    for c in ev["clients"]:
+        st = _g5_snapshot_st(c)
+        series[c["index"]] = st
+        if st is None:
+            unjudged.append({"client": c["index"], "why": "no snapshots, or no scenario_start / start_realtime to place them"})
+        elif not any(True for _ in c["events"]):
+            series[c["index"]] = None
+            unjudged.append({"client": c["index"], "why": "no events: a session close would not be seen"})
+    for d in sched:
+        if d["mechanism"] == "none":
+            continue
+        st = series.get(d["client"])
+        if st is None:
+            continue
+        nxt = next((s for s in st if s > d["end_s"]), None)
+        windows.append({"client": d["client"], "drop": d["drop"], "w0": d["at_s"], "w1": dur if nxt is None else nxt,
+                        "rejoin_snapshot": nxt is not None})
+    for w in windows:
+        if not w["rejoin_snapshot"]:
+            unjudged.append({"client": w["client"], "drop": w["drop"], "why": "no snapshot after the rejoin: the drop window is open-ended"})
+    for c in ev["clients"]:
+        st = series[c["index"]]
+        if st is None:
+            continue
+        own = [(w["w0"], w["w1"]) for w in windows if w["client"] == c["index"]]
+        for e in _g5_events(c, "session_closed", "reconnect_attempt"):
+            if e.get("st") is None or not 0 <= e["st"] <= dur:
+                continue
+            if not any(w0 <= e["st"] <= w1 for w0, w1 in own):
+                findings.append({"client": c["index"], "kind": e["event"], "st": round(e["st"], 3)})
+        inside = [s for s in st if 0 <= s <= dur]
+        for s0, s1 in zip(inside, inside[1:]):
+            if s1 - s0 > max_gap and not any(w0 <= s1 and s0 <= w1 for w0, w1 in own):
+                findings.append({"client": c["index"], "kind": "snapshot_gap", "st": round(s0, 3),
+                                 "gap_ms": round((s1 - s0) * 1000, 1)})
+    rows, outside = [], []
+    for w in windows:
+        rows.append({"client": w["client"], "drop": w["drop"], "window_s": [round(w["w0"], 3), round(w["w1"], 3)], "findings": []})
+    for f in findings:
+        row = next((r for r in rows if r["window_s"][0] <= f["st"] <= r["window_s"][1]), None)
+        (outside if row is None else row["findings"]).append(f)
+    status = FAIL if findings else INCONCLUSIVE if unjudged else PASS
+    return _result(status,
+                   {"findings": len(findings), "outside_every_window": len(outside), "clients_not_judged": len(unjudged)},
+                   {"session_closed": 0, "reconnect_attempt": 0, "max_gap_ms": round(max_gap * 1000, 1)},
+                   source="client events.ndjson session_closed / reconnect_attempt (st in [0, duration]); snapshots.ndjson "
+                          "receive times placed on the scenario clock",
+                   sampling="every event and snapshot",
+                   detail={"drops": rows, "outside_every_window": outside, "not_judged": unjudged},
+                   rationale="an observer that saw a session close or a freeze while another player dropped (or any reconnect "
+                             "on the control) shows the drop reached beyond the dropped client: the drop is INVALID",
+                   artifacts=[str(c["dir"] / "events.ndjson") for c in ev["clients"]])
+
+
+CHECKS.update({
+    "churn_schedule": check_churn_schedule,
+    "firewall_clean": check_firewall_clean,
+    "cut_silence": check_cut_silence,
+    "churn_observers": check_churn_observers,
 })
 
 
