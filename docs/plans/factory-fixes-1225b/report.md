@@ -1,4 +1,4 @@
-PENDING: PR not opened yet
+PASS: https://github.com/Cuvara/rpg-factory/pull/187, CI green (ci-ok pass, 19/19 checks pass)
 
 # Run report - factory-fixes-1225b / plugin (integration)
 
@@ -45,11 +45,23 @@ Command: `factory-pipeline.py gate factory-fixes-1225b.plan.json`   Result: READ
 - Commands the gate printed: `git push -u origin fix/pipeline/factory-fixes-1225b`, `gh pr create --base origin/main --head fix/pipeline/factory-fixes-1225b --title 'rpg-factory: no-worktree own_start after delta re-QA'`, `gh pr checks <pr> --watch`
 
 ## PR
-- URL: not opened yet
+- URL: https://github.com/Cuvara/rpg-factory/pull/187
+- Title: rpg-factory: no-worktree own_start after delta re-QA
+- Base: main   Head: fix/pipeline/factory-fixes-1225b
 
 ## CI
 Command: `gh pr checks <pr> --watch`
-Final state: not run yet
+Run 51717912222, 19 checks, 19 pass, 0 fail:
+| Check | State |
+|---|---|
+| ci-ok | pass |
+| plan | pass |
+| inline checks (ubuntu-24.04, windows-2025) | pass |
+| suite scripts/checks/english-only.py, portable-paths.py, workspace-readers.sh (ubuntu-24.04) | pass |
+| suite tests/affected, changelog, commands, delivery-generic, parallel-policy, pipeline, portable-paths, skills-lint (ubuntu-24.04) | pass |
+| suite tests/file-guard.test.sh, tests/git-guard.test.sh (ubuntu-24.04, windows-2025) | pass |
+
+Final state: green (READY_TO_MERGE; not merged by the integrator)
 
 ## Cost
 - Sessions: 1 task lead, its implementer and verify sessions, 1 integrator
