@@ -32,7 +32,7 @@ Always from the module directory (no `go.work`; see SKILL.md Architecture).
 - `[no test files]` in `integration_test` means `-tags integration` was missing - zero tests ran
   (`.github/workflows/ci.yml:288-291`).
 - The interop tests skip with `dotnet not found` (`gameServerSkip` / `t.Skip`
-  `backend/integration_test/dotnet_interop_test.go:128,380`, `t.Skip` in `selfreg_flow_test.go:55`
+  `backend/integration_test/dotnet_interop_test.go:129,254`, `t.Skip` in `selfreg_flow_test.go:55`
   and `t.Skip` in `sealed_session_e2e_test.go:149`). They look for `dotnet` on `PATH`
   then `~/.dotnet/dotnet`; a WSL shell that only has the Windows `dotnet.exe` finds neither. Fix
   by installing the Linux SDK under `~/.dotnet`, or set `GAMESERVER_NATIVE_BIN` to a published

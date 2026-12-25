@@ -1,6 +1,6 @@
 ---
 name: ui-validation
-description: How to review and validate a UI Toolkit screen in the Unity client and grade it with evidence - UXML and USS references, element bindings, presenter lifecycle, light and dark theme, responsive layout and safe area, Play Mode render and console, EditMode/PlayMode tests, the UXML codegen drift check and the Figma import validator. Use when reviewing a UI diff, answering /rpg-factory:ui-review, or deciding which result state a UI claim may carry. Not for building the screen (ui-toolkit-screen), choosing components (ui-component-selection), running the Figma connector (ui-figma-import), or deciding scope, checks or gates (client-integration, unity-package, ui-ux own those).
+description: How to review and validate a UI Toolkit screen in the Unity client and grade it with evidence - UXML and USS references, MVVM binding and release rules (notifying sources, commands, TwoWay only on inputs, bindings released on unbind), light and dark theme, responsive layout and safe area, Play Mode render and console, EditMode/PlayMode tests, the UXML codegen drift check and the Figma import validator. Use when reviewing a UI diff, answering /rpg-factory:ui-review, or deciding which result state a UI claim may carry. Not for building the screen (ui-toolkit-screen), choosing components (ui-component-selection), running the Figma connector (ui-figma-import), or deciding scope, checks or gates (client-integration, unity-package, ui-ux own those).
 argument-hint: "[task]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/factory-context.sh:*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/checks/pin-status.py:*)
 ---
@@ -40,9 +40,9 @@ Seven areas (bindings split into named and imported), each with the artifact tha
 | Area | What is checked | Evidence artifact |
 |---|---|---|
 | References | `<Style src>`, `<Template src>`, USS `url()`, `project://` paths resolve | Editor import with an empty Console, or validator JSON (import folders) |
-| Bindings | every `Require<T>` name exists with that type; generated bindings match the UXML | Play Mode open without exception; drift CLI exit 0 |
+| Bindings | every `Require<T>` name exists with that type; generated bindings match the UXML; every source notifies (`BindableViewModel`, `Set`, `[CreateProperty]`, `nameof` paths); TwoWay only on input fields; actions through commands | Play Mode open without exception; drift CLI exit 0; ViewModel NUnit result file |
 | Imported bindings | connector output has no `name` attributes: the view binds by type, document order or component class and throws on a count change | PlayMode test that clones the imported UXML, builds the view and asserts each control; test result file |
-| Lifecycle | subscriptions released, Show/Hide and close order legal | EditMode test result file |
+| Lifecycle | every View binding and subscription released on unbind or close, Show/Hide and close order legal | test result file: `LiveCount` zero, `AssertReleased` |
 | Theme | base, overrides and mode sheets attached; imported screens attached; no literal colour where a token exists | screenshot per mode; validator `FIG020` count |
 | Responsive | PanelSettings scale mode and reference resolution; safe area where needed; two aspect ratios | two screenshots, resolutions named |
 | Runtime | renders in Play Mode, Console clean, controls interactive | screenshot + Console log excerpt |
@@ -51,9 +51,17 @@ Seven areas (bindings split into named and imported), each with the artifact tha
 - **Bindings fail loudly by design:** `Require` throws with the name and type
   (`UIToolkit/Runtime/Utilities/VisualElementQueryExtensions.cs:29-41`), so a wrong name shows as an exception the
   first time the view is constructed, not as a null later.
-- **Lifecycle has test helpers:** `LiveCount` (`UIToolkit/Runtime/Flow/ScreenSubscriptions.cs:38`),
-  `AssertAllReleased` (`UIToolkit/Runtime/TestSupport/ScreenSubscriptionsAssertions.cs:27`) and
-  `IsLegalTransition` (`UIToolkit/Runtime/TestSupport/ScreenLifecycleRecorder.cs:75`).
+- **Lifecycle has test helpers:** `LiveCount` (`UIToolkit/Runtime/Flow/ScreenSubscriptions.cs:38`) on the
+  subscriptions and `LiveCount` (`UIToolkit/Runtime/View/ViewBindings.cs:41`) on the view's bindings;
+  `AssertReleased` (`UIToolkit/Runtime/TestSupport/ViewBindingsAssertions.cs:24`), `AssertAllReleased`
+  (`UIToolkit/Runtime/TestSupport/ScreenSubscriptionsAssertions.cs:27`) and `IsLegalTransition`
+  (`UIToolkit/Runtime/TestSupport/ScreenLifecycleRecorder.cs:75`). Both counts are zero after unbind or close.
+- **Binding rules are reviewed, not compiled:** a source that does not notify still binds, polled every UI
+  update; a string `data-source-path` still binds and shows stale data after a rename
+  (`UIToolkit/Documentation~/MVVM.md` "The rules that are not negotiable"). The review reads `OnBind` and the
+  ViewModel against `references/ui-review.md` sections 2 and 3. Reference screens in the client:
+  `ShopViewModel` (`Assets/Scripts/UI/Shop/ShopViewModel.cs:28`), `HudView.OnBind`
+  (`Assets/Scripts/UI/Hud/HudView.cs:37`) and `HudSink` (`Assets/Scripts/UI/Hud/Ecs/HudSink.cs:23`).
 - **Theme mechanics:** mode sheets are switched per root by `SetModeSheet` and inside imported screens only when
   attached, `AttachScreen` (`UIToolkit/Runtime/Theme/CuvaraThemeService.cs:109-116`); `SyncScreen` does nothing
   without registered mode sheets (`:136-138`).
@@ -97,6 +105,9 @@ Seven areas (bindings split into named and imported), each with the artifact tha
   (`skills/ui-toolkit-screen/SKILL.md`, connector output idiom).
 - **SafeArea mapping, shadows and gradients from a real Figma import are not verified;** never grade them PASS
   from the import alone (`UIToolkit/Documentation~/FIGMA-REAL-IMPORT.md`, "Unsupported constructs").
+- **Wiring needs a panel:** bindings apply only inside a panel's update loop, so a ViewModel NUnit test proves
+  properties and `CanExecute`, never that a `Set` reaches an element; that claim needs a PlayMode `[UnityTest]`
+  such as `HudViewBindingTests` (`Assets/Tests/Runtime/HudViewBindingTests.cs:26`).
 - **A docs-only client PR runs no-op "Unity Tests"** (`.github/workflows/01-ci-docs.yml`); it is not test evidence.
 
 ## Testing

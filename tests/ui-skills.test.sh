@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UI skills content: ui-orchestrator, ui-toolkit-screen and ui-validation are filled (no SCAFFOLD:), keep the
 # tech-skill shape, follow the shared UI plan contract (statuses, intents, only the listed skills), keep the
-# UIToolkit v0.8.0 facts they must preserve, never claim unverified Figma features, and are reachable from
+# UIToolkit 0.13 (MVVM) facts they must preserve, never claim unverified Figma features, and are reachable from
 # client-integration. docs/architecture/ui-skills.md documents the system. The snapshot Next line for a UI path sends
 # the agent to ui-orchestrator first (fixture workspace). Needs no real workspace.
 set -uo pipefail
@@ -92,10 +92,14 @@ rep = section(orch, "Report additions")
 for word in ("skipped", "reuse", "configure", "compose", "missing", "evidence"):
     check(word in rep.lower(), f"ui-orchestrator: report additions mention {word}")
 
-# ui-toolkit-screen keeps the v0.8.0 facts
-scr = read("skills/ui-toolkit-screen/SKILL.md")
-for fact in ("Assets/Cuvara/Create Screen", "ExistingUxml", "IsInsideConnectorImportFolder", "OnBindAsync",
-             "ScreenSubscriptions", "RegisterScreen", "RegisterPopup", "ScreenRegistry", "IScreenNavigator",
+# ui-toolkit-screen keeps the 0.13 MVVM facts
+scr_skill = read("skills/ui-toolkit-screen/SKILL.md")
+scr_api = read("skills/ui-toolkit-screen/references/mvvm-api.md")
+scr = scr_skill + "\n" + scr_api  # the cited API detail lives in the reference
+check(scr_api != "" and "references/mvvm-api.md" in scr_skill, "ui-toolkit-screen: links references/mvvm-api.md")
+for fact in ("Assets/Cuvara/Create Screen", "ExistingUxml", "IsInsideConnectorImportFolder", "OnBind",
+             "OnInitializeAsync", "BaseScreenViewModel", "BaseBindableView", "ViewBindings", "UICommand", "BindableList",
+             "Documentation~/MVVM.md", "ScreenSubscriptions", "RegisterScreen", "RegisterPopup", "ScreenRegistry", "IScreenNavigator",
              "ScreenOptions", "BackNavigationSource", "Require", ".uxml.g.cs", "SettingsModel",
              "ConfirmDialog.ShowAsync", "ToastService", "RegisterModeSheets", "SetModeSheet", "AttachScreen",
              "AddOverride", "applyTheme", "themeOverrides", "themeModeSheet", "--cuvara-*", "UpdateAlpha"):
@@ -123,6 +127,16 @@ for name, text in [(s, read(f"skills/{s}/SKILL.md")) for s in MINE] + [("ui-revi
            if re.search(r"shadow|gradient", l, re.I) and not re.search(r"\bnot\b|\bnever\b", l, re.I)]
     check(not bad, f"{name}: shadow/gradient only as unverified ({bad[:1]})")
 
+# MVVM is the only UI pattern (owner decision 2026-12-24): a presenter (BaseUIToolkit*Presenter, IXxxView pairs) is named
+# only as removed or legacy (0.13, MIGRATION-0.13.md), never as advice
+HIST = re.compile(r"remov|legacy|MIGRATION|never|no presenter|history|0\.13|migrat", re.I)
+for name, text in [(s, read(f"skills/{s}/SKILL.md")) for s in ALL_UI] + [("ui-review.md", review), ("imported-uxml.md", read("skills/ui-toolkit-screen/references/imported-uxml.md"))]:
+    bad = [l.strip()[:80] for l in text.splitlines()
+           if re.search(r"presenter", l, re.I) and not HIST.search(l)]
+    check(not bad, f"{name}: a presenter appears only as history ({bad[:1]})")
+check("ViewModel" in val + review and "TwoWay" in review and "UICommand" in review and "released" in (val + review).lower(),
+      "ui-validation: MVVM checks (notifying source, TwoWay on inputs, commands, bindings released)")
+
 # docs/architecture/ui-skills.md
 check(doc != "", "docs/architecture/ui-skills.md exists")
 for s in ALL_UI + ["ui-ux", "client-integration", "unity-package", "unity-client-tech"]:
@@ -130,8 +144,9 @@ for s in ALL_UI + ["ui-ux", "client-integration", "unity-package", "unity-client
 for verb in ("ui", "ui-figma", "ui-components", "ui-screen", "ui-review"):
     check(f"`/rpg-factory:{verb}`" in doc, f"ui-skills.md lists command /rpg-factory:{verb}")
 for fact in ("rpg-factory.ui-plan/1", "`paths`", "new-skill.py", "--kind tech", "--domain ui", "scripts/ui/data/",
-             "ui-figma-real-test.md", "v0.8.0", "FIG023", "skill-touchpoints.py", "NEEDS_CONTEXT", "NOT_UI"):
+             "ui-figma-real-test.md", "FIG023", "skill-touchpoints.py", "NEEDS_CONTEXT", "NOT_UI"):
     check(fact in doc, f"ui-skills.md mentions {fact}")
+check("v0.8.0" in doc or "0.13" in doc, "ui-skills.md names the package version it documents")
 check("ui-skills.md" in read("docs/architecture/README.md"), "docs/architecture/README.md links ui-skills.md")
 
 # connector output (real Figma import): no names, bind by type/order/class, real SettingsModel members only
@@ -140,7 +155,7 @@ check(imp != "", "ui-toolkit-screen: references/imported-uxml.md exists")
 check("references/imported-uxml.md" in scr, "ui-toolkit-screen: links references/imported-uxml.md")
 check(re.search(r"no `name` attributes", scr) and re.search(r"[Nn]ever add names", scr), "ui-toolkit-screen: connector output has no names; never add names")
 for fact in ("Query<Toggle>().ToList()", 'className: "button-close"', "re-push", "InvalidOperationException",
-             "RegisterModeSheets", "AttachScreen", "SyncScreen", "ConfirmDialog.ShowAsync", "OnBindAsync",
+             "RegisterModeSheets", "AttachScreen", "SyncScreen", "ConfirmDialog.ShowAsync", "OnBind",
              "no music or sound on/off flag"):
     check(fact in imp, f"imported-uxml.md: names {fact}")
 real = {"MasterVolume", "MusicVolume", "SfxVolume", "GraphicsQuality", "Fullscreen", "VSync", "Language", "Load", "Save",

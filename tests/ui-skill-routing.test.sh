@@ -29,6 +29,14 @@ for r in "$S" "$C" "$U" "$WS2/rpg-mmo-server"; do
   git -C "$r" init -q -b develop && gitq "$r" add -A && gitq "$r" commit -qm init || { no "fixture repo $r"; }
 done
 gitq "$U" tag v0.8.0
+# a mini v0.13.0 on top (the MVVM bases the screen and popup recipes need; the presenter base is removed as in 0.13):
+# the screen and never-missing cases select at this ref, the client stays pinned to v0.8.0
+mkdir -p "$U/Runtime/ViewModel" "$U/Runtime/View"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseScreenViewModel { }\n    public abstract class BaseScreenViewModel<TModel> : BaseScreenViewModel { }\n    public abstract class BasePopupViewModel : BaseScreenViewModel { }\n    public abstract class BasePopupViewModel<TModel> : BasePopupViewModel { }\n}\n' > "$U/Runtime/Flow/BaseScreenViewModel.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BindableViewModel { }\n    public sealed class BindableList<T> { }\n    public class UICommand { }\n}\n' > "$U/Runtime/ViewModel/BindableViewModel.cs"
+printf 'namespace Cuvara.UIToolkit\n{\n    public abstract class BaseBindableView<TViewModel> { }\n    public sealed class ViewBindings { }\n}\n' > "$U/Runtime/View/BaseBindableView.cs"
+gitq "$U" rm -q Runtime/Flow/BaseUIToolkitScreenPresenter.cs
+gitq "$U" add -A && gitq "$U" commit -qm "v0.13.0" && gitq "$U" tag v0.13.0 || no "fixture UIToolkit v0.13.0"
 export RPG_FACTORY_WORKSPACE="$WS"
 
 # -- registry: exactly five tech skills with domain ui, scoped to client UI paths, used by client-integration
@@ -45,7 +53,7 @@ done
 # -- routing: path-scoped routing.tech, lead unchanged; factory-core domain and server routing unchanged
 UI5='["ui-orchestrator","ui-component-selection","ui-figma-import","ui-toolkit-screen","ui-validation"]'
 route() { (cd "$WS" && bash "$CTX" --repo "$1" --json --paths "${@:2}" 2>/dev/null); }
-for p in "Assets/Scripts/UI/X/X.uxml" "Assets/UI Toolkit/Theme/Game.uss" "Assets/Scripts/UI/Settings/SettingsPresenter.cs"; do
+for p in "Assets/Scripts/UI/X/X.uxml" "Assets/UI Toolkit/Theme/Game.uss" "Assets/Scripts/UI/Settings/SettingsViewModel.cs"; do
   route client "$p" | jq -e --argjson ui "$UI5" '.repos[0].routing | .lead == "client-integration" and ([.tech[] | select(startswith("ui-"))] == $ui)' >/dev/null \
     && ok "route client $p: lead client-integration, routing.tech lists the five UI skills in order" || no "route client $p: $(route client "$p" | jq -c '.repos[0].routing | {lead, tech}')"
 done
@@ -194,6 +202,19 @@ report("matrix covers every verb, every intent, >= 8 NOT_UI, >= 40 cases",
 # determinism: the same request twice gives the same plan
 a, b = plan("ui", "Create a settings screen.")[1], plan("ui", "Create a settings screen.")[1]
 report("plan is deterministic (same request, same JSON)", [] if a and a == b else ["two runs differ"])
+# MVVM wording routes like screen wording; "presenter" stays an intent trigger so an old request still reaches ui-toolkit-screen
+for req in ("Add a view model for the inventory screen.", "Add an MVVM binding for the shop popup.", "Refactor the quest presenter."):
+    rc, out, _ = plan("ui", req)
+    try:
+        p = json.loads(out)
+        errs = [] if p.get("status") == "PLAN" and "ui-toolkit-screen" in names(p) else [f"status={p.get('status')!r} skills={names(p)}"]
+    except ValueError:
+        errs = [f"no JSON (rc={rc})"]
+    report(f"plan routes {req!r} to ui-toolkit-screen", errs)
+# the screen skill's plan names MVVM, never a presenter
+rc, out, _ = plan("ui", "Create a settings screen.")
+report("ui-toolkit-screen why names ViewModel/View, no presenter",
+       [] if "ViewModel" in out and "presenter" not in out.lower() else ["why text: " + out[:200]])
 # Markdown (default) output: same exit codes, the next steps, not JSON
 rc, out, _ = plan("ui", "Create a settings screen.", as_json=False)
 errs = [] if rc == 0 else [f"exit {rc}"]
@@ -213,7 +234,8 @@ for verb in VERBS:
     rc, _, err = plan(verb, "")
     report(f"usage error: {verb} without a request -> exit 2", [] if rc == 2 else [f"exit {rc}"])
 
-# -- component selection (UIToolkit fixture at v0.8.0, client pinned to it)
+# -- component selection (UIToolkit fixture; needs at v0.8.0 where the client is pinned, screens and never-missing at the
+# mini v0.13.0 ref, which holds the ViewModel bases the screen and popup recipes name)
 sel_cases = json.load(open(os.path.join(root, "tests", "fixtures", "ui-select-cases.json"), encoding="utf-8"))
 
 
@@ -230,8 +252,8 @@ def selections(obj):
     return out
 
 
-def select_run(flag, value, cwd=ws):
-    rc, out, err = run([sys.executable, "-B", select, flag, value, "--json"], cwd)
+def select_run(flag, value, cwd=ws, ref=None):
+    rc, out, err = run([sys.executable, "-B", select, flag, value, "--json"] + (["--ref", ref] if ref else []), cwd)
     try:
         return rc, json.loads(out), out
     except ValueError:
@@ -262,7 +284,7 @@ for c in sel_cases["needs"]:
     report(f"select need {c['id']}: {c['need']!r}", errs)
 
 for c in sel_cases["screens"]:
-    rc, obj, raw = select_run("--screen", c["screen"])
+    rc, obj, raw = select_run("--screen", c["screen"], ref="v0.13.0")
     if obj is None:
         report(f"select screen {c['id']}", [f"no JSON (rc={rc}): {raw[:200]!r}"])
         continue
@@ -276,7 +298,7 @@ for c in sel_cases["screens"]:
 
 errs = []
 for need in sel_cases["never_missing"]:
-    rc, obj, raw = select_run("--need", need)
+    rc, obj, raw = select_run("--need", need, ref="v0.13.0")
     if obj is None or any(s["status"] == "missing" for s in selections(obj)) or not selections(obj):
         errs.append(need)
 report("never duplicate: an existing component is never 'missing'", [f"missing or no selection: {errs}"] if errs else [])

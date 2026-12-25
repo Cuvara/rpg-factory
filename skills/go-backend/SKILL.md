@@ -42,20 +42,20 @@ Repo `server`, used by `server-services` and `wire-contract`. Owns no module, co
   `GOTOOLCHAIN=auto` an older local `go` silently downloads the module's toolchain; `go version`
   run inside the module shows which one actually builds it.
 - **Gateway:** `Gateway` struct (`backend/gateway/server/server.go:41`), built by
-  `New(sessions, reg, jwtSecret, logger, opts...)` (`server.go:294`) with functional `Option`s
-  (`server.go:120`, e.g. `WithDungeons` at `:137`), served by `Run` (`server.go:451`). Wiring of
+  `New(sessions, reg, jwtSecret, logger, opts...)` (`server.go:323`) with functional `Option`s
+  (`server.go:137`, e.g. `WithDungeons` at `:166`), served by `Run` (`server.go:479`). Wiring of
   stores, allocator and options is all in `backend/gateway/cmd/gateway/main.go` (redis vs memory
-  backend from `backendRedis` `:231-268`, `server.New` `:485`). Collaborators: `ClientConn`
+  backend from `backendRedis` `:290-327`, `server.New` `:576`). Collaborators: `ClientConn`
   (`server/connection.go:30`), `registry.RegistryService` (`registry/registry.go:77`),
   `session.SessionManager` (`session/manager.go:38`), and the seams
   `transfer.PartyMembership` (`transfer/party.go:37`), `transfer.DungeonAllocator`
   (`transfer/dungeon.go:46`), `registry.KindAllocator` (`registry/agones_allocator.go:105`).
 - **Storage seams:** `PlayerStore`, `SessionStore`, `ServerRegistry`, `DungeonIndex`,
-  `EventStream` in `backend/shared/storage/interfaces.go:99-188`. Two implementations each:
+  `EventStream` in `backend/shared/storage/interfaces.go:139-261`. Two implementations each:
   in-memory (`storage/memory.go`, also the gateway's `--backend=memory`) and Redis
   (`storage/redisstore/`). Compile-time assertions for the in-memory types (`MemoryPlayerStore` etc.) sit at
   `interfaces.go:17-22`.
-- **Nakama plugin:** a `-buildmode=plugin` `.so`; entry `InitModule` (`backend/nakama/main.go:25`)
+- **Nakama plugin:** a `-buildmode=plugin` `.so`; entry `InitModule` (`backend/nakama/main.go:47`)
   registers RPCs and hooks. Handlers are plain functions
   `(ctx, runtime.Logger, *sql.DB, runtime.NakamaModule, payload)` (e.g.
   `RewardKillsRPC`, `economy/reward_batch.go:136`), so per-plugin state lives in package-level singletons.
@@ -69,7 +69,7 @@ Repo `server`, used by `server-services` and `wire-contract`. Owns no module, co
 ## Idioms
 
 - **Errors:** wrap with `%w`; absence is `storage.ErrNotFound` tested with `errors.Is`
-  (`interfaces.go:11`, `isRetriable()` `gateway/registry/registry.go:234-238`, the watcher's
+  (`interfaces.go:11`, `isRetriable()` `gateway/registry/registry.go:268`, the watcher's
   `storage.ErrNotFound` check `registry/watcher.go:164`).
 - **Logging:** gateway and shared use `log/slog` (`slog.Logger` `server.go:49`, `shared/logger/logger.go`);
   the Nakama plugin uses the printf-style `runtime.Logger` it is handed - no slog there.

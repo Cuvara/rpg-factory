@@ -46,11 +46,11 @@ calling skill keeps validation and reporting.
 - **One world:** `World.DefaultGameObjectInjectionWorld`. Scene components reach it in `Update`
   and install once; teardown is `OnDestroy` in reverse install order
   (`HudWorldBridge.cs:51-105`; `DotsWorldBridge.Update` / `OnDestroy`: `DotsWorldBridge.cs:163-224,233-239`).
-- **ECS -> UI goes through a bridge system.** `HudStateSystem` (unmanaged `ISystem`, Simulation
-  group) writes a singleton only when it changed; `HudBridgeSystem` (managed, Presentation group)
-  derives the package's `EcsViewModelBridge` (a `SystemBase`, `UIToolkit/Runtime/Ecs/EcsViewModelBridge.cs:62`)
-  and pushes a struct snapshot to a presenter. `VisualElement` is never touched from `ISystem`, jobs,
-  Burst or a worker thread (`docs/UI-ARCHITECTURE.md` "Layers, and what each may know").
+- **ECS -> UI goes through a bridge system.** `HudStateSystem` (unmanaged `ISystem`, Simulation group) writes a
+  singleton only when it changed; `HudBridgeSystem` (managed, Presentation group) derives the package's
+  `EcsViewModelBridge` (`UIToolkit/Runtime/Ecs/EcsViewModelBridge.cs:62`) and pushes a snapshot to `HudSink`
+  (`Push`: `Assets/Scripts/UI/Hud/Ecs/HudSink.cs:33`), which writes `HudViewModel`; the bound `HudView` reacts. No
+  `VisualElement` from `ISystem`, jobs, Burst or a worker thread (`docs/UI-ARCHITECTURE.md` "Layers, and what each may know").
 - **Async is two types.** Nakama, session driver and UI asset loading use UniTask
   (`MainSessionDriver.cs`, `Nakama/NakamaSessionService.cs`, `Nakama/Social/PartyService.cs`,
   `UI/AddressableAssetLoader.cs`); the DOTS view seam is `System.Threading.Tasks.Task` because
@@ -67,12 +67,10 @@ calling skill keeps validation and reporting.
 - ECS code (system shape, Burst, jobs, ECB, scheduling, allocators): invoke `rpg-factory:unity-dots`.
   A world-lifetime singleton is created in `OnCreate` and removed in `OnDestroy` so a reinstall starts
   fresh (`HudStateSystem.cs:47-70`).
-- UI: View (UXML + bindings) / ViewModel (`BindableViewModel`, raises only on change) / Presenter (no
-  `VisualElement`); lists through the package adapters; every subscription disposed
-  (`references/ui-toolkit.md`).
-- VContainer lifetimes: Singleton in a root or scene scope for services; `Scoped` only for per-screen
-  presenters (one screen = one scope, `UIToolkit/Runtime/VContainer/ScreenFlowRegistration.cs:68,78`);
-  no Transient for stateful services.
+- UI is MVVM (`UIToolkit/Documentation~/MVVM.md`): a `BindableViewModel` without `VisualElement`, a `BaseBindableView<TViewModel>`
+  binding in `OnBind`, commands for actions, every binding released on unbind (`references/ui-toolkit.md`).
+- VContainer lifetimes: Singleton in a root or scene scope for services; `Scoped` only for per-screen ViewModels
+  (`RegisterScreen`: `UIToolkit/Runtime/VContainer/ScreenFlowRegistration.cs:73,85`); no Transient for stateful services.
 - Fire-and-forget at an entry point: `IStartable` + an owned `CancellationTokenSource` +
   `async UniTaskVoid RunAsync(...)` + `.Forget()`, cancelled in `Dispose`; not `IAsyncStartable`,
   whose return type depends on VContainer's UniTask define (`MainSessionDriver.cs:40-42,103-106,143-144`).
@@ -104,7 +102,7 @@ calling skill keeps validation and reporting.
   `EcsSessionInstallation.TryInstall` instead warns and `DotsWorldBridge` disables itself (`Assets/Scripts/DI/Dots/EcsSessionInstallation.cs:156-170`; its caller `TryInstall`: `DotsWorldBridge.cs:197-201`). Any
   teardown checks `World.IsCreated` first (`Assets/Scripts/DI/Dots/EcsSessionInstallation.cs:324`; `HudEcsBootstrap.Uninstall`:
   `HudEcsBootstrap.cs:52`).
-- **Sink before systems.** A sink left registered keeps Presenter -> ViewModel -> visual tree
+- **Sink before systems.** A sink left registered keeps ViewModel -> bound view -> visual tree
   alive (`HudWorldBridge` remarks and `OnDestroy`: `HudWorldBridge.cs:31-36,95-105`).
 - **WebGL:** no command line (`BackendCommandLine.SafeArgs` returns none and the `CUVARA_*` env
   fallback still works, `Assets/Scripts/Session/BackendCommandLine.cs:288-300`); no TLS pinning, the
