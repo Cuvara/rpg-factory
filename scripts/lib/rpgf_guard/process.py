@@ -5,8 +5,8 @@ import shlex
 from .shell import expand, prog, segments, substitution_text, tokenize
 
 PROCESS_TERMINATION_RULE = (
-    "Terminating processes by image name or command-line pattern kills unrelated user and agent processes. "
-    "Stop only PIDs you started (Start-Process -PassThru / $!)."
+    "rule kill-by-pattern: terminating processes by image name or command-line pattern kills unrelated user and "
+    "agent processes; stop only the PID you started (Start-Process -PassThru / $!)."
 )
 
 # Raw-text fallback: used only when the command cannot be parsed at all (never for a parsed command, so quoted
