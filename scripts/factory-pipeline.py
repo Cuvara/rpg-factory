@@ -88,6 +88,10 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
   board [--json] [--all]
         read-only board of recorded plan paths: run, phase counts, next action/owner, blockers, PR/CI and report age.
         Plans whose after-merge cleanup is CLEAN are hidden unless --all. No network commands.
+  sweep [--json] [--apply] [--remote] [--idle-minutes N] [--stale-hours H]
+        machine-wide, no plan: finished task-lead sessions, settled unreleased workers and stale `tail` followers
+        (lib/pipeline_sweep.py), from `orca terminal list`, `orca diagnostics memory`, the process table and the state
+        dir, each read once; no git. --apply closes, releases and stops only those; exit 1 while one is left.
   status <plan.json> --brief
         one line per task: id, phase, next owner and shortened action, then Context; excludes --json.
   dispatch ... [--grade light|standard|heavy] [--model ID] [--effort LEVEL] [--agent ID]   (every phase, and planner)
@@ -516,6 +520,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.append(os.path.join(HERE, "lib"))
 import fstate  # noqa: E402
 import pipeline_board  # noqa: E402
+import pipeline_sweep  # noqa: E402
 import pipeline_route as pr  # noqa: E402
 import model_policy  # noqa: E402
 import subagent_policy  # noqa: E402
@@ -3998,8 +4003,9 @@ def review_implementer(pipe, plan, task, subtask=None, item=None, disp=None):
     return pr.planned(pipe, item or task)[0], "planned routing"
 
 
-def uncovered_changes(plan, reg, task, sha, target, checking=(), cache=None):
-    """Memoize attribution only within this evaluation; verdicts may change before the next gate."""
+def uncovered_pair(plan, reg, task, sha, target, checking=(), cache=None):
+    """(files, failed) of _uncovered_changes, memoized only within this evaluation (verdicts may change before the
+    next gate); the one memo that uncovered_changes and lead_files_only share."""
     cache = {} if cache is None else cache
     # Only checked descendants can exclude a later covering task. Earlier ancestors
     # cannot affect this result; retaining them would repeat every path through a DAG.
@@ -4008,7 +4014,44 @@ def uncovered_changes(plan, reg, task, sha, target, checking=(), cache=None):
     key = (task["id"], task["repo"], tuple(task["paths"]), sha, target, blocked, task.get("_subtasks", ()))
     if key not in cache:
         cache[key] = _uncovered_changes(plan, reg, task, sha, target, checking, cache)
-    return list(cache[key])
+    files, failed = cache[key]
+    return list(files), failed
+
+
+def uncovered_changes(plan, reg, task, sha, target, checking=(), cache=None):
+    """Owned files changed since sha that no later task covers and that are not run lead files of the plan.
+
+    A run lead file (run_lead_files: the plan file, its report.md and backlog.md, docs/plans/backlog.md) is never task
+    work: the run lead commits it on the integration branch, so a change to only those files never makes a task review
+    or QA STALE, the way qa_covers_head already treats the integration QA. Any other owned path keeps the verdict STALE,
+    and so does a git error (_uncovered_changes fell back to the owned paths): nothing is dropped then (fail safe).
+    Every gate and status check goes through this function, so they cannot disagree."""
+    files, failed = uncovered_pair(plan, reg, task, sha, target, checking, cache)
+    if failed or not files:
+        return files
+    lead = run_lead_files(plan, repo_info(plan, reg, task["repo"])["path"])
+    return [f for f in files if norm_path(f) not in lead]
+
+
+def lead_files_only(plan, reg, task, sha, target, cache=None):
+    """Sorted run lead files that uncovered_changes dropped for this task since sha, when that is the only change
+    (the verdict stays valid only because of them); [] when git failed, when nothing was dropped or when another
+    file remains. The gate and status print it as a NOTE, so a kept verdict is never silent."""
+    files, failed = uncovered_pair(plan, reg, task, sha, target, cache=cache)
+    if failed or not files:
+        return []
+    lead = run_lead_files(plan, repo_info(plan, reg, task["repo"])["path"])
+    if any(norm_path(f) not in lead for f in files):
+        return []
+    return sorted(files)
+
+
+def lead_files_note(plan, reg, task, label, sha, target, cache=None):
+    """The NOTE `<label> at <sha10> covers HEAD: only run lead files changed since (<files>)`, or None."""
+    dropped = lead_files_only(plan, reg, task, sha, target, cache=cache)
+    if not dropped:
+        return None
+    return f"{label} at {sha[:10]} covers HEAD: only run lead files changed since ({', '.join(dropped)})"
 
 
 def stale_review_details(plan, reg, task, sha, target, changed):
@@ -4045,8 +4088,10 @@ def stale_review_details(plan, reg, task, sha, target, changed):
 
 
 def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
-    """Owned files changed since sha without current later-task review/QA coverage.
+    """(files, failed): owned files changed since sha without current later-task review/QA coverage.
 
+    failed is True when a git error made it fall back to owned paths (fail safe: the whole owned path set, or a
+    changed-files set widened to it); uncovered_changes then drops nothing. Run lead files are not filtered here.
     A first-parent topic merge attributes only its introduced side commits. Direct
     topic edits and conflict resolutions changed against every parent have no owner.
     A merge's own changes are files whose combined diff keeps a hunk, so a clean merge
@@ -4076,14 +4121,20 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
     """
     info = repo_info(plan, reg, task["repo"])
     path = info["path"]
+    failed = []
+    def fail():
+        return list(task["paths"]), True
+    def fallback():
+        failed.append(True)
+        return set(task["paths"])
     if not is_ancestor(path, sha, target):
-        return list(task["paths"])
+        return fail()
     if sha == target:
-        return []
+        return [], False
     by_id = {t["id"]: t for t in plan["tasks"]}
     def files(a, b):
         out, rc = git(path, "diff", "--name-only", a, b, "--", *specs(task["paths"]))
-        return set(out.splitlines()) if rc == 0 else set(task["paths"])
+        return set(out.splitlines()) if rc == 0 else fallback()
     def resolutions(c):
         out, rc = git(path, "diff-tree", "--cc", "-p", "--no-commit-id", "-r", c, "--", *specs(task["paths"]))
         if rc != 0:
@@ -4136,7 +4187,7 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
     bad = set()
     net_out, net_rc = git(path, "diff", "--name-only", sha, target, "--", *specs(task["paths"]))
     if net_rc == 0 and not (net_out or "").strip():
-        return []
+        return [], False
     net = set(net_out.splitlines()) if net_rc == 0 else None
     branches = default_branch_names(reg, info, task["repo"])
     default_tip = next((t for b in branches for r in ("remotes/origin", "heads")
@@ -4157,10 +4208,10 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
         return bool(default_tip) and (c in default_side or merges_default(c))
     chain, rc = git(path, "rev-list", "--first-parent", f"{sha}..{target}")
     if rc != 0:
-        return list(task["paths"])
+        return fail()
     topic_text, topic_rc = git(path, "rev-list", "--first-parent", target)
     if topic_rc != 0:
-        return list(task["paths"])
+        return fail()
     topic_chain = set((topic_text or "").splitlines())
     for merge in (chain or "").splitlines():
         if is_ancestor(path, merge, sha):
@@ -4168,15 +4219,15 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
         parent_text, rc = git(path, "show", "-s", "--format=%P", merge)
         parents = (parent_text or "").split()
         if rc != 0 or not parents:
-            return list(task["paths"])
+            return fail()
         if len(parents) > 1:
             evil = resolutions(merge)
             if evil is None:
-                return list(task["paths"])
+                return fail()
             bad.update(evil)
             introduced, rc = git(path, "rev-list", *parents[1:], "--not", parents[0])
             if rc != 0:
-                return list(task["paths"])
+                return fail()
             commits = [] if from_default(merge) else (introduced or "").splitlines()
         else:
             commits = [merge]
@@ -4187,19 +4238,19 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
                 continue
             parent_text, rc = git(path, "show", "-s", "--format=%P", commit)
             if rc != 0:
-                return list(task["paths"])
+                return fail()
             ps = (parent_text or "").split()
             if from_default(commit):
                 if is_ancestor(path, commit, default_tip):
                     continue
                 cc = resolutions(commit)
-                touched = cc if cc is not None else set(task["paths"])
+                touched = cc if cc is not None else fallback()
             elif len(ps) > 1 and (all(q in topic_chain for q in ps[1:])
                                   or (len(parents) > 1 and all(is_ancestor(path, q, parents[0]) for q in ps[1:]))):
                 cc = resolutions(commit)
-                touched = cc if cc is not None else set(task["paths"])
+                touched = cc if cc is not None else fallback()
             else:
-                touched = files(ps[0], commit) if ps else set(task["paths"])
+                touched = files(ps[0], commit) if ps else fallback()
             for f in touched:
                 covered = any(owns(s, f) and is_ancestor(path, start, commit)
                               and not is_ancestor(path, commit, start)
@@ -4220,7 +4271,7 @@ def _uncovered_changes(plan, reg, task, sha, target, checking, cache):
                     break
                 if not covered:
                     bad.add(f)
-    return sorted(bad if net is None else {f for f in bad if f in net})
+    return sorted(bad if net is None else {f for f in bad if f in net}), bool(failed) or net is None
 
 
 def fallback_matches(rec, agent):
@@ -5026,6 +5077,10 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
                     blockers.append(f"{t['id']}: QA ran on {tq['sha'][:10]}, which does not contain the reviewed commit {rv['sha'][:10]}")
                 elif moved:
                     blockers.append(f"{t['id']}: QA is STALE - owned paths changed after {tq['sha'][:10]}")
+                else:
+                    kept = lead_files_note(plan, reg, t, "QA", tq["sha"], heads[key], cache=coverage_cache)
+                    if kept:
+                        notes.append(f"{t['id']}: {kept}")
         # a stacked task (record of a dependency D in the same repo): its PASS must contain D's review PASS, and D is
         # integrated first (git merge --no-ff D, then the task)
         # (a record whose dependency was integrated before the task branch was cut is ignored: head = the task branch
@@ -5078,6 +5133,10 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
             details, _ = stale_review_details(plan, reg, t, rv["sha"], heads[key], changed[:5])
             blockers.append(f"{t['id']}: review is STALE - owned paths changed after {rv['sha'][:10]}: "
                             + details)
+        else:
+            kept = lead_files_note(plan, reg, t, "review", rv["sha"], heads[key], cache=coverage_cache)
+            if kept:
+                notes.append(f"{t['id']}: {kept}")
     if unverified and not blockers:
         notes.append("fast checks were not graded (--no-run-checks) for " + ", ".join(unverified) + ": no delivery")
     ready = not blockers and not unverified
@@ -6224,9 +6283,10 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
     if row["phase"] != "candidate" or not rv:
         return row, info
     review_target = topic_head if is_ancestor(path, rv["sha"], topic_head) else row["sha"]
-    changed = uncovered_changes(plan, reg, task, rv["sha"], review_target)
+    cache = {}  # one walk per (verdict sha, target): uncovered_changes and lead_files_note share it
+    changed = uncovered_changes(plan, reg, task, rv["sha"], review_target, cache=cache)
     if row["sha"] != review_target and not is_ancestor(path, row["sha"], rv["sha"]):
-        changed = sorted(set(changed) | set(uncovered_changes(plan, reg, task, rv["sha"], row["sha"])))
+        changed = sorted(set(changed) | set(uncovered_changes(plan, reg, task, rv["sha"], row["sha"], cache=cache)))
     if changed:
         details, attributed = stale_review_details(plan, reg, task, rv["sha"], review_target, changed[:5])
         message = f"review at {rv['sha'][:10]} is STALE: owned paths changed since"
@@ -6234,6 +6294,9 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
         row["stale"]["review"] = message + (": " + details if attributed else "")
         return row, info
     row["phase"] = "reviewed"
+    kept = lead_files_note(plan, reg, task, "review", rv["sha"], review_target, cache=cache)
+    if kept:
+        row["notes"].append(kept)
     if rv.get("state") != "PASS" or not is_ancestor(path, rv["sha"], topic_head):
         return row, info
     row["phase"] = "integrated"
@@ -6244,10 +6307,14 @@ def task_status(plan, reg, task, n_in_repo, lineage=None):
         qa = integration_qa
     if qa and qa.get("state") == "PASS" and is_ancestor(path, rv["sha"], qa["sha"]):
         row["phase"] = "qa"
-        if topic_head != qa["sha"] and uncovered_changes(plan, reg, task, qa["sha"], topic_head):
+        if topic_head != qa["sha"] and uncovered_changes(plan, reg, task, qa["sha"], topic_head, cache=cache):
             row["phase"] = "integrated"
             row["notes"].append(f"QA at {qa['sha'][:10]} is STALE: owned paths changed on {topic} since")
             row["stale"]["qa"] = f"QA at {qa['sha'][:10]} is STALE: owned paths changed on {topic} since"
+        elif topic_head != qa["sha"]:
+            kept = lead_files_note(plan, reg, task, "QA", qa["sha"], topic_head, cache=cache)
+            if kept:
+                row["notes"].append(kept)
     return row, info
 
 
@@ -6906,6 +6973,22 @@ def cmd_board(a, reg):
     helpers = SimpleNamespace(read_plan=read_plan, validate=validate, status=status, cleanup=cleanup,
                               verdict_dir=verdict_dir, report_addresses=report_addresses)
     return pipeline_board.print_board(reg, helpers, a.json, a.all)
+
+
+def non_negative(value):
+    try:
+        v = float(value)
+    except ValueError:
+        v = -1.0
+    if not v >= 0:
+        raise argparse.ArgumentTypeError(f"must be a number 0 or more: {value}")
+    return v
+
+
+def cmd_sweep(a, reg):
+    helpers = SimpleNamespace(process_table=process_table, orca_sessions=orca_sessions, orca_runs=orca_runs,
+                              session_lines=session_lines, safe_name=safe_name, run_id=run_id, _canon=_canon)
+    return pipeline_sweep.run(helpers, a.json, a.apply, a.remote, a.idle_minutes, a.stale_hours)
 
 
 def cmd_status(a, reg):
@@ -7818,6 +7901,12 @@ def main():
     bd = sub.add_parser("board", parents=[common], help="read-only board of recorded pipeline plans")
     bd.add_argument("--json", action="store_true")
     bd.add_argument("--all", action="store_true")
+    sw = sub.add_parser("sweep", parents=[common], help="machine-wide sweep of finished sessions, workers and followers")
+    sw.add_argument("--json", action="store_true")
+    sw.add_argument("--apply", action="store_true")
+    sw.add_argument("--remote", action="store_true")
+    sw.add_argument("--idle-minutes", type=non_negative, default=10.0, metavar="N")
+    sw.add_argument("--stale-hours", type=non_negative, default=2.0, metavar="H")
     c = sub.add_parser("cleanup", parents=[common])
     c.add_argument("plan")
     c.add_argument("--json", action="store_true")
@@ -7869,7 +7958,7 @@ def main():
     try:
         return {"agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
                 "dispatch": cmd_dispatch, "subplan": cmd_subplan, "verdict": cmd_verdict, "gate": cmd_gate, "cleanup": cmd_cleanup,
-                "status": cmd_status, "board": cmd_board, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
+                "status": cmd_status, "board": cmd_board, "sweep": cmd_sweep, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
                 "orca-wait": cmd_orca_wait, "routing": cmd_routing, "context": cmd_context, "cost": cmd_cost}[a.cmd](a, reg)
     finally:
         _GIT_MEMO_ON = False

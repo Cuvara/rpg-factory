@@ -49,9 +49,10 @@ A suite runs when one of these holds (anything unsure runs):
   - a global input changed (GLOBAL: registry, hooks, manifests) - every suite runs;
   - a runner or selector change runs its explicitly mapped suites;
   - a change to scripts/factory-pipeline.py, scripts/lib/pipeline_route.py, scripts/lib/pipeline_integrate.py,
-    scripts/lib/pipeline_board.py or
+    scripts/lib/pipeline_board.py, scripts/lib/pipeline_sweep.py or
     scripts/lib/english.py (PIPELINE_SUITES)
-    runs its mapped suites (two for the pipeline files; english-only, file-guard, git-guard for english.py) and a
+    runs its mapped suites (two for the pipeline files, plus pipeline-sweep for factory-pipeline.py and
+    pipeline_sweep.py; english-only, file-guard, git-guard for english.py) and a
     suite that itself names the file (exact path in its text or an EXTRA pattern), not the ~19 suites its import
     closure reaches; only selection is narrowed, hashes (suite reuse) keep the conservative closure;
   - a change to scripts/lib/workspace.sh (CALLER_SUITES) runs the suites that are one of its direct callers, or name it
@@ -135,8 +136,9 @@ DIRECT_SUITES = {
 # scripts that ~19 suites reach through the import closure but only these suites test: selection stops at the mapped
 # suites and the suites that name the file; the reuse hashes (hashes) still use the conservative closure
 PIPELINE_SUITES = {
-    "scripts/factory-pipeline.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
+    "scripts/factory-pipeline.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh", "tests/pipeline-sweep.test.sh"},
     "scripts/lib/pipeline_board.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
+    "scripts/lib/pipeline_sweep.py": {"tests/pipeline-sweep.test.sh", "tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
     "scripts/lib/pipeline_route.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
     "scripts/lib/pipeline_integrate.py": {"tests/pipeline.test.sh", "tests/delivery-generic.test.sh"},
     # shared English-only detection: the check (global, scripts/checks/english-only.py) and the guards import it

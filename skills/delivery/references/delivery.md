@@ -150,7 +150,8 @@ A dependent task with exactly one in-flight dependency starts from that dependen
 
 **Same-repo tasks that share owned paths.** The later task's commits in a shared file make the earlier task's review
 STALE unless the later task's review covers them (`status` and `gate` name it); the remedy is a delta review of the
-earlier task at the integration HEAD, whose verdict note names the later task.
+earlier task at the integration HEAD, whose verdict note names the later task. Changes to run lead files (the plan
+file, its `report.md` and `backlog.md`) never make a verdict STALE; `gate` and `status` print a NOTE instead.
 
 ## 5. Orca (preferred coordinator when available)
 
@@ -243,7 +244,7 @@ A task is done when integrated with its review and QA recorded; the run, when th
   candidate is released at once.
 - **Releasing a session does not stop its test processes** (Windows): a worker stops its own test process tree
   first; the lead stops leftovers whose cwd is the task worktree. Never kill a process the run did not start: name it
-  to the user. A leftover `codex` CLI keeps the directory busy (`orca worktree rm` fails): remove it only
+  to the user (one exception: Machine sweep). A leftover `codex` CLI keeps the directory busy (`orca worktree rm` fails): remove it only
   with no unreleased worker in the Run, no Orca terminal on the worktree and every released CLI exited.
 - **The run lead polls, never trusts messages alone:** on each wake and timer it reads
   `factory-pipeline.py status <plan> --brief` (per task: last lead report, integrated, READY_FOR_PR) and runs
@@ -255,6 +256,9 @@ A task is done when integrated with its review and QA recorded; the run, when th
   `dispatch <plan> --task <id> --phase lead --resume`; the spec names the previous lead report, the newest subtask
   reports and the uncommitted paths. It never resets, cleans, stashes or discards them: it attributes each to a
   subtask, reviews and commits it with explicit paths, or hands it to a fresh implementation session.
+- **Machine sweep.** The run lead runs `factory-pipeline.py sweep` after each task integration and before its final
+  report; the owner may run `sweep --apply` any time. Exception to the no-kill rule (owner, 2026-12-25): `--apply` stops
+  stale `tail` followers by PID and closes sessions of integrated tasks; the rule holds for all else.
 - **Task leads save context:** they hand long diffs, logs and test output to workers or scouts and keep only the
   conclusions.
 - **Handoff.** At HANDOFF in its `Context:` line, the run lead records `report --task run-lead` with its state and is

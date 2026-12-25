@@ -49,6 +49,9 @@ Reason: parallel pilots in separate worktrees shared one low-memory machine, and
   marker and the end of the log, and stops the run by its PID when the process is still alive 2 minutes after the
   work is done. Reason: a Unity 6000.6.9f1 batchmode run finished its work (log ends with `Cleanup mono`) but hung at
   exit for 6 h while its worker waited. Stop only the PID you started.
+- **Find leftovers machine-wide with `factory-pipeline.py sweep`.** It reports idle sessions of integrated tasks, unreleased
+  workers, stale `tail -f` followers and memory per plan; `sweep --apply` acts only on the proven ones
+  (`docs/pipeline-cli.md` "sweep").
 
 ## Registry repos and the plugin checkout (delivery.md section 10)
 

@@ -612,8 +612,16 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   owned paths) exceeds the XS rule (a non-prose path, files, changed lines, a contract or generated path).
 - The integration QA (or the tier XS lead QA) stays current after a later commit when its SHA is an ancestor of the
   integration HEAD and every file changed between them is a run lead file (the plan file, its `report.md` and the
-  `backlog.md` beside it); the gate then prints a NOTE instead of rerunning the workspace QA. Any other changed file,
-  a QA SHA that is not an ancestor or a failing git command keeps the `QA is STALE` blocker (fail safe).
+  `backlog.md` beside it, and `docs/plans/backlog.md`); the gate then prints a NOTE instead of rerunning the workspace
+  QA. Any other changed file, a QA SHA that is not an ancestor or a failing git command keeps the `QA is STALE`
+  blocker (fail safe).
+- A task's review and QA follow the same run lead file rule. A task verdict is STALE when its owned paths changed
+  after the verdict SHA (`review is STALE - owned paths changed after`, `QA is STALE - owned paths changed after`),
+  but every changed file that is a run lead file is ignored. A commit that changes only run lead files never makes a
+  task review or task QA STALE. The gate prints one NOTE per kept verdict, never silently:
+  `<task>: review at <sha> covers HEAD: only run lead files changed since (<files>)`, or `QA at <sha>` for a QA
+  verdict. A change to any other owned path, or a failing git command, keeps the STALE blocker (fail safe). `gate`
+  and `status` use one shared helper, so they never disagree.
 - The gate checks the run lead files present on the integration branch with the machine-path rule of
   `scripts/lib/plan_paths.py` (the same rule as the portable-plans case of `tests/parallel-policy.test.sh`) and lists
   a blocker naming each file that holds machine-specific path text, so it is caught before the PR, not by CI.
@@ -836,6 +844,54 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   `age_seconds`, `cleanup` (`CLEAN` or `LEFTOVER`), `valid` and `error`.
 - Exit 0 always, also with no plan (`Board: 0 plan(s)`) or an invalid one.
 
+## sweep
+
+`factory-pipeline.py sweep [--json] [--apply] [--remote] [--idle-minutes N] [--stale-hours H]` finds what is no longer in
+use across the whole machine (`scripts/lib/pipeline_sweep.py`) and, with `--apply`, removes the proven leftovers. It takes
+no plan argument. It runs no git command and no per-plan `status` or `cleanup`; each source is read once, so it stays
+fast under load. Run leads run it after each task integration and before the final report (delivery.md section 8); the
+owner may run `sweep --apply` at any time.
+
+Sources (an unreadable one is `NOT_AVAILABLE` for the findings that need it, never an error and never a finding):
+
+- `orca terminal list --json`: handle, `ptyId`, title, worktree path, verdict, last output time.
+- `orca diagnostics memory --json`: host total and available memory; per session (`sessionId` equal to the terminal
+  `ptyId`) the session root pid and its memory.
+- The process table (`process_table()`, `RPG_FACTORY_PROCESS_TABLE` in tests).
+- The Factory state dir `<state dir>/pipeline/<plan>/`: `plan-path`, `specs/`, `<task>__integrated.json`,
+  `<task>__lead-report.json`, `run-lead__lead-report.json` and `integration_<repo>__lead-report.json`.
+
+Mapping. A terminal is a Factory session when an agent process below its session root pid (parent chain in the process
+table) has a command line that names a spec file `<state dir>/pipeline/<plan>/specs/<task>-lead-<hash>.md` (task lead),
+`.../specs/run-lead-run-lead-<hash>.md` (run lead) or an Orca dispatch (`orca orchestration brief --dispatch <ctx id>`, a
+worker); the spec pointer arrives as an argument of the agent's launch command. An agent process is one whose process
+name or argv[0] basename (without `.exe`, `.cmd`, `.js`) is `claude` or `codex`, or `node` running a claude or codex CLI
+script (`@anthropic-ai/claude-code`, `@openai/codex`). Any other process that names a spec (a `cat` of it, a shell) maps
+nothing. A terminal that maps to nothing (an owner chat, a plain shell) is never a finding and never acted on.
+
+Findings, each with its evidence and action:
+
+| Class | Evidence | Action |
+| --- | --- | --- |
+| `SESSION` (task lead done) | a live task-lead terminal whose task has `<task>__integrated.json` and a lead report, and whose output is older than `--idle-minutes` (default 10; only a guard that skips a busy session, never the proof) | `orca terminal close --terminal <handle>` |
+| `SESSION` (run lead done), only with `--remote` | a live run-lead terminal of a plan where every repo of the plan's tasks (plan file read as JSON through `plan-path`) has an `integration_<repo>__lead-report.json` that says the integration is ready (`state` PASS, or without a state a summary starting with `PASS` or `READY_FOR_PR`) and names a PR URL in its summary (the first one), and `gh pr view <url> --json state` says `MERGED` for all (one `gh` call per PR, only for plans with a live run-lead terminal; a `gh` failure is `NOT_AVAILABLE`); a missing or `BLOCKED` report, an unreadable plan file or a plan with no tasks means not done (`INFO`); same idle guard | `orca terminal close --terminal <handle>` |
+| `WORKER` | a settled Orca worker, not released, in a Run (task `orca_run`) of a plan with at least one live mapped session (plan file read as JSON through `plan-path`: no validation, no git) | `orca orchestration worker-release --dispatch <id>` |
+| `FOLLOWER` | a `tail` process with `-f`, `-F` or `--follow` that started more than `--stale-hours` (default 2) ago and whose every followed file is missing or was last modified more than `--stale-hours` ago; paths in Windows, MSYS (`/c/x`) and WSL (`/mnt/c/x`) spelling | stop exactly that PID |
+| `INFO` | never acted on: terminals Orca reports as exited (count and the `orca terminal close` form); run-lead terminals without `--remote` (with the age of the last run-lead report); a summary of host memory total and available, live agent sessions, and memory and session count per plan (mapped Orca worker sessions under `workers`, unmapped sessions under `other`), largest first | none |
+
+`--apply` runs the actions of `SESSION`, `WORKER` and `FOLLOWER` findings and prints one result line per action, `DONE`
+or `FAILED <reason>`. Before it stops a `FOLLOWER` it reads the process table again and stops the PID only when pid, name,
+command line and start time are unchanged (PID reuse). It stops by PID only (Windows `taskkill /PID <pid> /F`, elsewhere
+SIGTERM), never by name or pattern, and never a process outside the follower class. Without `--apply` the verb writes
+nothing and stops nothing: it prints the commands of `SESSION` and `WORKER` findings and names the `FOLLOWER` PIDs.
+
+- Exit 0 when no `SESSION`, `WORKER` or `FOLLOWER` finding is left, 1 otherwise, 2 for a usage error.
+- `--json` prints `{"schema": "rpg-factory.pipeline-sweep/1", "host": {...}, "plans": [...], "findings": [...]}`; each
+  finding has `class`, `evidence`, `action` and, with `--apply`, `result`. Each `plans` row is `{plan, sessions, memory}`;
+  `plan` is a plan id, `workers` (mapped Orca worker sessions) or `other` (unmapped sessions).
+- Never touched: a terminal that maps to no Factory session, any process outside the follower class, git, any repository,
+  and per-plan `status` and `cleanup` state. delivery.md section 8 keeps the no-kill rule for everything else.
+
 ## status and cleanup
 
 - `status plan.json` re-derives where the plan stands (a pending task's next command is its `--phase lead`
@@ -847,6 +903,11 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   in "board", including waits and `- none` without a command or notes), then the `Context:` line, and nothing else
   (no model, widening, note or report lines). Run leads poll it instead of the full text. `--brief --json` is a usage
   error (exit 2) and `--json` is unchanged. An invalid plan prints `INVALID <first error>` before the Context line and exits 1.
+- `status` ignores run lead files (the plan file, its `report.md` and the `backlog.md` beside it, and
+  `docs/plans/backlog.md`) when it decides whether a task review or QA is STALE, exactly as `gate` does (see "gate"):
+  a commit that changes only run lead files keeps the verdict current and `status` prints the note
+  `<task>: review at <sha> covers HEAD: only run lead files changed since (<files>)` (or `QA at <sha>`). Any other
+  owned-path change, or a failing git command, keeps the verdict STALE.
 - `integrated` is derived from git (the task branch is contained in the topic). The `<task>__integrated.json` record that `integrate` writes is informational: `status` never reads it.
 - `stuck?: session <handle> still shows its start prompt after a nudge at <time>: relaunch the session` on a task row:
   the latest `nudge` record still shows the unsubmitted prompt and the task made no progress since (`nudge`).
