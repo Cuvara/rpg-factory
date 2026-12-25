@@ -1,0 +1,54 @@
+{
+  "schema": "rpg-factory.pipeline-plan/1",
+  "id": "machine-sweep",
+  "title": "feat(pipeline): machine-wide sweep of finished agent sessions and stale helper processes",
+  "goal": "Owner request 2026-12-25: the PC was at 80% memory (orca-terminal-host tree about 16 GB: 44 claude.exe, 61 node.exe, 106 bash.exe) while about 12 plans ran in parallel, and nothing in the plugin finds what is no longer in use across plans. A manual check found: two task-lead sessions of plan s15-mvp-gaps still alive 19 h after their tasks were integrated and all PRs merged, a run-lead session idle 6 h after READY_FOR_PR, and 13 `tail -f` processes 12-20 h old that followed logs of finished plans. `cleanup <plan>` only covers one plan, needs git and the plan file, takes over a minute per plan under load, and never acts. Add one fast machine-wide verb that reports these leftovers with the memory each plan uses and, on request, removes the proven ones. Owner rules: English only; changelog.d fragment; docs updated before done; never touch the main rpg-factory checkout (work in worktrees); implementers run no suites; Codex is OFF, run every step on Claude; the machine is low on memory, so keep sessions few and run suites with -j 1.",
+  "tier": "M",
+  "topic": "feat/pipeline/machine-sweep",
+  "deliver": "pr",
+  "repos": {
+    "plugin": {
+      "path": "../../..",
+      "base": "main"
+    }
+  },
+  "tasks": [
+    {
+      "id": "sweep-verb",
+      "repo": "plugin",
+      "kind": "code",
+      "grade": "standard",
+      "grade_reason": "New pipeline verb that can close agent sessions and stop processes; every action must be proven safe and stay fail safe.",
+      "objective": "Add the verb `factory-pipeline.py sweep [--json] [--apply] [--remote] [--idle-minutes N] [--stale-hours H]`. Put the logic in a new module scripts/lib/pipeline_sweep.py (the pattern of scripts/lib/pipeline_board.py: the pipeline script passes its helpers; factory-pipeline.py gains only the parser entry and a thin cmd_sweep) so the line budget of factory-pipeline.py holds.\n\nScope: machine-wide, no plan argument. It must be fast under load: no git command, no per-plan `status` or `cleanup` call. Each source is read once: (1) `orca terminal list --json` (handle, ptyId, title, worktreePath, verdict, lastOutputAt); (2) `orca diagnostics memory --json` (result.host totalMemory/availableMemory; result.worktrees[].sessions[] with sessionId equal to the terminal ptyId, the session root pid and its memory); (3) the existing process_table(); (4) the Factory state dir `<persistent state>/pipeline/<plan>/` (plan-path, specs/, `<task>__integrated.json`, `<task>__lead-report.json`, `run-lead__lead-report.json`, `integration_<repo>__lead-report.json`). Any source that cannot be read is NOT_AVAILABLE for the findings that need it, never an error and never a finding.\n\nMapping: a terminal is a Factory session when a process below its session root pid (process table, parent chain) has a command line that names a spec file `<state dir>/pipeline/<plan>/specs/<task>-lead-<hash>.md` (task lead), `.../specs/run-lead-run-lead-<hash>.md` (run lead) or an Orca dispatch (`orca orchestration brief --dispatch <ctx id>`, a worker). Check the real spec file names that dispatch writes before fixing the patterns. A terminal that maps to nothing (an owner chat, a shell) is never a finding and never acted on.\n\nFindings, each with the evidence that proves it:\n- SESSION (task lead done): a live task-lead terminal whose task has `<task>__integrated.json` and a lead report, and whose terminal output is older than --idle-minutes (default 10; the idle time is only a guard that skips a busy session, never the proof). Action: `orca terminal close --terminal <handle>`.\n- SESSION (run lead done), only with --remote: a live run-lead terminal of a plan whose every `integration_<repo>__lead-report.json` names a PR URL and `gh pr view <url> --json state` says MERGED for all of them (one gh call per PR, only for plans with a live run-lead terminal; a gh failure is NOT_AVAILABLE). Without --remote a run-lead terminal is an INFO line with the age of its last run-lead report. Same idle guard and action.\n- WORKER: settled Orca workers that are not released, through the existing orca_sessions(), for the Runs (task `orca_run`) of the plans that have at least one live mapped session; read the plan file through plan-path as JSON only (no validation, no git). Action: the existing `orca orchestration worker-release --dispatch <id>` command.\n- FOLLOWER: a `tail` process with `-f`, `-F` or `--follow` that started more than --stale-hours ago (default 2) and whose every followed file is missing or was last modified more than --stale-hours ago. Paths arrive in Windows, MSYS (/c/x) and WSL (/mnt/c/x) spellings. Action: stop exactly that PID.\n- INFO, never acted on: terminals Orca reports as exited (count and the `orca terminal close` form), run-lead terminals without --remote, and a summary: host memory total and available, the number of live agent sessions, and the memory and session count per plan (unmapped sessions under `other`), largest first.\n\n`--apply` runs the actions of SESSION, WORKER and FOLLOWER findings and prints one result line per action (DONE or FAILED with the reason). Before it stops a FOLLOWER it reads the process table again and stops the PID only when pid, name, command line and start time are unchanged (PID reuse); it stops by PID only (Windows: `taskkill /PID <pid> /F` or the PowerShell equivalent; elsewhere SIGTERM), never by name or pattern, and never a process outside the FOLLOWER class. Without --apply the verb writes nothing and stops nothing: it prints the commands for SESSION and WORKER findings and names FOLLOWER PIDs. Exit 0 when no SESSION, WORKER or FOLLOWER finding is left, 1 otherwise. `--json` prints schema `rpg-factory.pipeline-sweep/1` (host, plans, findings with class, evidence, action and, with --apply, result).\n\nTests: a new suite tests/pipeline-sweep.test.sh in the style of tests/pipeline.test.sh (fake `orca` and `gh` on PATH, RPG_FACTORY_PROCESS_TABLE fixture, RPG_FACTORY_STATE_DIR temp dir; never a real process or terminal). Cases at least: an integrated task's idle lead terminal is a SESSION finding with its close command; the same terminal with recent output is skipped; a lead terminal of a task that is not integrated is never a finding; an unmapped terminal (owner chat) is never a finding and never closed under --apply; run lead INFO without --remote, SESSION with --remote when every PR is MERGED, not when one is OPEN, NOT_AVAILABLE when gh fails; a stale follower is found in each path spelling, a follower of a recently modified file is not, a `tail -20` (no follow) is not; --apply calls close/release/stop exactly for the findings (assert the fake orca's argv log and the stop call through a test seam, never a real kill), and skips a FOLLOWER whose PID now shows another command; every source failing gives NOT_AVAILABLE and exit 0 with no finding; --json schema and exit codes. Register the suite wherever suites are listed (tests/README.md, tests/ci-windows-suites.txt, the affected-test map) so run-all and CI find it.\n\nAlso: add `sweep` to PIPELINE_VERBS in scripts/factory-cmd.py, its help entry, the argument-hint of commands/pipeline.md, and the matching case in tests/commands.test.sh, so `/rpg-factory:pipeline sweep` works.\n\nDocs: a `sweep` section in docs/pipeline-cli.md (sources, findings, evidence, actions, exit codes, what it never touches); scripts/README.md verb list; skills/delivery/references/delivery.md section 8: the run lead runs `sweep` after each task integration and before its final report, and the owner may run `sweep --apply` at any time; where section 8 says a run never stops a process, state the one exception (owner decision 2026-12-25: `sweep --apply` stops stale followers by PID and closes sessions of integrated tasks) and keep the rule for everything else; skills/factory-core/references/parallel-work.md 'Machine resource rules' one line pointing at the verb; one operating lesson in .claude/CLAUDE.md with its reason (the figures in this plan's goal). Add a changelog.d fragment (### Added).",
+      "paths": [
+        "scripts/factory-pipeline.py",
+        "scripts/lib/pipeline_sweep.py",
+        "scripts/factory-cmd.py",
+        "scripts/README.md",
+        "commands/pipeline.md",
+        "tests/pipeline-sweep.test.sh",
+        "tests/commands.test.sh",
+        "tests/README.md",
+        "tests/ci-windows-suites.txt",
+        "tests/affected.py",
+        "tests/fixtures/",
+        "docs/pipeline-cli.md",
+        "skills/delivery/",
+        "skills/factory-core/references/parallel-work.md",
+        ".claude/CLAUDE.md",
+        "changelog.d/"
+      ],
+      "checks": [
+        "tests/pipeline-sweep.test.sh",
+        "tests/commands.test.sh",
+        "python3 -B scripts/changelog.py check"
+      ],
+      "acceptance": [
+        "`sweep` without --apply changes nothing and reports SESSION, WORKER and FOLLOWER findings with evidence and commands, plus host memory and memory per plan; it runs no git command and no per-plan status or cleanup",
+        "`sweep --apply` closes only terminals of integrated task leads (and, with --remote, run leads whose PRs are all merged), releases only settled workers, and stops only stale `tail` followers by PID after re-checking the process identity; an unmapped terminal or any other process is never touched",
+        "An unreadable source is NOT_AVAILABLE, never a finding or a crash; exit 0 with no actionable finding, 1 otherwise; --json follows rpg-factory.pipeline-sweep/1",
+        "tests/pipeline-sweep.test.sh and tests/commands.test.sh pass with their counts reported; docs, delivery.md section 8, the CLAUDE.md lesson and the changelog.d fragment are in"
+      ]
+    }
+  ]
+}
