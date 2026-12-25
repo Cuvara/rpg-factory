@@ -4544,6 +4544,18 @@ def cmd_verdict(a, reg):
                 rec["fallback"], rec["fallback_from"] = earlier
                 print(f"factory-pipeline: delta review of {a.task} at {full[:10]} keeps the dispatch-recorded fallback of "
                       f"its review at {earlier[1][:10]}", file=sys.stderr)
+        if "fallback" not in rec and a.fallback is None and a.by == impl:
+            # no dispatch, --fallback or earlier review recorded a fallback: the plan's own routing still knows when the
+            # paired reviewer cannot run (agents --down, RPG_FACTORY_AGENTS, a missing binary). Record that, so a same-model
+            # review by the implementer is not a blocker only because the task lead left --fallback out.
+            want = pr.paired(pipe, task, impl)
+            state = pr.available(pipe, plan).get(want) if want != impl else None
+            if state is not None and not state.get("available"):
+                why = f"{want} unavailable per plan routing ({state.get('why') or 'no reason recorded'})"
+                rec["fallback"] = f"{want} unavailable"
+                rec["fallback_source"] = "plan routing"
+                rec["note"] = f"{rec['note']}; {why}" if rec.get("note") else why
+                print(f"factory-pipeline: review of {a.task} by {a.by} recorded as a fallback: {why}", file=sys.stderr)
     for k in ("model", "effort"):  # what the session ran with (optional), so reports show it
         if getattr(a, k, None):
             rec[k] = getattr(a, k)

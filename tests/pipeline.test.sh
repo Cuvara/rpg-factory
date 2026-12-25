@@ -4771,10 +4771,11 @@ expect "refused fallback leaves paired evidence intact" 0 "^Gate: READY_FOR_PR" 
 expect "mark codex down after its implementation was reviewed" 0 "MODEL_UNAVAILABLE" agents "$G" --down codex --reason 401
 expect "cross-model review survives implementer becoming unavailable" 0 "^Gate: READY_FOR_PR" gate "$G"
 expect "clear codex runtime failure" 0 "codex: available" agents "$G" --up codex
-# a fallback is stamped only from the review dispatch of that candidate, never from availability at verdict time
+# a fallback is stamped from the review dispatch of that candidate; with no dispatch and no --fallback it comes from the
+# plan's own routing (the paired reviewer unavailable for the plan now), recorded with its source and reason
 RPG_FACTORY_AGENTS=claude v --task c1 --phase review --sha "$C1" --by claude --state PASS
-if ! grep -q '"fallback"' "$VD/c1__review__${C1:0:12}__claude.json"; then pass=$((pass + 1)); echo "PASS  single claude verdict without a fallback review dispatch stamps no fallback"
-else fail=$((fail + 1)); echo "FAIL  single claude verdict without a fallback review dispatch stamps no fallback"; fi
+if jq -e '.fallback == "codex unavailable" and .fallback_source == "plan routing" and (.note | contains("codex unavailable per plan routing"))' "$VD/c1__review__${C1:0:12}__claude.json" >/dev/null; then pass=$((pass + 1)); echo "PASS  single claude verdict without a fallback review dispatch stamps the plan-routing fallback"
+else fail=$((fail + 1)); echo "FAIL  single claude verdict without a fallback review dispatch stamps the plan-routing fallback"; cat "$VD/c1__review__${C1:0:12}__claude.json"; fi
 # dr <task> <sha>: dispatch the review (records the reviewer and any fallback); gw joins a temporary task worktree
 dr() {
   if [ "$1" = gw ]; then gi "$S" worktree add -q -b feat/core/demo-gw "$TMP/gate-gw" "$2"; fi
@@ -6901,7 +6902,8 @@ RPG_FACTORY_AGENTS=claude refute "no record: a claude review of the planned code
 RPG_FACTORY_AGENTS=claude expect "claude-only QA of the recorded claude implementation is SAME_MODEL" 0 "^model: k qa -> claude claude-sonnet-5-5 high \(step qa: SAME_MODEL \(fallback: codex unavailable\); codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$RP" --task k --phase qa --sha "$RS" --runner print
 # verdict stamps a fallback only from this candidate's review dispatch and only for its reviewer
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS >/dev/null
-expect "claude-only verdict with no fallback review dispatch: still NOT_READY" 1 "BLOCKER k: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
+expect "claude-only verdict with no fallback review dispatch: the plan routing makes it an accepted fallback note" 1 "NOTE    k: SAME_MODEL \(fallback: codex unavailable\); note: codex unavailable per plan routing" gate "$RP" --no-run-checks
+refute "claude-only verdict with no fallback review dispatch: no cross-model blocker for k" "BLOCKER k: reviewed by claude" gate "$RP" --no-run-checks
 RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of the claude implementation is a SAME_MODEL fallback" 0 "^model: k review -> claude claude-opus-5-5 high \(step review: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$RP" --task k --phase review --sha "$RS" --runner orca
 if jq -e '.agent == "claude" and .implementer == "claude" and .fallback == "codex"' "$RVD/k__reviewer__${RS:0:12}.model.json" >/dev/null
 then pass=$((pass + 1)); echo "PASS  the SAME_MODEL review dispatch records the unavailable family as the reviewer's fallback"
@@ -6912,13 +6914,24 @@ else fail=$((fail + 1)); echo "FAIL  a verdict by another model than the dispatc
 expect "the dispatched fallback reviewer's verdict is stamped (both models back)" 0 "recorded review PASS for k" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS
 expect "gate accepts the dispatched fallback" 1 "NOTE    k: SAME_MODEL \(fallback: codex unavailable\)" gate "$RP" --no-run-checks
 gi "$R" commit -q --allow-empty -m "chore: next"; RS2=$(git -C "$R" rev-parse HEAD)
-# a first review of a task (q) with no review dispatch record at its SHA stamps no fallback and still blocks; --implementer
-# names the claude implementation a claude-only session made
-RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude >/dev/null
+# a first review of a task (q) with no review dispatch record at its SHA and codex available stamps no fallback and still
+# blocks; --implementer names the claude implementation a claude-only session made
+python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude >/dev/null
 QK="$RVD/q__review__${RS2:0:12}__claude.json"
-if [ -f "$QK" ] && ! grep -q '"fallback": "' "$QK"; then pass=$((pass + 1)); echo "PASS  a first review without a dispatch record stamps no fallback"
-else fail=$((fail + 1)); echo "FAIL  a first review without a dispatch record stamps no fallback"; fi
-expect "a first review without a dispatch record still blocks" 1 "BLOCKER q: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
+if [ -f "$QK" ] && ! grep -q '"fallback' "$QK"; then pass=$((pass + 1)); echo "PASS  a first review without a dispatch record and with codex available stamps no fallback"
+else fail=$((fail + 1)); echo "FAIL  a first review without a dispatch record and with codex available stamps no fallback"; fi
+expect "a first review without a dispatch record and with codex available still blocks" 1 "BLOCKER q: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
+# the same review while codex is down for the plan: recorded from the plan routing, the explicit --note kept and extended
+RPG_FACTORY_AGENTS=claude expect "claude-only first review of q without a dispatch record is recorded" 0 "recorded review PASS for q" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude --note 'lead review'
+refute "claude-only first review of q: no cross-model blocker" "BLOCKER q: reviewed by claude" gate "$RP" --no-run-checks
+expect "claude-only first review of q: the gate note shows the fallback, the explicit note and the routing reason" 1 "NOTE    q: SAME_MODEL \(fallback: codex unavailable\); note: lead review; codex unavailable per plan routing" gate "$RP" --no-run-checks
+if jq -e '.fallback == "codex unavailable" and .fallback_source == "plan routing" and (.note | startswith("lead review; "))' "$QK" >/dev/null; then pass=$((pass + 1)); echo "PASS  the plan-routing fallback keeps the explicit --note and records its source"
+else fail=$((fail + 1)); echo "FAIL  the plan-routing fallback keeps the explicit --note and records its source"; cat "$QK"; fi
+# codex marked down for the plan (agents --down) works the same while the environment still lists it
+python3 -B "$P" agents "$RP" --down codex --reason "401 revoked" >/dev/null
+expect "codex marked down: a claude review of q is recorded from the plan routing" 0 "factory-pipeline: review of q by claude recorded as a fallback: codex unavailable per plan routing \(MODEL_UNAVAILABLE: 401 revoked\)" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude
+refute "codex marked down: no cross-model blocker for q" "BLOCKER q: reviewed by claude" gate "$RP" --no-run-checks
+python3 -B "$P" agents "$RP" --up codex >/dev/null
 # a delta review: a later SHA of an already reviewed task keeps the fallback its earlier review's dispatch recorded
 RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of k at the next candidate is a SAME_MODEL fallback" 0 "^model: k review -> claude claude-opus-5-5 high \(step review: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$RP" --task k --phase review --sha "$RS2" --runner orca
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS2" --by claude --state PASS >/dev/null
@@ -6951,7 +6964,7 @@ RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task q --phase review 
 QS="$RVD/q__review__${SS:0:12}__claude.json"
 if [ -f "$QS" ] && grep -q '"fallback": "' "$QS"; then pass=$((pass + 1)); echo "PASS  the side-line fallback review of q is stamped"
 else fail=$((fail + 1)); echo "FAIL  the side-line fallback review of q is stamped"; fi
-RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS5" --by claude --state PASS >/dev/null
+python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS5" --by claude --state PASS >/dev/null
 QN="$RVD/q__review__${RS5:0:12}__claude.json"
 if [ -f "$QN" ] && ! grep -q '"fallback' "$QN"; then pass=$((pass + 1)); echo "PASS  an earlier fallback review that is not an ancestor of the new SHA is not inherited"
 else fail=$((fail + 1)); echo "FAIL  an earlier fallback review that is not an ancestor of the new SHA is not inherited"; fi

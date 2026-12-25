@@ -313,8 +313,8 @@ available and in scope. Its role picks the step; "Prefers" only moves an agent f
 - **Availability never stops a task.** An agent needs its bin on PATH, Codex also one auth source (`RPG_FACTORY_AGENTS`
   overrides; pipeline-cli.md "agents"); a runtime MODEL_UNAVAILABLE holds for the run (`agents --down <agent>`).
   A step falls to its chain's next entry; review and QA avoid the implementer's family and run on it, as
-  `SAME_MODEL (fallback: <model> unavailable)`, only when it alone is up; no command fails because a model is
-  missing.
+  `SAME_MODEL (fallback: <model> unavailable)`, only when it alone is up (`verdict` records that fallback itself from the
+  plan's availability when the review has no dispatch record); no command fails because a model is missing.
 - **Recorded implementer.** Review, QA and the gate pair against the family `dispatch --phase implement` recorded.
 
 <!-- policy:single-verify -->

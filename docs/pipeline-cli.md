@@ -557,20 +557,27 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
 
 ## Fallback reviews
 
-- `verdict` stamps `SAME_MODEL (fallback: <model> unavailable)` only when that SHA's verify or review dispatch was a
-  recorded fallback and `--by` is its reviewer, never from availability at verdict time. A subtask's fallback review
-  is noted `SAME_MODEL (fallback: <pair> unavailable)`.
+- `verdict` stamps `SAME_MODEL (fallback: <model> unavailable)` when that SHA's verify or review dispatch was a
+  recorded fallback and `--by` is its reviewer. A subtask's fallback review is noted
+  `SAME_MODEL (fallback: <pair> unavailable)`.
+- Plan routing: when no dispatch, `--fallback` or earlier review recorded a fallback, `--by` is the implementer's
+  model and the paired reviewer is unavailable for the plan now (`agents <plan> --down <agent>`,
+  `RPG_FACTORY_AGENTS`, a missing binary), `verdict` records the fallback itself: `fallback: <pair> unavailable`,
+  `fallback_source: plan routing` and the reason from `agents` appended to `--note` (an explicit note is kept), and
+  prints one `review of <task> by <agent> recorded as a fallback` line on stderr. A task lead that reviews in a
+  claude-only run therefore needs no `--fallback`. While the paired reviewer is available the review stays a
+  cross-model blocker (`gate --allow-same-model` is the only way past it).
 - Delta review: a task review recorded with `verdict --phase review` at a later SHA of a task already reviewed, by the
   implementer's model and with no review dispatch at that SHA, keeps the fallback that dispatch recorded for an earlier
   review of the same task by the same model whose SHA is an ancestor (the record notes `fallback_from`), so it stays an
-  accepted `SAME_MODEL` note. A task never reviewed before still needs the dispatch record, and a git error keeps the
+  accepted `SAME_MODEL` note. A task never reviewed before needs the dispatch record or the plan-routing fallback above, and a git error keeps the
   blocker.
 - Retrospective form: a same-model review made before dispatch recorded fallbacks (for example during an outage of
   the paired model) is recorded after the fact for a subtask review only, with
   `verdict --subtask <sid> --fallback '<model> unavailable' --note <why>`: `--subtask` and `--note` are required and
   `--by` must be the implementer's model. The bare form `--fallback <model>` is refused while that model is available.
-- The task level refuses the retrospective form: a task review keeps a dispatch-recorded fallback or
-  `gate --allow-same-model`.
+- The task level refuses the retrospective form: a task review keeps a dispatch-recorded fallback, takes the
+  plan-routing fallback above, or needs `gate --allow-same-model`.
 - `gate` prints an accepted fallback with its reason and note, never silently; it needs `--allow-same-model` only for
   an unrecorded SAME_MODEL review.
 
