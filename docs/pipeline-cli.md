@@ -844,6 +844,54 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   `age_seconds`, `cleanup` (`CLEAN` or `LEFTOVER`), `valid` and `error`.
 - Exit 0 always, also with no plan (`Board: 0 plan(s)`) or an invalid one.
 
+## sweep
+
+`factory-pipeline.py sweep [--json] [--apply] [--remote] [--idle-minutes N] [--stale-hours H]` finds what is no longer in
+use across the whole machine (`scripts/lib/pipeline_sweep.py`) and, with `--apply`, removes the proven leftovers. It takes
+no plan argument. It runs no git command and no per-plan `status` or `cleanup`; each source is read once, so it stays
+fast under load. Run leads run it after each task integration and before the final report (delivery.md section 8); the
+owner may run `sweep --apply` at any time.
+
+Sources (an unreadable one is `NOT_AVAILABLE` for the findings that need it, never an error and never a finding):
+
+- `orca terminal list --json`: handle, `ptyId`, title, worktree path, verdict, last output time.
+- `orca diagnostics memory --json`: host total and available memory; per session (`sessionId` equal to the terminal
+  `ptyId`) the session root pid and its memory.
+- The process table (`process_table()`, `RPG_FACTORY_PROCESS_TABLE` in tests).
+- The Factory state dir `<state dir>/pipeline/<plan>/`: `plan-path`, `specs/`, `<task>__integrated.json`,
+  `<task>__lead-report.json`, `run-lead__lead-report.json` and `integration_<repo>__lead-report.json`.
+
+Mapping. A terminal is a Factory session when an agent process below its session root pid (parent chain in the process
+table) has a command line that names a spec file `<state dir>/pipeline/<plan>/specs/<task>-lead-<hash>.md` (task lead),
+`.../specs/run-lead-run-lead-<hash>.md` (run lead) or an Orca dispatch (`orca orchestration brief --dispatch <ctx id>`, a
+worker); the spec pointer arrives as an argument of the agent's launch command. An agent process is one whose process
+name or argv[0] basename (without `.exe`, `.cmd`, `.js`) is `claude` or `codex`, or `node` running a claude or codex CLI
+script (`@anthropic-ai/claude-code`, `@openai/codex`). Any other process that names a spec (a `cat` of it, a shell) maps
+nothing. A terminal that maps to nothing (an owner chat, a plain shell) is never a finding and never acted on.
+
+Findings, each with its evidence and action:
+
+| Class | Evidence | Action |
+| --- | --- | --- |
+| `SESSION` (task lead done) | a live task-lead terminal whose task has `<task>__integrated.json` and a lead report, and whose output is older than `--idle-minutes` (default 10; only a guard that skips a busy session, never the proof) | `orca terminal close --terminal <handle>` |
+| `SESSION` (run lead done), only with `--remote` | a live run-lead terminal of a plan where every repo of the plan's tasks (plan file read as JSON through `plan-path`) has an `integration_<repo>__lead-report.json` that says the integration is ready (`state` PASS, or without a state a summary starting with `PASS` or `READY_FOR_PR`) and names a PR URL in its summary (the first one), and `gh pr view <url> --json state` says `MERGED` for all (one `gh` call per PR, only for plans with a live run-lead terminal; a `gh` failure is `NOT_AVAILABLE`); a missing or `BLOCKED` report, an unreadable plan file or a plan with no tasks means not done (`INFO`); same idle guard | `orca terminal close --terminal <handle>` |
+| `WORKER` | a settled Orca worker, not released, in a Run (task `orca_run`) of a plan with at least one live mapped session (plan file read as JSON through `plan-path`: no validation, no git) | `orca orchestration worker-release --dispatch <id>` |
+| `FOLLOWER` | a `tail` process with `-f`, `-F` or `--follow` that started more than `--stale-hours` (default 2) ago and whose every followed file is missing or was last modified more than `--stale-hours` ago; paths in Windows, MSYS (`/c/x`) and WSL (`/mnt/c/x`) spelling | stop exactly that PID |
+| `INFO` | never acted on: terminals Orca reports as exited (count and the `orca terminal close` form); run-lead terminals without `--remote` (with the age of the last run-lead report); a summary of host memory total and available, live agent sessions, and memory and session count per plan (mapped Orca worker sessions under `workers`, unmapped sessions under `other`), largest first | none |
+
+`--apply` runs the actions of `SESSION`, `WORKER` and `FOLLOWER` findings and prints one result line per action, `DONE`
+or `FAILED <reason>`. Before it stops a `FOLLOWER` it reads the process table again and stops the PID only when pid, name,
+command line and start time are unchanged (PID reuse). It stops by PID only (Windows `taskkill /PID <pid> /F`, elsewhere
+SIGTERM), never by name or pattern, and never a process outside the follower class. Without `--apply` the verb writes
+nothing and stops nothing: it prints the commands of `SESSION` and `WORKER` findings and names the `FOLLOWER` PIDs.
+
+- Exit 0 when no `SESSION`, `WORKER` or `FOLLOWER` finding is left, 1 otherwise, 2 for a usage error.
+- `--json` prints `{"schema": "rpg-factory.pipeline-sweep/1", "host": {...}, "plans": [...], "findings": [...]}`; each
+  finding has `class`, `evidence`, `action` and, with `--apply`, `result`. Each `plans` row is `{plan, sessions, memory}`;
+  `plan` is a plan id, `workers` (mapped Orca worker sessions) or `other` (unmapped sessions).
+- Never touched: a terminal that maps to no Factory session, any process outside the follower class, git, any repository,
+  and per-plan `status` and `cleanup` state. delivery.md section 8 keeps the no-kill rule for everything else.
+
 ## status and cleanup
 
 - `status plan.json` re-derives where the plan stands (a pending task's next command is its `--phase lead`

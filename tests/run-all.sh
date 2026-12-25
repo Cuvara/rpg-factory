@@ -1450,6 +1450,7 @@ run "factory-status rollout / resume fixture" tests/factory-status.test.sh
 run "install-status stale-install detection" tests/install-status.test.sh
 run "release-check gate (throwaway repo, local bare origin)" env -u TMPDIR tests/release-check.test.sh
 run "delivery pipeline (tier, plan, dispatch, verdicts, gate)" env -u TMPDIR tests/pipeline.test.sh
+run "pipeline sweep (machine-wide leftovers, fake orca and gh)" env -u TMPDIR tests/pipeline-sweep.test.sh
 run "generic delivery (pipeline on a plain repo, no registry)" env -u TMPDIR tests/delivery-generic.test.sh
 run "factory workflow (scripts/factory-workflow.py: plan, status, dispatch, report, Agent-tool runner pins)" env -u TMPDIR tests/workflow.test.sh
 run "run-all --affected suite selection" tests/affected.test.sh

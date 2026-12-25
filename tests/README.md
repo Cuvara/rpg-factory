@@ -7,6 +7,7 @@ Suites of the rpg-factory plugin. Each `*.test.sh` (or `*.test.py`) runs standal
 - `tests/portable-paths.test.sh` checks detection, exceptions and enforcement of portable paths.
 - `tests/workspace-default.test.sh` checks the shell and Python workspace defaults across stubbed platforms.
 - `tests/plugin-registry.test.sh` checks `scripts/lib/plugin_registry.py`: plugin root lookup and registry loading shared by the pin checks.
+- `tests/pipeline-sweep.test.sh` checks `factory-pipeline.py sweep` (`scripts/lib/pipeline_sweep.py`) against a fake `orca` and `gh`, a process-table fixture and a temp state dir: SESSION, WORKER and FOLLOWER findings and their evidence, `--apply`, NOT_AVAILABLE sources and the `rpg-factory.pipeline-sweep/1` JSON. It never touches a real process or terminal.
 
 ## QA tiers and run-all flags
 
@@ -107,7 +108,7 @@ keeps only the tail of the output finds the FAIL blocks there.
 `--affected` passes the cases `tests/affected.py cases` selects (case maps are `# case-map:` header lines of each
 suite), and an explicit `--only-suites` name runs all its cases unless `--only-cases L` names a subset (exactly one
 `--only-suites` suite that has a case map; misuse exits 2; `ALL` or an empty list runs every case).
-`routing.test.sh` also takes `--case` and `--list-cases` when run by hand, but it has no case map: `--affected` always
+`routing.test.sh` and `pipeline-sweep.test.sh` also take `--case` and `--list-cases` when run by hand, but they have no case map: `--affected` always
 runs all its cases and `--only-cases` rejects it.
 
 A case-map line is `# case-map: <group> <pattern>...`. A plain pattern (a glob, or a directory ending in `/`) reaches
