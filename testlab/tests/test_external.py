@@ -40,7 +40,8 @@ HOST = "stack.invalid"
 IP = "203.0.113.10"
 KEY = "C:/keys/stack-test.key"
 REMOTE_DIR = "/srv/test lab"
-DEPLOY = "/srv/test lab/backend/deploy"
+DEPLOY = "/srv/test lab/backend/deploy"      # the server checkout's deploy dir: read-only probes only
+COPY = "/srv/test lab/backend/.testlab-deploy"  # the lab-owned scratch copy stack.sh and compose run in
 SHA = "a" * 40
 STATUS_PORT = 9501
 METRICS_PORT = 9502
@@ -62,6 +63,11 @@ def lookup(service: str) -> str:
 
 def service_needle(service: str) -> str:
     return f"label=com.docker.compose.service={service}"
+
+
+def up_action(record: dict) -> str:
+    """The record's `stack.sh --scratch up` action (the scratch copy refresh is recorded before it)."""
+    return next(action for action in record["actions"] if action.startswith("stack.sh --scratch up"))
 
 
 class FakeProc:
@@ -166,7 +172,18 @@ class ExternalCase(unittest.TestCase):
         # Each scratch compose service resolves to one container (tests override a service to model 0 or 2).
         for service, cid in SERVICE_IDS.items():
             self.fake.on(service_needle(service), stdout=cid + "\n")
+        self.script_scratch_copy()
         self.cfg = self.make_cfg()
+
+    # Needles of the four commands of stack._prepare_scratch_deploy: guard, refresh, check, .env write.
+    GUARD, REFRESH, CHECK, WRITE = "realpath -e", "tar -cf -", "echo stack-sh-clean", "echo env-regular"
+
+    def script_scratch_copy(self, dst: str = COPY) -> None:
+        """The scratch copy on the stack host is a directory of its own with a regular .env.example and a stack.sh
+        that does not name deploy/.env."""
+        self.fake.on(self.GUARD, stdout=f"src={DEPLOY}\ndst={dst}\n")
+        self.fake.on(self.CHECK, stdout="example-ok\nstack-sh-clean\n")
+        self.fake.on(self.WRITE, stdout="env-regular\n")
 
     def make_cfg(self, **kw) -> config.LabConfig:
         values = dict(workspace=self.tmp, runs_root=self.tmp / "runs", stack_mode="external", stack_ssh=SSH,
@@ -912,9 +929,9 @@ class EnsureExternalTests(ExternalCase):
         self.assertIn(f"GAMESERVER_PUBLIC_ADDR={HOST}:{GAME_PORT}\n", written)
         self.assertIn("GAMESERVER_MAP_ID=map_01\n", written)
         up_cmd = self.fake.ran("stack.sh --scratch up")[0]
-        self.assertEqual(up_cmd, f"cd {shlex.quote(DEPLOY)} && STACK_SCRATCH_EXTRA_ENV="
-                                 f"{shlex.quote(DEPLOY + '/.testlab-extra.env')} ./stack.sh --scratch up --no-build")
-        self.assertRegex(record["actions"][0], r"^stack\.sh --scratch up --no-build exit=0 in [\d.]+s \(settings changed\)$")
+        self.assertEqual(up_cmd, f"cd {shlex.quote(COPY)} && STACK_SCRATCH_EXTRA_ENV="
+                                 f"{shlex.quote(COPY + '/.testlab-extra.env')} ./stack.sh --scratch up --no-build")
+        self.assertRegex(up_action(record), r"^stack\.sh --scratch up --no-build exit=0 in [\d.]+s \(settings changed\)$")
         self.assertEqual(record["stack_host"]["mode"], "external")
         self.assertEqual(record["server_repo"], REMOTE_DIR)
         self.assertEqual(record["env"]["GAMESERVER_PUBLIC_ADDR"], f"<stack public host>:{GAME_PORT}")
@@ -962,7 +979,7 @@ class EnsureExternalTests(ExternalCase):
         self.assertEqual(second["env_hash"], first["env_hash"])
         self.assertNotEqual(second["host_fingerprint"], first["host_fingerprint"])
         self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
-        self.assertIn("(settings changed)", record["actions"][0])
+        self.assertIn("(settings changed)", up_action(record))
         for secret in (SSH, HOST, other.stack_ssh, "other.invalid", KEY):
             self.assertNotIn(secret, state_path.read_text(encoding="utf-8"))
 
@@ -978,6 +995,28 @@ class EnsureExternalTests(ExternalCase):
         self.ensure()
         self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
 
+    def test_state_of_a_stack_started_outside_the_scratch_copy_is_not_reused(self):
+        self.script_healthy()
+        self.ensure()
+        self.forwards.stop()
+        path = self.cfg.runs_root / "stack" / "state-external.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(state["deploy_dir"], COPY)
+        for old in (None, DEPLOY):    # a lab without the copy wrote no deploy_dir; another layout names another dir
+            if old is None:
+                del state["deploy_dir"]
+            else:
+                state["deploy_dir"] = old
+            path.write_text(json.dumps(state), encoding="utf-8")
+            self.fake.calls.clear()
+            record = self.ensure()
+            self.forwards.stop()
+            (up,) = self.fake.ran("stack.sh --scratch up")
+            self.assertTrue(up.startswith(f"cd {shlex.quote(COPY)} && "), up)
+            self.assertIn("(settings changed)", up_action(record))
+            state = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(state["deploy_dir"], COPY)
+
     def test_changed_settings_run_up_again(self):
         self.script_healthy()
         self.ensure()
@@ -985,7 +1024,7 @@ class EnsureExternalTests(ExternalCase):
         self.fake.calls.clear()
         record = self.ensure(env=env)
         self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
-        self.assertIn("(settings changed)", record["actions"][0])
+        self.assertIn("(settings changed)", up_action(record))
         self.assertEqual(len(self.fake.procs), 1)
 
     def test_stack_ports_are_last_in_extra_env_numeric_in_records_and_force_up_when_changed(self):
@@ -997,7 +1036,7 @@ class EnsureExternalTests(ExternalCase):
         record = self.ensure(env={**stack.env_for({"map": "map_01"}, self.cfg), "REDIS_PORT": "7379"})
         self.assertNotEqual(first["env_hash"], record["env_hash"])
         self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
-        self.assertIn("(settings changed)", record["actions"][0])
+        self.assertIn("(settings changed)", up_action(record))
         written = next(call[2] for call in self.fake.calls if call[3].startswith("umask 077")).decode()
         self.assertIn("REDIS_PORT=7399\n", written)
         self.assertIn("POSTGRES_PORT=6442\n", written)
@@ -1022,7 +1061,7 @@ class EnsureExternalTests(ExternalCase):
         self.fake.calls.clear()
         record = self.ensure()
         self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
-        self.assertIn("(stack unhealthy)", record["actions"][0])
+        self.assertIn("(stack unhealthy)", up_action(record))
         self.assertEqual(len(self.fake.procs), 1)
 
     def test_a_build_request_builds_even_when_the_stack_is_healthy_and_stamps_the_revision(self):
@@ -1036,7 +1075,7 @@ class EnsureExternalTests(ExternalCase):
         self.assertTrue(up_cmd.endswith("./stack.sh --scratch up"))
         self.assertIn(f"STACK_GIT_REVISION={SHA} STACK_SCRATCH_EXTRA_ENV=", up_cmd)
         self.assertEqual(record["stamped_revision"], SHA)
-        self.assertIn("(build requested)", record["actions"][0])
+        self.assertIn("(build requested)", up_action(record))
         self.assertIn(f"git -C {shlex.quote(REMOTE_DIR)} rev-parse HEAD", self.fake.ran("rev-parse")[0])
 
     def test_a_forced_restart_restarts_the_container_after_a_reuse_only(self):
@@ -1068,7 +1107,7 @@ class EnsureExternalTests(ExternalCase):
         self.assertEqual(self.fake.commands("popen"), [])
 
     def test_an_unwritable_env_file_is_a_stack_error_without_the_host(self):
-        self.fake.on("umask 077", code=1, stderr=f"{SSH}: read-only file system")
+        self.fake.on("umask 077 && cat >", code=1, stderr=f"{SSH}: read-only file system")
         with self.assertRaises(stack.StackError) as caught:
             self.ensure()
         self.assertNotIn(HOST, str(caught.exception))
@@ -1087,12 +1126,194 @@ class EnsureExternalTests(ExternalCase):
         native_stop.assert_not_called()
 
 
+class ScratchCopyTests(ExternalCase):
+    """ensure() of an external stack runs stack.sh in a lab-owned copy of backend/deploy and never reads the stack
+    host's shared backend/deploy/.env (stack._prepare_scratch_deploy)."""
+
+    def ensure(self):
+        with mock.patch.object(stack.time, "sleep"):
+            return stack.ensure(self.cfg, stack.env_for({"map": "map_01"}, self.cfg), build=False,
+                                log_path=self.tmp / "logs" / "stack.log", force_restart_gameserver=False)
+
+    def assert_refused(self, *needles):
+        with self.assertRaises(stack.StackError) as caught:
+            self.ensure()
+        message = str(caught.exception)
+        self.assertIn("backend/deploy/.env", message)
+        self.assertIn("refusing to start the scratch stack", message)
+        for needle in needles:
+            self.assertIn(needle, message)
+        self.assertNotIn(HOST, message)
+        self.assertEqual(self.fake.ran("./stack.sh"), [])
+        self.assertEqual(self.fake.ran("umask 077 && cat >"), [])     # no scenario env file either
+        return message
+
+    @staticmethod
+    def without_tar_excludes(command: str) -> str:
+        return re.sub(r"--exclude=('[^']*'|\S+)", "", command)
+
+    def test_ensure_never_reads_the_shared_env_and_runs_stack_sh_in_the_copy(self):
+        self.script_healthy()
+        record = self.ensure()
+        commands = self.fake.commands()
+        for command in commands:
+            rest = self.without_tar_excludes(command)
+            self.assertNotIn("deploy/.env", rest, command)
+            self.assertNotIn(f"{DEPLOY}/.env", rest, command)
+            self.assertNotIn("cat .env", command)
+            self.assertNotIn(". ./.env ", command + " ")
+            self.assertNotIn("source", command)
+            # Nothing but the read-only refresh (tar of the tree, .env excluded) and probes names the source dir.
+            if shlex.quote(DEPLOY) in command:
+                self.assertTrue(self.REFRESH in command or self.GUARD in command or "test -f" in command, command)
+        (up,) = self.fake.ran("stack.sh --scratch up")
+        self.assertTrue(up.startswith(f"cd {shlex.quote(COPY)} && "), up)
+        self.assertIn(f"STACK_SCRATCH_EXTRA_ENV={shlex.quote(COPY + '/.testlab-extra.env')}", up)
+        self.assertIn("scratch deploy copy refreshed (no shared .env): backend/.testlab-deploy, .env from .env.example",
+                      record["actions"])
+        # Order: guard, refresh, check, .env write, then the scenario env file, then stack.sh.
+        order = [next(i for i, c in enumerate(commands) if needle in c)
+                 for needle in (self.GUARD, self.REFRESH, self.CHECK, self.WRITE, "umask 077 && cat >",
+                                "./stack.sh --scratch up")]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_refresh_excludes_every_env_file_but_env_example_and_keeps_a_built_plugin(self):
+        self.script_healthy()
+        self.ensure()
+        (refresh,) = self.fake.ran(self.REFRESH)
+        cd, tree, example = refresh.split(" && tar -cf - ")
+        self.assertEqual(cd, f"cd {shlex.quote(DEPLOY)}")
+        tree, plugin = tree.split(" && if ")
+        for pattern in ("--exclude=.env ", "--exclude=.env.scratch ", "--exclude='.env.*'", "--exclude='.testlab-*'",
+                        "--exclude='kubeconfig.local*'", "--exclude=./modules/nakama.so "):
+            self.assertIn(pattern, tree)
+        self.assertIn(f"tar -xpf - --no-overwrite-dir -C {shlex.quote(COPY)}", tree)
+        # The plugin alone, never skipped for good: --keep-newer-files keeps a newer one the lab built in the copy
+        # and lets a newer one of the checkout replace it.
+        self.assertEqual(plugin, "[ -f ./modules/nakama.so ]; then tar -cf - ./modules/nakama.so | "
+                                 f"tar -xpf - --keep-newer-files -C {shlex.quote(COPY)}; fi")
+        self.assertNotIn("keep=", refresh)
+        # .env.example alone, after the tree (the .env.* pattern excluded it there).
+        self.assertTrue(example.startswith("./.env.example | tar -xpf -"), example)
+        (write,) = self.fake.ran(self.WRITE)
+        self.assertIn("umask 077 && rm -f .env && cp .env.example .env && chmod 600 .env", write)
+        self.assertTrue(write.startswith(f"cd {shlex.quote(COPY)} && "), write)
+
+    def test_a_symlinked_copy_is_refused(self):
+        self.fake.on(self.GUARD, stdout="link\n")
+        self.assert_refused(".testlab-deploy is a symlink")
+        self.assertEqual(self.fake.ran(self.REFRESH), [])
+
+    def test_a_copy_that_resolves_to_the_checkout_deploy_dir_is_refused(self):
+        self.fake.on(self.GUARD, stdout=f"src={DEPLOY}\ndst={DEPLOY}\n")
+        self.assert_refused("resolves to the server checkout's deploy directory")
+        self.assertEqual(self.fake.ran(self.REFRESH), [])
+
+    def test_unresolvable_paths_are_refused(self):
+        self.fake.on(self.GUARD, stdout="")
+        self.assert_refused("cannot resolve the real paths")
+
+    def test_a_missing_env_example_is_refused(self):
+        self.fake.on(self.CHECK, stdout="stack-sh-clean\n")
+        self.assert_refused(".env.example is missing")
+        self.assertEqual(self.fake.ran(self.WRITE), [])
+
+    def test_a_stack_sh_that_names_the_shared_env_is_refused(self):
+        self.fake.on(self.CHECK, stdout="example-ok\nstack-sh-shared-env\n")
+        self.assert_refused("names the shared deploy/.env by path")
+        self.assertEqual(self.fake.ran(self.WRITE), [])
+        (check,) = self.fake.ran(self.CHECK)
+        # Comment lines do not count; any other line naming deploy/.env does.
+        self.assertIn("grep -vE '^[[:space:]]*#' stack.sh | grep -qE 'deploy/\\.env'", check)
+
+    def test_a_copy_env_that_is_not_a_regular_file_is_refused(self):
+        self.fake.on(self.WRITE, stdout="")
+        self.assert_refused("not a regular file after the write")
+
+    def test_a_failed_refresh_stops_before_stack_sh(self):
+        self.fake.on(self.REFRESH, code=2, stderr=f"tar: {SSH}: Cannot open")
+        with self.assertRaises(stack.StackError) as caught:
+            self.ensure()
+        self.assertIn("refreshing it from the server checkout", str(caught.exception))
+        self.assertNotIn(HOST, str(caught.exception))
+        self.assertEqual(self.fake.ran("./stack.sh"), [])
+
+    def test_a_reused_stack_does_not_refresh_the_copy(self):
+        self.script_healthy()
+        self.ensure()
+        self.forwards.stop()
+        self.fake.calls.clear()
+        self.ensure()
+        self.assertEqual(self.fake.ran(self.REFRESH), [])
+
+    def test_the_server_checkout_dirty_check_ignores_the_copy(self):
+        res = runner._server_repo(self.cfg)
+        (status,) = self.fake.ran("status --porcelain")
+        self.assertIn(shlex.quote(":(exclude)backend/.testlab-deploy"), status)
+        self.assertFalse(res["dirty"])
+
+
+class NakamaTlsReadinessTests(ExternalCase):
+    """Readiness against the scratch Nakama over plaintext or TLS (the self-signed scratch certificate)."""
+
+    HTTP = f"http://127.0.0.1:{NAKAMA_PORT}/healthcheck"
+    HTTPS = f"https://127.0.0.1:{NAKAMA_PORT}/healthcheck"
+
+    def script(self, http: str, https: str) -> None:
+        self.fake.on("curl -fsS", stdout='{"ok": true}')
+        self.fake.on("/dev/tcp/", code=0)
+        self.fake.on("smembers", stdout="gs-dotnet-map_01\n")
+        self.fake.on(self.HTTP, stdout=http)
+        self.fake.on(self.HTTPS, stdout=https)
+
+    def test_a_tls_nakama_passes_readiness_over_https_without_verification(self):
+        self.script(http="400", https="200")
+        health = stack.health(self.cfg)
+        self.assertTrue(health["ok"])
+        self.assertEqual((health["nakama"], health["nakama_scheme"]), (200, "https"))
+        (probe,) = self.fake.ran(self.HTTPS)
+        self.assertEqual(probe, f"curl -sk -o /dev/null -w '%{{http_code}}' {self.HTTPS}")
+        with mock.patch.object(stack.time, "sleep"):
+            stack.wait_ready(self.cfg, "map_01", timeout=5)
+        self.fake.on("--no-auth-warning ping", stdout="PONG\n")
+        self.assertTrue(stack.health_backing(self.cfg))
+
+    def test_a_plaintext_nakama_answers_over_http_and_https_is_not_asked(self):
+        self.script(http="200", https="000")
+        health = stack.health(self.cfg)
+        self.assertTrue(health["ok"])
+        self.assertEqual((health["nakama"], health["nakama_scheme"]), (200, "http"))
+        self.assertEqual(self.fake.ran(self.HTTPS), [])
+
+    def test_no_answer_on_either_scheme_is_not_ready(self):
+        self.script(http="000", https="000")
+        health = stack.health(self.cfg)
+        self.assertFalse(health["ok"])
+        self.assertEqual((health["nakama"], health["nakama_scheme"]), (0, None))
+
+    def test_a_failing_tls_nakama_reports_its_https_status(self):
+        self.script(http="400", https="503")
+        health = stack.health(self.cfg)
+        self.assertFalse(health["ok"])
+        self.assertEqual((health["nakama"], health["nakama_scheme"]), (503, "https"))
+
+    def test_local_mode_keeps_its_plaintext_probe(self):
+        cfg = self.make_local()
+        with mock.patch.object(stack.util, "http_json", return_value={"ok": True}), \
+                mock.patch.object(stack.util, "http_get", return_value=(200, "")) as http_get, \
+                mock.patch.object(stack, "_port_open", return_value=True):
+            health = stack.health(cfg)
+        self.assertNotIn("nakama_scheme", health)
+        self.assertEqual(http_get.call_args[0][0], f"http://127.0.0.1:{cfg.nakama_port}/healthcheck")
+        self.assertEqual(self.fake.calls, [])
+
+
 class RemoteOperationTests(ExternalCase):
     def test_health_reads_status_nakama_and_the_gateway_port_on_the_stack_host(self):
         self.script_healthy()
         health = stack.health(self.cfg)
-        self.assertEqual(health, {"ok": True, "status_ok": True, "nakama": 200, "gateway_port_open": True,
-                                  "host": "server"})
+        self.assertEqual(health, {"ok": True, "status_ok": True, "nakama": 200, "nakama_scheme": "http",
+                                  "gateway_port_open": True, "host": "server"})
         commands = self.fake.commands()
         self.assertIn(f"curl -fsS http://127.0.0.1:{STATUS_PORT}/status", commands)
         self.assertIn(f"curl -s -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{NAKAMA_PORT}/healthcheck", commands)
@@ -1226,7 +1447,9 @@ class RemoteOperationTests(ExternalCase):
 
     def test_nakama_module_check_runs_test_f_on_the_stack_host(self):
         stack.check_nakama_module(self.cfg, build=False)
-        self.assertEqual(self.fake.commands(), [f"test -f {shlex.quote(DEPLOY + '/modules/nakama.so')}"])
+        # The copy's plugin, or the checkout's that the next refresh copies into it.
+        self.assertEqual(self.fake.commands(), [f"test -f {shlex.quote(COPY + '/modules/nakama.so')} || "
+                                                f"test -f {shlex.quote(DEPLOY + '/modules/nakama.so')}"])
         self.fake.on("test -f", code=1)
         with self.assertRaisesRegex(stack.StackError, "missing on the stack host") as caught:
             stack.check_nakama_module(self.cfg, build=False)
@@ -1580,14 +1803,14 @@ class SnapshotTraceTests(ExternalCase):
         self.assertEqual(result["missing"], [])
         scps = [call[1] for call in self.fake.calls]
         self.assertTrue(all(argv[0] == "scp" for argv in scps))
-        host_files = [f"{SSH}:{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}" for suffix in stack.TRACE_SUFFIXES]
+        host_files = [f"{SSH}:{COPY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}" for suffix in stack.TRACE_SUFFIXES]
         self.assertEqual([argv[-2] for argv in scps], host_files)
         self.assertEqual([argv[-1] for argv in scps], [str(self.tmp / "run" / name) for name in TRACE_NAMES])
         self.assertEqual(self.fake.ran("docker"), [])
 
     def test_a_bind_store_with_a_missing_file_reports_it(self):
         self.fake.on("scp", effect=self.copy_effect)
-        self.fake.on(".delivery.csv", code=1, stderr=f"scp: {DEPLOY}/.testlab-trace/x: No such file or directory ({SSH})")
+        self.fake.on(".delivery.csv", code=1, stderr=f"scp: {COPY}/.testlab-trace/x: No such file or directory ({SSH})")
         result = stack.fetch_snapshot_trace(self.cfg, self.tmp / "trace.csv", stack.TRACE_BIND_PATH)
         self.assertTrue(result["copied"])
         self.assertEqual(result["missing"], ["trace.csv.delivery.csv"])
@@ -1904,7 +2127,7 @@ class ConsistentTraceFetchTests(ExternalCase):
         self.assertEqual(self.fake.ran("docker"), [])
         stats = self.fake.ran("stat -c")
         self.assertTrue(stats)
-        self.assertTrue(all(shlex.quote(f"{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv") in c for c in stats))
+        self.assertTrue(all(shlex.quote(f"{COPY}/.testlab-trace/testlab-snapshot-trace.csv") in c for c in stats))
 
 
 class TraceStoreTests(ExternalCase):
@@ -1988,6 +2211,8 @@ class TraceBindEnsureTests(ExternalCase):
     """ensure() of an external stack whose trace is bind-mounted: override, stop, rm, up, inspect, in that order."""
 
     DF = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 200000000 1000 {avail} 1% /srv\n"
+    # The removal of the trace files under the copy's .testlab-trace/ (not the `rm -f .env` of the copy's .env write).
+    TRACE_RM = "rm -f " + shlex.quote(f"{COPY}/.testlab-trace/x")[:-len("x'")]
 
     def setUp(self):
         super().setUp()
@@ -2012,20 +2237,20 @@ class TraceBindEnsureTests(ExternalCase):
     def test_the_override_is_written_the_server_stopped_its_files_removed_and_started_with_the_mount_in_order(self):
         self.assertEqual(self.env["GAMESERVER_SNAPSHOT_TRACE"], stack.TRACE_BIND_PATH)
         record = self.ensure()
-        qdir = shlex.quote(DEPLOY + "/.testlab-trace")
+        qdir = shlex.quote(COPY + "/.testlab-trace")
         up_stack = self.index("stack.sh --scratch up")
         order = [self.index(f"mkdir -p {qdir} && chmod 0777 {qdir}", up_stack), self.index("df -Pk"),
-                 self.index(f"cat > {shlex.quote(DEPLOY + '/.testlab-trace.override.yml')}"),
-                 self.index(f"docker stop {GS_ID}"), self.index("rm -f", self.index("docker stop")),
+                 self.index(f"cat > {shlex.quote(COPY + '/.testlab-trace.override.yml')}"),
+                 self.index(f"docker stop {GS_ID}"), self.index(self.TRACE_RM, self.index("docker stop")),
                  self.index("docker compose"), self.index(".Mounts")]
         self.assertEqual(order, sorted(order))
         self.assertGreater(order[0], up_stack)
         self.assertEqual(self.fake.ran("docker restart"), [])
-        host_files = " ".join(shlex.quote(f"{DEPLOY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}")
+        host_files = " ".join(shlex.quote(f"{COPY}/.testlab-trace/testlab-snapshot-trace.csv{suffix}")
                               for suffix in stack.TRACE_SUFFIXES)
         self.assertEqual(self.fake.commands()[order[4]], f"rm -f {host_files}")
         self.assertEqual(self.fake.commands()[order[5]],
-                         f"cd {shlex.quote(DEPLOY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
+                         f"cd {shlex.quote(COPY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
                          "-f .testlab-trace.override.yml --env-file .env.scratch --profile realtime up -d --no-deps "
                          "--no-build gameserver-dotnet")
         override = next(call[2] for call in self.fake.calls if "testlab-trace.override.yml" in call[3] and call[2]).decode()
@@ -2048,7 +2273,7 @@ class TraceBindEnsureTests(ExternalCase):
         self.fake.on("TLS_DIR", stdout="tls\n")
         record = self.ensure()
         self.assertEqual(self.fake.ran("docker compose"), [
-            f"cd {shlex.quote(DEPLOY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
+            f"cd {shlex.quote(COPY)} && docker compose -p rpg-mmo-scratch -f docker-compose.yml "
             "-f docker-compose.tls.yml -f .testlab-trace.override.yml --env-file .env.scratch --profile realtime "
             "up -d --no-deps --no-build gameserver-dotnet"])
         self.assertTrue(any("TLS overlay" in a for a in record["actions"]))
@@ -2080,7 +2305,7 @@ class TraceBindEnsureTests(ExternalCase):
             self.ensure()
         self.assertEqual(self.fake.ran("docker stop"), [])
         self.assertEqual(self.fake.ran("docker compose"), [])
-        self.assertEqual(self.fake.ran("rm -f"), [])
+        self.assertEqual(self.fake.ran(self.TRACE_RM), [])
         self.fake.on("df -Pk", stdout=self.DF.format(avail=(2 * self.estimate) // 1024 + 1))
         self.ensure()
 
@@ -2141,7 +2366,7 @@ class TraceBindEnsureTests(ExternalCase):
             self.fake.on(service_needle("gameserver-dotnet"), stdout=out, code=code, stderr="Cannot connect")
             with self.assertRaisesRegex(stack.StackError, message):
                 self.ensure()
-            for needle in ("docker stop", "docker compose", "rm -f", ".Mounts", "docker exec"):
+            for needle in ("docker stop", "docker compose", self.TRACE_RM, ".Mounts", "docker exec"):
                 self.assertEqual(self.fake.ran(needle), [], needle)
 
     def test_a_recreated_server_that_is_not_one_scratch_container_is_not_inspected_for_mounts(self):
@@ -2175,10 +2400,15 @@ class TraceBindEnsureTests(ExternalCase):
 
     def test_down_removes_the_override_and_the_trace_files(self):
         stack.down(self.cfg)
-        self.assertEqual(self.fake.commands(), [
-            f"cd {shlex.quote(DEPLOY)} && ./stack.sh --scratch down",
-            f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')} {shlex.quote(DEPLOY + '/.testlab-trace.override.yml')} "
-            f"{shlex.quote(DEPLOY + '/.testlab-trace/testlab-snapshot-trace.csv')}*"])
+        self.assertEqual(self.fake.commands(), [DOWN_COMMAND, REMOVE_COMMAND])
+
+
+# The teardown of an external stack: stack.sh --wipe down in the scratch copy, then the removal of its env files.
+DOWN_COMMAND = f"cd {shlex.quote(COPY)} && ./stack.sh --scratch --wipe down"
+_ENV_FILES = [shlex.quote(f"{COPY}/{name}") for name in (".env", ".env.scratch", ".testlab-extra.env")]
+REMOVE_COMMAND = (f"rm -f {' '.join(_ENV_FILES)} {shlex.quote(COPY + '/.testlab-trace.override.yml')} "
+                  f"{shlex.quote(COPY + '/.testlab-trace/testlab-snapshot-trace.csv')}* && "
+                  + " && ".join(f"[ ! -e {path} ]" for path in _ENV_FILES))
 
 
 class DownExternalTests(ExternalCase):
@@ -2189,23 +2419,52 @@ class DownExternalTests(ExternalCase):
         (stack_dir / "state-external.json").write_text("{}", encoding="utf-8")
         (stack_dir / "state.json").write_text("{}", encoding="utf-8")
         summary = stack.down(self.cfg)
-        self.assertEqual(summary, "stack.sh --scratch down exit=0")
+        self.assertEqual(summary, "stack.sh --scratch --wipe down exit=0; scratch env files removed")
         self.assertFalse(self.forwards.held)
         self.assertEqual(self.fake.procs[0].returncode, -9)
-        self.assertEqual(self.fake.commands(), [f"cd {shlex.quote(DEPLOY)} && ./stack.sh --scratch down",
-                                                f"rm -f {shlex.quote(DEPLOY + '/.testlab-extra.env')} "
-                                                f"{shlex.quote(DEPLOY + '/.testlab-trace.override.yml')} "
-                                                f"{shlex.quote(DEPLOY + '/.testlab-trace/testlab-snapshot-trace.csv')}*"])
+        self.assertEqual(self.fake.commands(), [DOWN_COMMAND, REMOVE_COMMAND])
         self.assertFalse((stack_dir / "state-external.json").exists())
         self.assertTrue((stack_dir / "state.json").exists())
 
-    def test_a_failed_down_keeps_the_state_and_reports_the_exit_code(self):
+    def test_down_wipes_the_scratch_volumes_and_removes_every_scratch_env_file_of_the_copy(self):
+        stack.down(self.cfg)
+        down, remove = self.fake.commands()
+        # --wipe: stack.sh runs `docker compose down -v` for the rpg-mmo-scratch project only, in the copy.
+        self.assertIn("./stack.sh --scratch --wipe down", down)
+        self.assertTrue(down.startswith(f"cd {shlex.quote(COPY)} && "))
+        for name in (".env", ".env.scratch", ".testlab-extra.env"):
+            self.assertIn(shlex.quote(f"{COPY}/{name}"), remove)
+            self.assertIn(f"[ ! -e {shlex.quote(f'{COPY}/{name}')} ]", remove)
+        # Nothing of the teardown touches the checkout's deploy directory.
+        self.assertFalse(any(DEPLOY in command for command in self.fake.commands()))
+
+    def test_a_failed_down_keeps_the_state_reports_the_exit_code_and_still_removes_the_env_files(self):
         stack_dir = self.cfg.runs_root / "stack"
         stack_dir.mkdir(parents=True)
         (stack_dir / "state-external.json").write_text("{}", encoding="utf-8")
-        self.fake.on("stack.sh --scratch down", code=1)
-        self.assertEqual(stack.down(self.cfg), "stack.sh --scratch down exit=1")
+        self.fake.on("stack.sh --scratch --wipe down", code=1)
+        self.assertEqual(stack.down(self.cfg), "stack.sh --scratch --wipe down exit=1; scratch env files removed")
         self.assertTrue((stack_dir / "state-external.json").exists())
+        self.assertEqual(self.fake.commands(), [DOWN_COMMAND, REMOVE_COMMAND])
+
+    def test_env_files_that_could_not_be_removed_are_reported_without_the_host(self):
+        self.fake.on("rm -f", code=1, stderr=f"{SSH}: rm: cannot remove: Permission denied")
+        summary = stack.down(self.cfg)
+        self.assertTrue(summary.startswith("stack.sh --scratch --wipe down exit=0; scratch env files NOT removed (exit 1"),
+                        summary)
+        self.assertNotIn(HOST, summary)
+
+    def test_a_down_that_cannot_run_still_tries_the_removal_and_raises(self):
+        self.fake.on("stack.sh --scratch --wipe down", effect=self._raise_timeout)
+        with self.assertRaises(stack.StackError) as caught:
+            stack.down(self.cfg)
+        self.assertIn("could not run on the stack host", str(caught.exception))
+        self.assertIn("scratch env files removed", str(caught.exception))
+        self.assertEqual(self.fake.ran("rm -f"), [REMOVE_COMMAND])
+
+    @staticmethod
+    def _raise_timeout(argv):
+        raise subprocess.TimeoutExpired(argv, 600)
 
     def test_an_unreachable_host_is_a_stack_error_after_the_forwards_were_stopped(self):
         self.forwards.start(self.cfg, [STATUS_PORT])

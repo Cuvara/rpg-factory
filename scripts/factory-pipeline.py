@@ -285,7 +285,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         --task is optional with exactly one repo containing tasks; otherwise exit 2 naming the repo keys. A plain
         task id is invalid. Until every task of that repo is integrated (or tier XS done), exit 2 names each missing
         task and its phase. The spec reuses integration QA's tier command, records its verdict, requires gate READY,
-        drafts docs/plans/<plan>/report.md from templates/pipeline/integrator-report.md and commits it under the
+        drafts <plans dir>/<plan>/report.md (docs/plans, Documentation~/plans in a Unity package repo whose root
+        package.json has a 'unity' field) from templates/pipeline/integrator-report.md and commits it under the
         integrate lock. With deliver: pr it pushes, opens the PR with the gate's commands and watches CI; otherwise
         skips delivery and says so. Finally `report --task integration:<repo> --send`; any FAIL stops and records
         BLOCKED naming the suite or blocker. Never merge the PR, tag, force-push or remove a worktree. --report-to
@@ -325,7 +326,8 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         Integration QA still reruns after approval commits so the checks grade the approval (qa_covers_head is
         unchanged). QA is PASS on each integration HEAD, the
         integration trees are clean, fast checks are PASS and not STALE, every change sits in some task's owned
-        paths (the plan file, its report.md and the backlog beside it, docs/plans/backlog.md, belong to the run lead
+        paths (the plan file, its report.md (Documentation~/plans/<id>/report.md in a Unity package repo) and the backlog
+        beside it, docs/plans/backlog.md, belong to the run lead
         and are never stray, nor is a file a merge of the default branch brought in), verdicts match the current
         plan (fingerprint), and no worktree of a no-worktree repo was created for the plan.
         One task review covers every subtask: a code subtask implemented by the task reviewer's own model is a note
@@ -3233,7 +3235,7 @@ def dispatch_integrator(a, reg, plan, pipe):
         at_head = f"Candidate SHA: {sha}. First check `git rev-parse HEAD` equals it; otherwise report NOT_INDEPENDENT and stop."
     me = orca_cmd.quote(pipeline_argv(reg))
     pf = orca_cmd.quote([os.path.abspath(plan["_path"])])
-    report = f"docs/plans/{plan['id']}/report.md"
+    report = run_report_path(plan, home)
     lock = f"{me} integrate {pf} --lock-only --repo {key} --holder integrator -- "
     add = lock + orca_cmd.quote(["git", "add", "--", report])
     commit = lock + orca_cmd.quote(["git", "commit", "-m", f"docs(plans): add run report for {plan['id']}", "--", report])
@@ -4640,10 +4642,38 @@ def default_merge_stray(info, key, reg, head, stray):
     return stray
 
 
+UNITY_PLANS_DIR = "Documentation~/plans"
+
+
+def is_unity_package(repo_path):
+    """True when the repo root holds a package.json that parses as a JSON object with a 'unity' field (a Unity package).
+    Anything unreadable or malformed is a non-Unity repo."""
+    if not repo_path:
+        return False
+    try:
+        with open(os.path.join(repo_path, "package.json"), encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and "unity" in data
+
+
+def plans_dir(repo_path):
+    """Repo-relative directory of the run report and backlog: Documentation~/plans in a Unity package (Unity ignores
+    folders ending in ~, so no .meta files are needed), docs/plans in every other repo."""
+    return UNITY_PLANS_DIR if is_unity_package(repo_path) else "docs/plans"
+
+
+def run_report_path(plan, repo_path):
+    """Repo-relative path of the plan's run report: <plans_dir>/<plan id>/report.md."""
+    return f"{plans_dir(repo_path)}/{plan['id']}/report.md"
+
+
 def run_lead_files(plan, repo_path):
     """Repo-relative files the run lead owns on the integration branch: the plan file (its own path when it sits inside
     the repo, else docs/plans/<id>.json), its report, the backlog.md beside it and docs/plans/backlog.md (follow-ups,
-    wherever the plan file lives); never task work and never stray."""
+    wherever the plan file lives); never task work and never stray. A Unity package repo (is_unity_package) also owns
+    its report and backlog under Documentation~/plans (run_report_path)."""
     names = {f"docs/plans/{plan.get('id')}.json"} if plan.get("id") else set()
     own = plan.get("_path")
     if own and repo_path:
@@ -4656,6 +4686,8 @@ def run_lead_files(plan, repo_path):
     names |= ({os.path.splitext(n)[0] + "/report.md" for n in names}
               | {n.rpartition("/")[0] + "/backlog.md" if "/" in n else "backlog.md" for n in names}
               | {"docs/plans/backlog.md"})
+    if plan.get("id") and is_unity_package(repo_path):
+        names |= {run_report_path(plan, repo_path), f"{UNITY_PLANS_DIR}/backlog.md"}
     return {norm_path(n) for n in names}
 
 

@@ -189,6 +189,54 @@ capture-v2), the module library (module-library), client readiness (runtime, cli
 robustness and SHOWCASE.md (review-kit), the data-map texture rule (texgen, flow), approve-record by the agent
 (flow), signed-commit review staleness and replacement-lead resume notes (pipeline-fixes).
 
+### process-guard-pid-liveness
+
+From plan factory-fixes-1225 (`docs/plans/factory-fixes-1225/report.md`), pre-existing:
+
+- `scripts/lib/rpgf_guard/process.py` flags `kill -9 <pid>; ps -p <pid> >/dev/null && echo alive || echo gone` as
+  kill-by-pattern: the `ps` branch treats the redirect token `>/dev/null` as a name selector. A PID kill followed by a
+  PID liveness check should stay silent (new case in `tests/git-guard.test.sh`).
+
+### git-safety-kill-by-pattern
+
+From plan factory-fixes-1225 (kill-pattern-advisory lead report):
+
+- `skills/factory-core/references/git-safety.md` does not name the `kill-by-pattern` rule the guard advisory now
+  names.
+- `tests/installed-safety.sh` asserts the level only, so it passes against an installed copy that predates the
+  advisory text change; the text is covered by `kill_reason_has` in `tests/git-guard.test.sh` only.
+
+### report-path-followups
+
+From plan factory-fixes-1225 (report-path lead report):
+
+- `skills/delivery/references/delivery.md` (section 8/10 report path) still names only `docs/plans/<id>/report.md`;
+  it should name `Documentation~/plans/<id>/report.md` for a Unity package repo.
+- Unity package detection reads the root `package.json` `unity` field from the working tree, not the registry module
+  kind.
+
+### testlab-external-scratch-followups
+
+From plan factory-fixes-1225 (testlab-external-scratch lead report):
+
+- No live run against a real external stack host yet (unit tests with a fake remote only): run one external scenario.
+- Players still reach Nakama over plaintext; only the readiness probe handles a TLS scratch Nakama.
+- The refresh is a full additive tar copy (~44 MB) on every non-reused up; files deleted in `backend/deploy` stay in
+  the copy.
+- `tls/certs` is copied into the scratch copy (0700 root) and survives teardown.
+- `testlab/README.md` section "External stack" still describes running `stack.sh` in `backend/deploy` and does not
+  link `testlab/docs/EXTERNAL-STACK.md`.
+
+### integrator-report-portable-paths
+
+From plan factory-fixes-1225 (`docs/plans/factory-fixes-1225/report.md`), recurring (also plan s6-h5-testlab-g3-fixes):
+
+- The integrator wrote the integration checkout and the plan file by absolute path into the run report (`Tree:` and
+  the gate `Command:` line), and CI failed `tests/parallel-policy.test.sh` case portable-plans after the PR was open.
+  The integrator spec or `templates/pipeline/integrator-report.md` should say "directory or file name only", and the
+  integrator should run the portable-plans check (`scripts/lib/plan_paths.py` `machine_path_hit`) on the report
+  before it commits.
+
 ## Covered
 
 - **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):

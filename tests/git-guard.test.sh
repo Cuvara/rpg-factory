@@ -229,7 +229,23 @@ check high "$SERVER" 'powershell -NoProfile -Command "Stop-Process -Name dotnet 
 check high "$SERVER" "bash <<'KILL_EOF'
 taskkill /F /IM dotnet.exe
 KILL_EOF"
+kill_reason_has() { # command tool: the advisory names the rule and the PID-only remedy
+  local r; r=$(jq -cn --arg c "$1" --arg d "$SERVER" --arg t "${2:-Bash}" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{command:$c},cwd:$d,session_id:"guardtest"}' \
+    | CLAUDE_PLUGIN_ROOT="$ROOT" python3 "$GUARD" | jq -r '.hookSpecificOutput.additionalContext // ""')
+  case "$r" in *"kill-by-pattern"*"stop only the PID you started"*) pass=$((pass + 1));; *) fail=$((fail + 1)); echo "FAIL kill-by-pattern advisory missing for '$1': $r";; esac
+}
+kill_reason_has 'taskkill /IM x.exe'
+kill_reason_has 'taskkill //IM x.exe'
+kill_reason_has 'taskkill -IM x.exe'
+kill_reason_has 'pkill dotnet'
+kill_reason_has 'pkill -f run.sh'
+kill_reason_has 'killall dotnet'
+kill_reason_has 'Stop-Process -Name dotnet' PowerShell
+kill_reason_has 'Get-Process dotnet | Stop-Process' PowerShell
 check allow "$SERVER" 'taskkill /PID 1234'
+check allow "$SERVER" 'taskkill //PID 1234'
+check allow "$SERVER" 'taskkill //F //PID 1234'
+check allow "$SERVER" 'kill -9 1234'
 check allow "$SERVER" 'taskkill /T /PID 1234 /F'
 check allow "$SERVER" 'Stop-Process -Id 1234' "" PowerShell
 check allow "$SERVER" 'kill 1234'
