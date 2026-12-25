@@ -3229,6 +3229,51 @@ PY
 then pass=$((pass + 1)); echo "PASS  schema: known_failing items require a non-empty check and reason, no other key"
 else fail=$((fail + 1)); echo "FAIL  schema: known_failing shape"; fi
 
+# worktree_waivers: [{repo, path, owner, date, reason}], the owner's recorded decision that a no-worktree repo uses one
+# linked worktree (cli is the Unity project of the gate fixture: ws/IndieRPGMMOAdventure)
+WVR='"repos":{"cli":{"path":"ws/IndieRPGMMOAdventure","base":"develop"}}'
+WVT='"tasks":[{"id":"a","repo":"cli","objective":"o","paths":["Assets/A/"],"acceptance":["a"]}]'
+WVOK='{"repo":"cli","path":"client-wt","owner":"cuong","date":"2026-12-26","reason":"one linked worktree by owner decision"}'
+X=$(plan wv-ok "{$HEAD,$WVR,\"worktree_waivers\":[$WVOK],$WVT}")
+expect "worktree_waivers: a valid waiver validates" 0 "^OK" validate "$X"
+X=$(plan wv-str "{$HEAD,$WVR,\"worktree_waivers\":\"x\",$WVT}")
+expect "worktree_waivers: a string is rejected" 1 "worktree_waivers must be an array of \{repo, path, owner, date, reason\} objects" validate "$X"
+X=$(plan wv-nul "{$HEAD,$WVR,\"worktree_waivers\":null,$WVT}")
+expect "worktree_waivers: null is rejected" 1 "worktree_waivers must be an array" validate "$X"
+X=$(plan wv-obj "{$HEAD,$WVR,\"worktree_waivers\":[\"x\"],$WVT}")
+expect "worktree_waivers: a non-object entry is rejected" 1 "worktree_waivers\[0\]: must be an object" validate "$X"
+for k in repo path owner date reason; do
+  X=$(plan wv-miss "{$HEAD,$WVR,\"worktree_waivers\":[$(sed "s/\"$k\":\"[^\"]*\",\?//; s/,}/}/" <<<"$WVOK")],$WVT}")
+  expect "worktree_waivers: a missing $k is rejected" 1 "worktree_waivers\[0\]: needs a non-empty string .*$k" validate "$X"
+  X=$(plan wv-empty "{$HEAD,$WVR,\"worktree_waivers\":[$(sed "s/\"$k\":\"[^\"]*\"/\"$k\":\" \"/" <<<"$WVOK")],$WVT}")
+  expect "worktree_waivers: an empty $k is rejected" 1 "worktree_waivers\[0\]: needs a non-empty string .*$k" validate "$X"
+done
+X=$(plan wv-key "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/}$/,"x":1}/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: an unknown key is rejected" 1 "worktree_waivers\[0\]: unknown key x" validate "$X"
+X=$(plan wv-date "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/2026-12-26/26-12-2026/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: a bad date format is rejected" 1 "worktree_waivers\[0\]: date \"26-12-2026\" is not YYYY-MM-DD" validate "$X"
+X=$(plan wv-cal "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/2026-12-26/2026-13-40/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: an impossible date is rejected" 1 "worktree_waivers\[0\]: date \"2026-13-40\" is not a calendar date" validate "$X"
+X=$(plan wv-unk "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/"repo":"cli"/"repo":"nope"/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: an unknown repo is rejected" 1 "worktree_waivers\[0\]: unknown repo .nope." validate "$X"
+X=$(plan wv-wt "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/"repo":"cli"/"repo":"server"/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: a repo that takes worktrees is rejected" 1 "worktree_waivers\[0\]: repo .server. takes worktrees; a waiver is only for a no-worktree repo" validate "$X"
+X=$(plan wv-dup "{$HEAD,$WVR,\"worktree_waivers\":[$WVOK,$WVOK],$WVT}")
+expect "worktree_waivers: a second entry for one repo is rejected" 1 "worktree_waivers\[1\]: repo .cli. is already waived" validate "$X"
+# the schema carries the same shape
+if python3 -B - "$ROOT" <<'PY'
+import json, pathlib, re, sys
+w = json.loads(pathlib.Path(sys.argv[1], 'docs/schemas/pipeline-plan.schema.json').read_text(encoding='utf-8'))['properties']['worktree_waivers']
+item = w['items']
+assert w['type'] == 'array' and item['type'] == 'object' and item['additionalProperties'] is False, w
+assert item['required'] == ['repo', 'path', 'owner', 'date', 'reason'], item
+assert all(item['properties'][k]['minLength'] == 1 for k in ('repo', 'path', 'owner', 'reason')), item
+pat = item['properties']['date']['pattern']
+assert re.search(pat, '2026-12-26') and not re.search(pat, '26-12-2026'), pat
+PY
+then pass=$((pass + 1)); echo "PASS  schema: worktree_waivers items require repo, path, owner, date and reason, no other key"
+else fail=$((fail + 1)); echo "FAIL  schema: worktree_waivers shape"; fi
+
 # validate notes a recorded review/QA verdict that a later plan change made stale (as plan-edit does), read-only, never an
 # error: own plan id and state dir. The records carry the fingerprints of plan VS; VS2 changes task a's paths.
 VT='{"id":"a","repo":"server","objective":"o","paths":["backend/gateway/"],"acceptance":["a"],"checks":["bash tests/x.test.sh"]}'
@@ -4771,6 +4816,15 @@ expect "a changed task in the plan makes its verdicts STALE" 1 "gw: review verdi
 cp "$TMP/gate.bak" "$G"
 git -C "$C" worktree add -q "$TMP/client-wt" -b feat/core/demo-c1 2>/dev/null
 expect "a pipeline worktree of the Unity project blocks" 1 "no-worktree repo has pipeline worktrees" gate "$G"
+# worktree_waivers: the waived path is a note, not a blocker; any other pipeline worktree of the repo still blocks
+WV=$(plan gate-wv "$(sed "s#\"repos\":{#\"worktree_waivers\":[{\"repo\":\"cli\",\"path\":\"client-wt\",\"owner\":\"cuong\",\"date\":\"2026-12-26\",\"reason\":\"one linked worktree by owner decision\"}],\"repos\":{#" "$G")")
+expect "a waived worktree of the Unity project is no blocker" 0 "^Gate: READY_FOR_PR" gate "$WV"
+expect "the waived worktree is noted with owner, date and reason" 0 "cli: worktree .*client-wt waived by cuong on 2026-12-26: one linked worktree by owner decision" gate "$WV"
+refute "a waived worktree prints no blocker" "no-worktree repo has pipeline worktrees" gate "$WV"
+git -C "$C" worktree add -q "$TMP/client-wt2" -b feat/core/demo-c2 2>/dev/null
+expect "a second, unwaived worktree of the waived repo still blocks" 1 "BLOCKER cli: no-worktree repo has pipeline worktrees .*client-wt2" gate "$WV"
+refute "the blocker names only the unwaived worktree" "has pipeline worktrees [^(]*client-wt[ ,(]" gate "$WV"
+git -C "$C" worktree remove "$TMP/client-wt2"; git -C "$C" branch -q -D feat/core/demo-c2
 git -C "$C" worktree remove "$TMP/client-wt"; git -C "$C" branch -q -D feat/core/demo-c1
 echo s > "$S/stray.txt"; gi "$S" add stray.txt; gi "$S" commit -qm "chore: stray"
 expect "a change outside every owned path blocks" 1 "BLOCKER srv: changes outside every task's owned paths: stray.txt" gate "$G"

@@ -78,6 +78,22 @@
         "additionalProperties": false
       }
     },
+    "worktree_waivers": {
+      "type": "array",
+      "description": "The owner's recorded decision that a no-worktree repo (registry worktrees false) uses ONE linked worktree. At most one entry per repo; the repo must be a no-worktree repo. The gate notes the waived worktree instead of blocking; any other pipeline worktree of the repo still blocks.",
+      "items": {
+        "type": "object",
+        "required": ["repo", "path", "owner", "date", "reason"],
+        "properties": {
+          "repo": {"type": "string", "minLength": 1, "description": "A key of the plan's repos or of the registry."},
+          "path": {"type": "string", "minLength": 1, "description": "The one linked worktree: absolute, or relative to the plan file like repos.<key>.path."},
+          "owner": {"type": "string", "minLength": 1},
+          "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "YYYY-MM-DD, the day the owner decided."},
+          "reason": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    },
     "repos": {
       "type": "object",
       "description": "Repos that are not in the registry (e.g. a tool or plugin repo), or overrides of the base.",

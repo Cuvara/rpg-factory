@@ -40,6 +40,12 @@ after the verb) reads `skills/delivery/pipeline-defaults.json` instead of the re
   integration QA"), and when a task owns code or test paths (not only prose) but its `checks` name no test suite
   ("checks name no test suite; name the suites that test the changed behaviour (task QA runs only them with
   `--within`)"). A scoped `tests/run-all.sh --affected ... --within <suites>` check counts as naming them.
+- `worktree_waivers` (plan level, optional) records the owner's decision that a no-worktree repo (registry
+  `worktrees: false`, e.g. the Unity client) uses one linked worktree: an array of `{repo, path, owner, date, reason}`
+  (`repo` a plan repo key, `path` the one linked worktree, absolute or relative to the plan file like `repos.<key>.path`,
+  `owner` and `reason` non-empty, `date` YYYY-MM-DD), at most one per repo. `validate` errors on an unknown repo, a repo
+  that takes worktrees anyway, a missing or empty field, an unknown key, a bad date or a second entry for one repo.
+  The gate reads it (section "gate").
 - Task IDs `run-lead` and `integration_<repo>` are reserved when they would share a report record with the run lead
   or an integration target. Repo keys in `repos` count even when no task uses them; keys are sanitized as record names.
 - `subplan validate subplan.json` (format: `docs/schemas/pipeline-subplan.schema.json`) prints OK when every
@@ -575,6 +581,11 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   on each integration HEAD, clean integration trees, fast checks PASS and not STALE (`run-checks.py --status` in a
   registered workspace), and no pipeline worktree in a no-worktree repo. Anything else is a listed blocker. With
   `deliver: pr` it prints the push, PR and `gh pr checks <pr> --watch` commands.
+- A no-worktree repo's pipeline worktree is a blocker (`<key>: no-worktree repo has pipeline worktrees ...`) unless the
+  plan's `worktree_waivers` names it: a worktree whose path equals the waived `path` prints
+  `NOTE <key>: worktree <path> waived by <owner> on <date>: <reason>` and is not a blocker; any other pipeline worktree
+  of that repo still blocks. Only the gate checks this: `status`, `dispatch` and `integrate` do not flag linked worktrees
+  of a no-worktree repo, so they need no waiver.
 - A repo whose work already merged into `origin/<base>` is done: the gate prints
   `NOTE <repo>: <topic> already merged into origin/<base> (<sha10>): done` and skips that repo's worktree, fast checks,
   base diff, QA and per-task checks, and prints no push or PR command for it. It reads the existing remote-tracking

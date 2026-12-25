@@ -100,7 +100,9 @@ A task lead reports with `factory-pipeline.py report ... --send`, which sends on
 - Never edit another task's worktree. One mutating command per worktree at a time: parallel sub-sessions edit
   disjoint files and run no git write.
 - **No-worktree repos** (section 10; a root file in `no_worktree_markers` also marks one): the task lead runs on the
-  plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict.
+  plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict. When the
+  owner decides such a repo uses one linked worktree anyway, the plan records it in `worktree_waivers`
+  (`{repo, path, owner, date, reason}`, `docs/pipeline-cli.md` "validate") and the gate notes it instead of blocking.
 - **Shared exclusive resources** (settings `exclusive_resources`: an editor or test runner, a container stack, a test
   lab, fixed ports) go to one task at a time; a task without one reports the check `NOT_RUN`.
 - **Full test runs are shared:** one per machine (section 10 "QA tiers"); create no worktree or branch while one runs.

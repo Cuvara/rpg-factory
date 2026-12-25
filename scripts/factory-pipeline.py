@@ -7,7 +7,9 @@ skills/delivery/pipeline-defaults.json with `--registry none`, RPG_FACTORY_PIPEL
 file (the installed plugin always ships registry.json, so there the flag or the variable selects them); every command the
 script prints for a next session then carries `--registry none`. A plan may set `no_worktree_markers`
 and `known_failing` ([{check, reason}]: checks that already fail at the base; specs name them, QA reports FAIL_AT_BASE).
-`model_scope_widen` records plan-specific model scope additions and their basis. Plan format: docs/schemas/pipeline-plan.schema.json.
+`model_scope_widen` records plan-specific model scope additions and their basis. `worktree_waivers` records an owner's
+decision that a no-worktree repo uses ONE linked worktree ({repo, path, owner, date, reason}; the gate then notes it
+instead of blocking). Plan format: docs/schemas/pipeline-plan.schema.json.
 
   tier [--json] [--context-json FILE] [-- <factory-context.sh args>]
         XS | S | M | L from the routing snapshot (repos, modules, files, contracts, generated paths). XS (registry
@@ -1490,6 +1492,57 @@ def xs_plan_errors(plan, reg, pipe, tasks):
     return errors
 
 
+WAIVER_KEYS = ("repo", "path", "owner", "date", "reason")
+
+
+def worktree_waivers(plan, reg):
+    """The plan's `worktree_waivers` (an owner's recorded decision that a no-worktree repo uses ONE linked worktree):
+    ({repo key: entry with `canon`, the waived path as _canon spells it}, errors). Only well-formed entries of a repo
+    that really takes no worktree are returned; every other entry is an error."""
+    raw = plan.get("worktree_waivers")
+    if raw is None and "worktree_waivers" not in plan:
+        return {}, []
+    if not isinstance(raw, list):
+        return {}, ["worktree_waivers must be an array of {repo, path, owner, date, reason} objects"]
+    out, errors = {}, []
+    for i, e in enumerate(raw):
+        where = f"worktree_waivers[{i}]"
+        if not isinstance(e, dict):
+            errors.append(f"{where}: must be an object with repo, path, owner, date and reason")
+            continue
+        for k in sorted(set(e) - set(WAIVER_KEYS)):
+            errors.append(f"{where}: unknown key {k}")
+        empty = [k for k in WAIVER_KEYS if not (isinstance(e.get(k), str) and e[k].strip())]
+        if empty:
+            errors.append(f"{where}: needs a non-empty string {', '.join(empty)}")
+            continue
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", e["date"]):
+            errors.append(f"{where}: date {json.dumps(e['date'])} is not YYYY-MM-DD")
+            continue
+        try:
+            datetime.strptime(e["date"], "%Y-%m-%d")
+        except ValueError:
+            errors.append(f"{where}: date {json.dumps(e['date'])} is not a calendar date")
+            continue
+        key = e["repo"]
+        if key not in (plan.get("repos") or {}) and key not in reg.get("repos", {}):
+            errors.append(f"{where}: unknown repo `{key}` (neither a registry repo nor in plan.repos)")
+            continue
+        if key in out:
+            errors.append(f"{where}: repo `{key}` is already waived (one linked worktree per repo)")
+            continue
+        info = repo_info(plan, reg, key)
+        if info["worktrees"]:
+            errors.append(f"{where}: repo `{key}` takes worktrees; a waiver is only for a no-worktree repo")
+            continue
+        path, why = plan_paths.resolve_repo_path(e["path"], plan.get("_path", os.path.join(os.getcwd(), "plan.json")), reg)
+        if why or not path:
+            errors.append(f"{where}: path {json.dumps(e['path'])}: {why or 'does not resolve'}")
+            continue
+        out[key] = {**e, "canon": _canon(path)}
+    return out, errors
+
+
 def validate(plan, reg):
     pipe = settings(reg)
     errors, warnings = [], pr.warnings(pipe, plan.get("tasks") or [])
@@ -1531,6 +1584,7 @@ def validate(plan, reg):
                     errors.append(f"known_failing[{i}]: unknown key {k}")
                 if not unknown:  # an entry in error gets the error only, not also the known-failing warning
                     warnings.append(f"known failing at base: {e['check']} - {e['reason']}")
+    errors.extend(worktree_waivers(plan, reg)[1])
     tasks = plan.get("tasks") or []
     ids = [t.get("id") for t in tasks]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
@@ -4952,6 +5006,10 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
         home, extra = worktree_for(info["path"], plan["topic"])
         if not info["worktrees"]:
             mine = [t["path"] for t in extra if str(t.get("branch", "")).startswith(plan["topic"])]
+            waiver = worktree_waivers(plan, reg)[0].get(key)  # the owner's recorded decision: ONE linked worktree
+            for p in [p for p in mine if waiver and _canon(p) == waiver["canon"]]:
+                mine.remove(p)
+                notes.append(f"{key}: worktree {p} waived by {waiver['owner']} on {waiver['date']}: {waiver['reason']}")
             if mine:
                 blockers.append(f"{key}: no-worktree repo has pipeline worktrees {', '.join(mine)} ({info['reason']})")
         if not home:
