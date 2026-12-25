@@ -1,0 +1,23 @@
+{
+  "schema": "rpg.testlab.scenario.v1",
+  "id": "G5U3",
+  "version": 1,
+  "title": "G5 U3: long 25 s network cut against the hold edge, 5 per client",
+  "description": "Cell U3 of the G5 rendered-client churn pre-registration (rpg-mmo-server backend/docs/measurements/2026-12-21-g5-unity-churn-prereg.md, sections 4 and 5). As U1 with one difference, the offline time: three rendered clients on map_01, each on its own player copy, a 90 s cycle (offsets 0 / 30 / 60 s), 15 s connected and settled, then a program-scoped Windows firewall block of both directions for 25 s. 5 drops per client; odd drops engaged, even drops idle. Rules are created and removed by exact name per client; none may remain.",
+  "clients": 3,
+  "map": "map_01",
+  "seed": 5,
+  "duration_s": 600,
+  "join_timeout_s": 120,
+  "player_copies": true,
+  "churn": {"cell": "u3", "mechanism": "firewall_cut", "clients": [0, 1, 2], "cycle_s": 90, "offsets_s": [0, 30, 60], "drops_per_client": 5, "connected_s": 15, "engaged_s": 10, "offline_s": 25},
+  "assertions": [
+    {"id": "in_world", "check": "clients_in_world"},
+    {"id": "server_alive", "check": "server_alive"},
+    {"id": "tick", "check": "server_tick"},
+    {"id": "schedule", "check": "churn_schedule", "title": "every scheduled drop has its record, on time, restored or relaunched"},
+    {"id": "observers", "check": "churn_observers", "max_gap_ms": 250, "title": "outside its own drop windows no client sees a session close, a reconnect or a snapshot gap above 250 ms"},
+    {"id": "firewall_clean", "check": "firewall_clean", "title": "every firewall rule was removed in time and none remains"},
+    {"id": "cut_silence", "check": "cut_silence", "title": "a cut client receives no snapshot from 1 s after the cut to its end"}
+  ]
+}

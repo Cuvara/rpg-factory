@@ -25,11 +25,15 @@ class ClientError(RuntimeError):
 
 
 class Player:
-    def __init__(self, index: int, run_dir: Path, run_id: str, device: str):
+    """One rendered client. `exe` is the program it runs: its own player copy (G5 churn cells,
+    `player_copies: true`, testlab/docs/G5-CHURN.md "Player copies"), or None for the configured build."""
+
+    def __init__(self, index: int, run_dir: Path, run_id: str, device: str, exe: Path | None = None):
         self.index = index
         self.dir = run_dir / f"client-{index}"
         self.device = device
         self.run_id = run_id
+        self.exe: Path | None = Path(exe) if exe is not None else None
         self.proc: subprocess.Popen | None = None
         self.pid: int | None = None
         self.launches = 0
@@ -43,10 +47,14 @@ class Player:
         return util.read_json(self.status_path, default={}) or {}
 
 
-def register_active(cfg: LabConfig, run_id: str, pids: list[int], exe: Path) -> None:
+def register_active(cfg: LabConfig, run_id: str, pids: list[int], exe: Path,
+                    exes: dict | None = None) -> None:
+    """Record this run's player PIDs. `exes` maps a PID to the program it runs (a player copy); a PID
+    without an entry runs `exe`. Both are kept: `"exes": {"<pid>": "<exe>"}` beside `"exe"`."""
     path = cfg.runs_root / ACTIVE_FILE
     data = util.read_json(path, default={}) or {}
-    data[run_id] = {"pids": pids, "exe": str(exe)}
+    own = {str(pid): str((exes or {}).get(pid) or exe) for pid in pids if pid is not None}
+    data[run_id] = {"pids": pids, "exe": str(exe), "exes": own}
     util.write_json(path, data)
 
 
@@ -59,13 +67,18 @@ def unregister_active(cfg: LabConfig, run_id: str) -> None:
 
 def clean_orphans(cfg: LabConfig) -> list[str]:
     """Kill players left by an interrupted run - only PIDs this lab recorded, and only while the
-    process behind the PID is still that player executable (a reused PID is never killed)."""
+    process behind the PID is still that PID's own player executable (its copy when `exes` names
+    one; a reused PID, or a PID running another copy, is never killed)."""
     path = cfg.runs_root / ACTIVE_FILE
     data = util.read_json(path, default={}) or {}
     done = []
     for run_id, entry in list(data.items()):
-        exe = os.path.normcase(os.path.abspath(entry.get("exe", "")))
+        exes = entry.get("exes") if isinstance(entry.get("exes"), dict) else {}
         for pid in entry.get("pids", []):
+            own = exes.get(str(pid)) or entry.get("exe") or ""
+            if not own:
+                continue
+            exe = os.path.normcase(os.path.abspath(own))
             image = util.process_image(pid)
             if image and os.path.normcase(os.path.abspath(image)) == exe:
                 util.kill_tree(pid)
@@ -76,7 +89,7 @@ def clean_orphans(cfg: LabConfig) -> list[str]:
 
 
 def launch(cfg: LabConfig, sc: dict, player: Player, plan_path: Path, control_path: Path) -> None:
-    exe = cfg.player_exe
+    exe = player.exe or cfg.player_exe
     if not exe.exists():
         raise ClientError(f"player not found: {exe} (build it: testlab.py build-client)")
     player.dir.mkdir(parents=True, exist_ok=True)

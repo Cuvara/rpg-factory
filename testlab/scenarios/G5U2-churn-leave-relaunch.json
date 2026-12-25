@@ -1,0 +1,21 @@
+{
+  "schema": "rpg.testlab.scenario.v1",
+  "id": "G5U2",
+  "version": 1,
+  "title": "G5 U2: graceful leave and fresh login of the same device 6 s later, 10 per client",
+  "description": "Cell U2 of the G5 rendered-client churn pre-registration (rpg-mmo-server backend/docs/measurements/2026-12-21-g5-unity-churn-prereg.md, sections 4 and 5). Three rendered clients on map_01, enemy AI as shipped, each on its own player copy. Each client runs a 90 s cycle (offsets 0 / 30 / 60 s): 15 s connected and settled, then its own quit action (NetworkClient.Disconnect()) ends the process; the harness waits for the exit and relaunches the same device from the same copy 6 s after the quit, with a plan that drops every action already past. Odd drops are engaged, even drops idle. Nothing is killed. This path does not involve ReconnectPolicy.",
+  "clients": 3,
+  "map": "map_01",
+  "seed": 5,
+  "duration_s": 1000,
+  "join_timeout_s": 120,
+  "player_copies": true,
+  "churn": {"cell": "u2", "mechanism": "leave_relaunch", "clients": [0, 1, 2], "cycle_s": 90, "offsets_s": [0, 30, 60], "drops_per_client": 10, "connected_s": 15, "engaged_s": 10, "relaunch_after_s": 6},
+  "assertions": [
+    {"id": "in_world", "check": "clients_in_world"},
+    {"id": "server_alive", "check": "server_alive"},
+    {"id": "tick", "check": "server_tick"},
+    {"id": "schedule", "check": "churn_schedule", "title": "every scheduled drop has its record, on time, restored or relaunched"},
+    {"id": "observers", "check": "churn_observers", "max_gap_ms": 250, "title": "outside its own drop windows no client sees a session close, a reconnect or a snapshot gap above 250 ms"}
+  ]
+}

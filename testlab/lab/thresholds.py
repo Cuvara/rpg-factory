@@ -99,6 +99,10 @@ SOURCES = {
     ("player_count_baseline", "leave_within_s"): "same instant as churn_ghosts (quiet window start)",
     ("player_count_baseline", "drop_gone_within_s"): "same instant as churn_ghosts (quiet window start)",
     ("players_online", "mode"): "scenario decision: the end of the run",
+    # G5 churn family (testlab/docs/G5-CHURN.md "Checks"; rpg-mmo-server
+    # backend/docs/measurements/2026-12-21-g5-unity-churn-prereg.md section 9).
+    ("churn_observers", "max_gap_ms"): f"G5 pre-registration section 9 check 6: the lab-wide snapshot_cadence limit "
+                                       f"(250 ms, {POLICY})",
     # S18 packet impairment (netem.ndjson). The profile itself is in the "Impairment profiles" section.
     ("netem_cleanup", "max_late_s"): f"{POLICY}: the removal is 3 tc commands plus a verification, 1-2 s each through WSL; "
                                      "10 s is several times that",
@@ -339,6 +343,26 @@ def scenario_rows() -> list[tuple]:
     return rows
 
 
+def churn_summary(sc: dict) -> str | None:
+    """One cell of the Scenario timing table for a G5 churn cell (its 15-30 drops are not listed one by one):
+    mechanism, drops, and the offline or relaunch time. None for a scenario without a churn block."""
+    ch = sc.get("churn")
+    if not ch:
+        return None
+    sched = sc.get("churn_schedule") or []
+    clients = ch.get("clients") or []
+    head = (f"churn {ch.get('mechanism')}: {len(sched)} drops ({len(clients)} client(s) x {ch.get('drops_per_client')}, "
+            f"cycle {_fmt(ch.get('cycle_s'))} s, offsets {'/'.join(_fmt(o) for o in ch.get('offsets_s') or [])} s)")
+    if ch.get("mechanism") == "firewall_cut":
+        tail = f"offline {_fmt(ch.get('offline_s'))} s"
+    elif ch.get("mechanism") == "leave_relaunch":
+        tail = f"relaunch {_fmt(ch.get('relaunch_after_s'))} s after the quit"
+    else:
+        tail = "scheduled, not injected (control)"
+    first = f", first at {_fmt(sched[0]['at_s'])} s" if sched else ""
+    return f"{head}, {tail}{first}"
+
+
 def render() -> str:
     lines = [
         "# Test lab thresholds",
@@ -361,7 +385,7 @@ def render() -> str:
               "| Scenario | Duration s | Client / server sample Hz | Disruptions |", "|---|---|---|---|"]
     for sid in scenarios.list_ids():
         sc = scenarios.load(sid)
-        dis = ", ".join(f"{d['kind']} at {d['at_s']} s" for d in sc["disruptions"]) or "-"
+        dis = churn_summary(sc) or ", ".join(f"{d['kind']} at {d['at_s']} s" for d in sc["disruptions"]) or "-"
         lines.append(f"| {sid} | {sc['duration_s']} | {sc['sample_hz']} / {sc['server_sample_hz']} | {dis} |")
     lines += ["", "## Impairment profiles", "",
               "| Scenario | Phases (baseline / impaired / recovery s) | Per direction | Source |", "|---|---|---|---|"]

@@ -1,0 +1,21 @@
+{
+  "schema": "rpg.testlab.scenario.v1",
+  "id": "G5U0",
+  "version": 1,
+  "title": "G5 control: the U1 schedule, plan and players with no drop injected",
+  "description": "Cell U0 of the G5 rendered-client churn pre-registration (rpg-mmo-server backend/docs/measurements/2026-12-21-g5-unity-churn-prereg.md, section 4): the control arm of U1. Three rendered clients on map_01, enemy AI as shipped, each on its own player copy. The U1 schedule (75 s cycle, offsets 0 / 25 / 50 s, 10 drops per client, engaged casts before odd drops) is written to churn_schedule, but no cut is injected, so U0 differs from U1 only in the cut. An unplanned reconnect or session close here is FAIL.",
+  "clients": 3,
+  "map": "map_01",
+  "seed": 5,
+  "duration_s": 900,
+  "join_timeout_s": 120,
+  "player_copies": true,
+  "churn": {"cell": "u0", "mechanism": "none", "clients": [0, 1, 2], "cycle_s": 75, "offsets_s": [0, 25, 50], "drops_per_client": 10, "connected_s": 15, "engaged_s": 10},
+  "assertions": [
+    {"id": "in_world", "check": "clients_in_world"},
+    {"id": "server_alive", "check": "server_alive"},
+    {"id": "tick", "check": "server_tick"},
+    {"id": "schedule", "check": "churn_schedule", "title": "every scheduled drop has its record, on time, restored or relaunched"},
+    {"id": "observers", "check": "churn_observers", "max_gap_ms": 250, "title": "outside its own drop windows no client sees a session close, a reconnect or a snapshot gap above 250 ms"}
+  ]
+}

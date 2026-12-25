@@ -87,6 +87,11 @@ choice nobody has measured against. Treat the policy limits as policy, not as va
 
 | Scenario | Assertion | Check | Parameter | Value | Source |
 |---|---|---|---|---|---|
+| G5CAL | `observers` | `churn_observers` | max_gap_ms | `250` | G5 pre-registration section 9 check 6: the lab-wide snapshot_cadence limit (250 ms, policy, unvalidated) |
+| G5U0 | `observers` | `churn_observers` | max_gap_ms | `250` | G5 pre-registration section 9 check 6: the lab-wide snapshot_cadence limit (250 ms, policy, unvalidated) |
+| G5U1 | `observers` | `churn_observers` | max_gap_ms | `250` | G5 pre-registration section 9 check 6: the lab-wide snapshot_cadence limit (250 ms, policy, unvalidated) |
+| G5U2 | `observers` | `churn_observers` | max_gap_ms | `250` | G5 pre-registration section 9 check 6: the lab-wide snapshot_cadence limit (250 ms, policy, unvalidated) |
+| G5U3 | `observers` | `churn_observers` | max_gap_ms | `250` | G5 pre-registration section 9 check 6: the lab-wide snapshot_cadence limit (250 ms, policy, unvalidated) |
 | S01 | `spawn_overlap` | `spawn_overlap` | min_distance | `0.5` | policy, unvalidated (rpg-mmo-server#469 report) |
 | S01 | `snapshots` | `snapshot_cadence` | max_gap_ms | `250` | policy, unvalidated |
 | S02 | `snapshots` | `snapshot_cadence` | max_gap_ms | `250` | policy, unvalidated |
@@ -299,6 +304,11 @@ choice nobody has measured against. Treat the policy limits as policy, not as va
 
 | Scenario | Duration s | Client / server sample Hz | Disruptions |
 |---|---|---|---|
+| G5CAL | 300 | 20 / 5 | churn firewall_cut: 3 drops (1 client(s) x 3, cycle 75 s, offsets 0 s), offline 12 s, first at 15.0 s |
+| G5U0 | 900 | 20 / 5 | churn none: 30 drops (3 client(s) x 10, cycle 75 s, offsets 0/25/50 s), scheduled, not injected (control), first at 15.0 s |
+| G5U1 | 900 | 20 / 5 | churn firewall_cut: 30 drops (3 client(s) x 10, cycle 75 s, offsets 0/25/50 s), offline 12 s, first at 15.0 s |
+| G5U2 | 1000 | 20 / 5 | churn leave_relaunch: 30 drops (3 client(s) x 10, cycle 90 s, offsets 0/30/60 s), relaunch 6 s after the quit, first at 15.0 s |
+| G5U3 | 600 | 20 / 5 | churn firewall_cut: 15 drops (3 client(s) x 5, cycle 90 s, offsets 0/30/60 s), offline 25 s, first at 15.0 s |
 | S01 | 15 | 20 / 5 | - |
 | S02 | 60 | 20 / 5 | - |
 | S03 | 22 | 20 / 5 | - |
