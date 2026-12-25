@@ -27,6 +27,7 @@
         "scripts/README.md",
         "commands/pipeline.md",
         "tests/pipeline-sweep.test.sh",
+        "tests/run-all.sh",
         "tests/commands.test.sh",
         "tests/README.md",
         "tests/ci-windows-suites.txt",
