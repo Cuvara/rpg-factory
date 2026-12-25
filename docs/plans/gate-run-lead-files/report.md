@@ -1,4 +1,4 @@
-PASS: PR pending, CI pending
+PASS: https://github.com/Cuvara/rpg-factory/pull/189, CI green (28 checks pass, ci-ok pass, run 51756312850 at d5174b54)
 
 # Run report - gate-run-lead-files / plugin (integration)
 
@@ -56,7 +56,7 @@ Command: `factory-pipeline.py gate docs/plans/gate-run-lead-files/plan.json`   R
 - Commands the gate printed: `git push -u origin fix/pipeline/gate-run-lead-files`; `gh pr create --base main --head fix/pipeline/gate-run-lead-files --title 'fix(pipeline): run lead files never make a task review or QA STALE' --body-file <final report.md>`; `gh pr checks <pr> --watch`
 
 ## PR
-- URL: pending
+- URL: https://github.com/Cuvara/rpg-factory/pull/189
 - Title: fix(pipeline): run lead files never make a task review or QA STALE
 - Base: main   Head: fix/pipeline/gate-run-lead-files
 
@@ -64,8 +64,36 @@ Command: `factory-pipeline.py gate docs/plans/gate-run-lead-files/plan.json`   R
 Command: `gh pr checks <pr> --watch`
 | Check | State | Link |
 |---|---|---|
+| ci-ok | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160003127891 |
+| inline checks (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875161 |
+| inline checks (windows-2025) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875222 |
+| plan | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000789764 |
+| suite scripts/check-registry.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875765 |
+| suite scripts/checks/english-only.py (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875949 |
+| suite scripts/checks/portable-paths.py (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875868 |
+| suite scripts/checks/skill-citations.py (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875933 |
+| suite scripts/checks/workspace-readers.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875862 |
+| suite tests/affected.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875865 |
+| suite tests/changelog.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875834 |
+| suite tests/commands.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875796 |
+| suite tests/delivery-generic.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875904 |
+| suite tests/facts.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000876049 |
+| suite tests/file-guard.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875833 |
+| suite tests/file-guard.test.sh (windows-2025) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875825 |
+| suite tests/git-guard.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875840 |
+| suite tests/git-guard.test.sh (windows-2025) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875875 |
+| suite tests/new-skill.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875872 |
+| suite tests/new-skill.test.sh (windows-2025) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875932 |
+| suite tests/orca-commands.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000876063 |
+| suite tests/parallel-policy.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875913 |
+| suite tests/pipeline.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875902 |
+| suite tests/portable-paths.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875923 |
+| suite tests/routing-golden.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875885 |
+| suite tests/routing-properties.test.py (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875964 |
+| suite tests/routing.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000876043 |
+| suite tests/skills-lint.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51756312850/job/160000875752 |
 
-Final state: pending
+Final state: green - 28 of 28 checks pass, ci-ok pass (run 51756312850, report commit d5174b54)
 
 ## Cost
 - Sessions: task lead, verify sessions, 2 integrator sessions (first one stopped at BLOCKED on the drift)
