@@ -4,7 +4,7 @@ PASS: PR pending, CI pending
 
 Candidate SHA: 9ec89409947039a324f920a87bbd4b0444b10b50   (`git rev-parse HEAD` in the QA tree: 9ec89409947039a324f920a87bbd4b0444b10b50 - equal)
 QA agent: claude   Implementers: r1-testlab-churn: see task records
-Tree: C:/Workspaces/UnityIndie/feat-measure-s28-g5-prereqs (integration checkout, branch feat/measure/s28-g5-prereqs)
+Tree: ${RPG_FACTORY_WORKSPACE}/feat-measure-s28-g5-prereqs (integration checkout, branch feat/measure/s28-g5-prereqs)
 
 ## Acceptance criteria
 | Task | Criterion | State | Evidence |
