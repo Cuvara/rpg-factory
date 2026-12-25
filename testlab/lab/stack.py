@@ -10,6 +10,11 @@ Isolation rules (each one a past or likely incident):
   name: exactly one container must match, else the command is refused.
 - Scenario server settings travel through `STACK_SCRATCH_EXTRA_ENV` (an env file appended last to
   `.env.scratch`), never through exported variables: a Windows docker shim would drop them.
+- An external stack never reads the stack host's shared `backend/deploy/.env` (secrets gate). stack.sh
+  --scratch builds `.env.scratch` from the `.env` of its own directory, so the lab runs it in a lab-owned
+  copy, `backend/.testlab-deploy` (_prepare_scratch_deploy), whose `.env` is the copy's `.env.example`:
+  dev defaults plus the lab's generated secrets. The local stack (WSL) still runs in the server worktree,
+  whose `.env.scratch` inherits that worktree's `.env`.
 - A healthy stack whose settings are unchanged is reused; a settings change recreates only the
   services compose decides changed. Every restart is recorded in the run's stack.json.
 """
@@ -71,17 +76,49 @@ class StackError(RuntimeError):
     pass
 
 
-def remote_deploy_dir(cfg: LabConfig) -> str:
-    """backend/deploy of the server checkout on the stack host (unquoted: `shlex.quote` it into a command)."""
+# The lab-owned copy of backend/deploy on the stack host: a sibling of deploy, so the build contexts `..` of stack.sh
+# and its `../nakama`, `../smoketest` paths still resolve to backend/.
+SCRATCH_DEPLOY_NAME = ".testlab-deploy"
+
+
+def source_deploy_dir(cfg: LabConfig) -> str:
+    """backend/deploy of the server checkout on the stack host, for reads that never touch its .env (the stack.sh
+    probes, the scratch port echoes, the compose file). Nothing runs in it. Unquoted: `shlex.quote` it."""
     return f"{cfg.stack_remote_dir}/backend/deploy"
 
 
+def remote_deploy_dir(cfg: LabConfig) -> str:
+    """The lab-owned scratch copy of backend/deploy on the stack host (backend/.testlab-deploy), where stack.sh,
+    docker compose, the extra env file and the trace files live (_prepare_scratch_deploy). Unquoted."""
+    return f"{cfg.stack_remote_dir}/backend/{SCRATCH_DEPLOY_NAME}"
+
+
 def _remote_file(cfg: LabConfig, name: str) -> str:
-    """A file in the remote deploy directory, quoted for a shell command."""
+    """A file in the scratch deploy copy, quoted for a shell command."""
     return shlex.quote(f"{remote_deploy_dir(cfg)}/{name}")
 
 
+def _source_file(cfg: LabConfig, name: str) -> str:
+    """A file in the server checkout's backend/deploy (read-only use), quoted for a shell command."""
+    return shlex.quote(f"{source_deploy_dir(cfg)}/{name}")
+
+
 EXTRA_ENV_NAME = ".testlab-extra.env"
+# The env files of the scratch copy the teardown removes: the copy's .env (from .env.example), the .env.scratch
+# stack.sh generates from it and the scenario env file.
+SCRATCH_ENV_FILES = (".env", ".env.scratch", EXTRA_ENV_NAME)
+# Never copied from the source deploy directory: every env file but .env.example (.env holds the developer's or the
+# CD's secrets, .env.scratch is built from it), the lab's own files of older versions, and the other credentials the
+# deploy .gitignore lists (kubeconfig, local Agones secrets, the tenant registry). Unanchored tar patterns: a
+# pattern matches the name at any depth, and tar never opens an excluded file.
+SCRATCH_COPY_EXCLUDES = (".env", ".env.scratch", ".env.*", ".testlab-*", "kubeconfig.local*",
+                         "./agones/secret-*.local.yaml", "./tenant/state")
+# A plugin the lab built in the copy (stack.sh up) survives a refresh.
+SCRATCH_KEEP_PLUGIN = "./modules/nakama.so"
+# A non-comment line of the copied stack.sh that names the shared deploy/.env by path would read it from the copy.
+SHARED_ENV_REF = r"deploy/\.env"
+SHARED_ENV_RISK = ("the shared backend/deploy/.env of the stack host (the developer's or the CD's secrets) could be "
+                   "read; the lab never reads it")
 
 # Used only if the remote scratch block yields no literal port assignments.
 SCRATCH_PORT_DEFAULTS = {
@@ -100,7 +137,7 @@ def _external_stack_ports(cfg: LabConfig) -> dict[str, int]:
     """
     block = r'/^if .*"\$SCRATCH" .*; then/,/^[[:space:]]*} >/p'
     echoes = r'^[[:space:]]*echo "[A-Z][A-Z0-9_]*_PORT=[0-9]+"[[:space:]]*$'
-    res = remote.shell(cfg, f"sed -n {shlex.quote(block)} {_remote_file(cfg, 'stack.sh')} | "
+    res = remote.shell(cfg, f"sed -n {shlex.quote(block)} {_source_file(cfg, 'stack.sh')} | "
                        f"grep -E {shlex.quote(echoes)}", timeout=30)
     ports = {name: int(port) for name, port in
              re.findall(r'^\s*echo "([A-Z][A-Z0-9_]*_PORT)=([0-9]+)"\s*$', res.stdout, re.M)}
@@ -302,13 +339,13 @@ def _preflight_external(cfg: LabConfig, report: dict, running: list) -> None:
     """The checks of an external stack: the server checkout on the stack host, its ports, the local forward ports."""
     for name in (cfg.gameserver_container, cfg.redis_container):
         assert_scratch_name(cfg, name)
-    stack_sh = _remote_file(cfg, "stack.sh")
+    stack_sh = _source_file(cfg, "stack.sh")
     probe = (f"test -f {stack_sh} && echo present; "
              f"grep -q STACK_SCRATCH_EXTRA_ENV {stack_sh} && echo extra-env; "
              f"grep -q $'\\r' {stack_sh} || echo lf")
     res = remote.shell(cfg, probe, timeout=60)
     marks = set(res.stdout.split())
-    where = f"{remote_deploy_dir(cfg)}/stack.sh"
+    where = f"{source_deploy_dir(cfg)}/stack.sh"
     if "present" not in marks:
         raise StackError(f"stack.sh not found at {where} on the stack host (set stack_remote_dir)")
     if "extra-env" not in marks:
@@ -355,9 +392,10 @@ def _preflight_external(cfg: LabConfig, report: dict, running: list) -> None:
 def lab_secrets(cfg: LabConfig) -> dict:
     """Secrets the LAB owns for its scratch stack, generated once and kept under runs_root.
 
-    The scratch stack would otherwise inherit the developer's backend/deploy/.env, which the lab
-    must not read (secrets gate). With its own JWT/join-token secrets the lab can hand them to the
-    headless load generator (-join direct) without ever opening that file.
+    The lab never reads a backend/deploy/.env (secrets gate). A local scratch stack inherits the server
+    worktree's .env and an external one the .env.example defaults of its scratch copy; these secrets, appended
+    last through STACK_SCRATCH_EXTRA_ENV, win over both, so the lab can hand them to the headless load
+    generator (-join direct) without ever opening that file.
     """
     import secrets as _secrets
     path = cfg.runs_root / "stack" / "secrets.json"
@@ -416,8 +454,9 @@ def env_for(scenario: dict, cfg: LabConfig | None = None) -> dict:
             env["GAMESERVER_PUBLIC_ADDR"] = f"{cfg.stack_public_host}:{cfg.game_port}"
     if scenario.get("map"):
         env["GAMESERVER_MAP_ID"] = scenario["map"]
-        # Pinned here because .env.scratch inherits the developer's .env, which may pin
-        # GAMESERVER_ID to map_01's id whatever map the server actually runs.
+        # Pinned here because .env.scratch starts from an env file the lab does not control (the local
+        # worktree's .env, or the external copy's .env.example), which may pin GAMESERVER_ID to map_01's id
+        # whatever map the server actually runs.
         env["GAMESERVER_ID"] = f"gs-dotnet-{scenario['map']}"
     if scenario.get("seed") is not None:
         env["GAMESERVER_ENEMY_SEED"] = str(scenario["seed"])
@@ -435,7 +474,7 @@ def compose_forwards(cfg: LabConfig, var: str) -> bool:
     """The compose file passes `var` into the containers (the game server's environment is an
     explicit list, so a setting compose does not forward never reaches the server)."""
     if cfg.external:
-        res = remote.shell(cfg, f"cat {_remote_file(cfg, 'docker-compose.yml')}", timeout=30)
+        res = remote.shell(cfg, f"cat {_source_file(cfg, 'docker-compose.yml')}", timeout=30)
         if res.returncode != 0:
             return False
         text = res.stdout
@@ -772,6 +811,82 @@ def ensure(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_rest
     return record
 
 
+def _scratch_step(cfg: LabConfig, command: str, what: str, timeout: float = 60):
+    """One command of the scratch copy setup on the stack host; a failure names the step and stops the run."""
+    try:
+        res = remote.shell(cfg, command, timeout=timeout)
+    except remote.RemoteError as exc:
+        raise StackError(f"scratch deploy copy: {what} could not run on the stack host: {exc}") from exc
+    if res.returncode != 0:
+        raise StackError(f"scratch deploy copy: {what} failed (exit {res.returncode}): "
+                         + remote.redact(cfg, (res.stderr or res.stdout).strip()[:300]))
+    return res
+
+
+def _scratch_refusal(detail: str) -> StackError:
+    return StackError(f"scratch deploy copy: {detail}; refusing to start the scratch stack: {SHARED_ENV_RISK}")
+
+
+def _prepare_scratch_deploy(cfg: LabConfig, record: dict) -> None:
+    """Refresh the lab-owned scratch copy of backend/deploy (remote_deploy_dir) from the server checkout, without
+    its .env, and give it a `.env` made from its `.env.example` (mode 0600).
+
+    stack.sh --scratch writes `.env.scratch` from the `.env` of the directory it runs in (`cat .env`); run in the
+    checkout's deploy directory it would inherit the stack host's shared .env. The source .env is never read,
+    copied or sourced: tar --exclude never opens an excluded file. Fails closed (StackError naming the shared .env
+    risk, before any stack.sh runs) when the copy is a symlink or resolves to the source directory, when the copied
+    .env.example is missing or not a regular file (stack.sh would make .env some other way), when a non-comment
+    line of the copied stack.sh names deploy/.env, or when the copy's .env is not a regular file after the write.
+    The lab's generated secrets still arrive through STACK_SCRATCH_EXTRA_ENV, appended last, so they win over the
+    .env.example defaults."""
+    src, dst = source_deploy_dir(cfg), remote_deploy_dir(cfg)
+    qsrc, qdst = shlex.quote(src), shlex.quote(dst)
+    # 1. The copy is a directory of its own: never a symlink (checked before mkdir, which would follow it) and never
+    #    the source directory under another name.
+    guard = _scratch_step(cfg, f"if [ -L {qdst} ]; then echo link; exit 0; fi; umask 077 && mkdir -p {qdst} && "
+                               f'echo "src=$(realpath -e {qsrc})" && echo "dst=$(realpath -e {qdst})"',
+                          "checking the copy directory", 30)
+    lines = guard.stdout.splitlines()
+    if "link" in lines:
+        raise _scratch_refusal(f"{SCRATCH_DEPLOY_NAME} is a symlink")
+    real = dict(line.split("=", 1) for line in lines if line.startswith(("src=", "dst=")))
+    if not real.get("src") or not real.get("dst"):
+        raise _scratch_refusal(f"cannot resolve the real paths of deploy and {SCRATCH_DEPLOY_NAME}")
+    if real["src"] == real["dst"]:
+        raise _scratch_refusal(f"{SCRATCH_DEPLOY_NAME} resolves to the server checkout's deploy directory")
+    # 2. Refresh: the tree without the excluded files, then .env.example alone (the .env.* pattern excludes it).
+    #    -p keeps the source modes (the containers read the bind-mounted files as other users); the copy root itself
+    #    stays 0700 (--no-overwrite-dir).
+    excludes = " ".join(f"--exclude={shlex.quote(p)}" for p in SCRATCH_COPY_EXCLUDES)
+    keep = shlex.quote(f"--exclude={SCRATCH_KEEP_PLUGIN}")
+    untar = f"tar -xpf - --no-overwrite-dir -C {qdst}"
+    refresh = (f"cd {qsrc} && keep=; if [ -f {shlex.quote(dst + '/' + NAKAMA_MODULE)} ]; then keep={keep}; fi; "
+               f"tar -cf - {excludes} $keep . | {untar} && tar -cf - ./.env.example | {untar}")
+    _scratch_step(cfg, refresh, "refreshing it from the server checkout (without .env)", 600)
+    # 3. What stack.sh will read in the copy.
+    check = _scratch_step(cfg, f"cd {qdst} && if [ -f .env.example ] && [ ! -L .env.example ]; then echo example-ok; fi; "
+                               f"if [ ! -f stack.sh ]; then echo no-stack-sh; "
+                               f"elif grep -vE '^[[:space:]]*#' stack.sh | grep -qE {shlex.quote(SHARED_ENV_REF)}; "
+                               "then echo stack-sh-shared-env; else echo stack-sh-clean; fi",
+                          "checking the copied .env.example and stack.sh", 30)
+    marks = set(check.stdout.split())
+    if "example-ok" not in marks:
+        raise _scratch_refusal("the copied .env.example is missing or not a regular file (stack.sh would make .env "
+                               "some other way)")
+    if "stack-sh-clean" not in marks:
+        raise _scratch_refusal("the copied stack.sh " + ("is missing" if "no-stack-sh" in marks
+                                                         else "names the shared deploy/.env by path"))
+    # 4. The copy's .env: a fresh copy of its .env.example, owner-only. rm first: a symlink there is removed, never
+    #    followed by the copy.
+    write = _scratch_step(cfg, f"cd {qdst} && umask 077 && rm -f .env && cp .env.example .env && chmod 600 .env && "
+                               "if [ -f .env ] && [ ! -L .env ]; then echo env-regular; fi",
+                          "writing its .env from .env.example", 30)
+    if "env-regular" not in write.stdout.split():
+        raise _scratch_refusal("the copy's .env is not a regular file after the write")
+    record["actions"].append(f"scratch deploy copy refreshed (no shared .env): backend/{SCRATCH_DEPLOY_NAME}, "
+                             ".env from .env.example")
+
+
 def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, force_restart_gameserver: bool,
                     trace_estimate: int | None = None) -> dict:
     """ensure() for a stack on the stack host: the same reuse/up/restart logic, with the extra env file written
@@ -794,6 +909,7 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
     if healthy:
         record["actions"].append("reused healthy scratch stack (settings unchanged)")
     else:
+        _prepare_scratch_deploy(cfg, record)
         extra_env = f"{remote_deploy_dir(cfg)}/{EXTRA_ENV_NAME}"
         try:
             remote.write_text(cfg, extra_env, "".join(f"{k}={v}\n" for k, v in sorted(env.items())))
@@ -946,11 +1062,32 @@ def check_scenario_supported(cfg: LabConfig, sc: dict) -> None:
                              "Windows process. Run packet-impairment scenarios with --server-mode docker.")
 
 
-def _nakama_code(cfg: LabConfig) -> int:
-    """HTTP status of Nakama's /healthcheck as seen on the stack host (0 when it did not answer)."""
-    res = _probe(cfg, f"curl -s -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{cfg.nakama_port}/healthcheck", 10)
+def _nakama_get(cfg: LabConfig, scheme: str) -> int:
+    """HTTP status of one /healthcheck request on the stack host (0 when it did not answer). https uses -k: the
+    scratch stack's certificate is self-signed, and this probe only ever targets the scratch Nakama port."""
+    insecure = "k" if scheme == "https" else ""
+    res = _probe(cfg, f"curl -s{insecure} -o /dev/null -w '%{{http_code}}' "
+                      f"{scheme}://127.0.0.1:{cfg.nakama_port}/healthcheck", 10)
     code = res.stdout.strip()
     return int(code) if res.returncode == 0 and code.isdigit() else 0
+
+
+def _nakama_probe(cfg: LabConfig) -> tuple[int, str | None]:
+    """(status, scheme) of Nakama's /healthcheck as seen on the stack host. Plaintext first; anything but 200 (a TLS
+    Nakama answers a plaintext request with 400, or not at all) is asked again over https without certificate
+    verification. The scheme is the one that answered, None when neither did."""
+    code = _nakama_get(cfg, "http")
+    if code == 200:
+        return code, "http"
+    tls = _nakama_get(cfg, "https")
+    if tls:
+        return tls, "https"
+    return code, "http" if code else None
+
+
+def _nakama_code(cfg: LabConfig) -> int:
+    """HTTP status of Nakama's /healthcheck on the stack host, plaintext or TLS (0 when it did not answer)."""
+    return _nakama_probe(cfg)[0]
 
 
 def _gateway_open(cfg: LabConfig) -> bool:
@@ -1103,10 +1240,14 @@ def check_nakama_module(cfg: LabConfig, build: bool) -> None:
     if build:
         return
     if cfg.external:
-        if remote.shell(cfg, f"test -f {_remote_file(cfg, NAKAMA_MODULE)}", timeout=30).returncode != 0:
-            raise StackError(f"{remote_deploy_dir(cfg)}/{NAKAMA_MODULE} is missing on the stack host: that server "
-                             "checkout has never been built with the stack, so Nakama would start without the "
-                             "gateway_token RPC and every join would time out. Run once with --build-server.")
+        # The scratch copy runs Nakama with its own modules/; a copy that has none yet gets the checkout's at the
+        # refresh (_prepare_scratch_deploy).
+        probe = f"test -f {_remote_file(cfg, NAKAMA_MODULE)} || test -f {_source_file(cfg, NAKAMA_MODULE)}"
+        if remote.shell(cfg, probe, timeout=30).returncode != 0:
+            raise StackError(f"{NAKAMA_MODULE} is missing on the stack host (neither {remote_deploy_dir(cfg)} nor "
+                             f"{source_deploy_dir(cfg)} has it): that server checkout has never been built with the "
+                             "stack, so Nakama would start without the gateway_token RPC and every join would time "
+                             "out. Run once with --build-server.")
         return
     if not (cfg.deploy_dir / NAKAMA_MODULE).is_file():
         raise StackError(f"{cfg.deploy_dir / NAKAMA_MODULE} is missing: this server worktree has never been built "
@@ -1120,7 +1261,7 @@ REVISION_LABEL = "org.opencontainers.image.revision"
 def supports_git_revision(cfg: LabConfig) -> bool:
     """stack.sh stamps STACK_GIT_REVISION into the images (rpg-mmo-server 1dc89ed and later)."""
     if cfg.external:
-        res = remote.shell(cfg, f"grep -q STACK_GIT_REVISION {_remote_file(cfg, 'stack.sh')}", timeout=30)
+        res = remote.shell(cfg, f"grep -q STACK_GIT_REVISION {_source_file(cfg, 'stack.sh')}", timeout=30)
         return res.returncode == 0
     try:
         return "STACK_GIT_REVISION" in (cfg.deploy_dir / "stack.sh").read_text(encoding="utf-8", errors="replace")
@@ -1185,10 +1326,10 @@ def _health_external(cfg: LabConfig) -> dict:
     except ValueError:
         status = None
     status_ok = isinstance(status, dict) and bool(status.get("ok"))
-    nakama_code = _nakama_code(cfg)
+    nakama_code, nakama_scheme = _nakama_probe(cfg)
     gateway_open = _gateway_open(cfg)
     out = {"ok": status_ok and nakama_code == 200 and gateway_open, "status_ok": status_ok, "nakama": nakama_code,
-           "gateway_port_open": gateway_open, "host": "server"}
+           "nakama_scheme": nakama_scheme, "gateway_port_open": gateway_open, "host": "server"}
     if res.returncode == 255:
         out["error"] = remote.redact(cfg, (res.stderr or "").strip()[:200])
     return out
@@ -1381,21 +1522,39 @@ def down(cfg: LabConfig) -> str:
     return summary
 
 
-def _down_external(cfg: LabConfig) -> str:
-    """Stop the forwards, run `stack.sh --scratch down` on the stack host, remove the env file and the state."""
-    remote.FORWARDS.stop()
+def _remove_scratch_env_files(cfg: LabConfig) -> str:
+    """Remove the env files of the scratch copy (.env, .env.scratch, the scenario env file), the trace override and
+    the trace files (a bind-mounted trace is already fetched into a run). The copied code stays, so the next refresh
+    is incremental. Returns the summary part: whether the env files are gone."""
+    trace_files = shlex.quote(f"{remote_deploy_dir(cfg)}/{TRACE_HOST_DIR_NAME}/{TRACE_BIND_PATH.rsplit('/', 1)[1]}") + "*"
+    env_files = [_remote_file(cfg, name) for name in SCRATCH_ENV_FILES]
+    gone = " && ".join(f"[ ! -e {path} ]" for path in env_files)
+    command = f"rm -f {' '.join(env_files)} {_remote_file(cfg, TRACE_OVERRIDE_NAME)} {trace_files} && {gone}"
     try:
-        res = remote.shell(cfg, f"cd {shlex.quote(remote_deploy_dir(cfg))} && ./stack.sh --scratch down", timeout=600)
+        res = remote.shell(cfg, command, timeout=30)
     except remote.RemoteError as exc:
-        raise StackError(f"stack.sh --scratch down could not run on the stack host: {exc}") from exc
+        return f"scratch env files NOT removed ({exc})"
+    if res.returncode != 0:
+        detail = remote.redact(cfg, (res.stderr or res.stdout).strip()[:200])
+        return f"scratch env files NOT removed (exit {res.returncode}{': ' + detail if detail else ''})"
+    return "scratch env files removed"
+
+
+def _down_external(cfg: LabConfig) -> str:
+    """Stop the forwards, run `stack.sh --scratch --wipe down` in the scratch copy on the stack host (compose `down
+    -v` of the rpg-mmo-scratch project only: its containers and its volumes), then remove the copy's env files and
+    the state. The removal runs even when the down failed or could not run; the summary says whether it worked."""
+    remote.FORWARDS.stop()
+    error = None
     try:
-        # The env file, the trace override and the trace files (a bind-mounted trace is already fetched into a run).
-        trace_files = shlex.quote(f"{remote_deploy_dir(cfg)}/{TRACE_HOST_DIR_NAME}/{TRACE_BIND_PATH.rsplit('/', 1)[1]}") + "*"
-        remote.shell(cfg, f"rm -f {_remote_file(cfg, EXTRA_ENV_NAME)} {_remote_file(cfg, TRACE_OVERRIDE_NAME)} {trace_files}",
-                     timeout=30)
-    except remote.RemoteError:
-        pass  # the file only holds lab-owned scratch secrets; the down result is what matters
+        res = remote.shell(cfg, f"cd {shlex.quote(remote_deploy_dir(cfg))} && ./stack.sh --scratch --wipe down",
+                           timeout=600)
+    except remote.RemoteError as exc:
+        res, error = None, exc
+    removed = _remove_scratch_env_files(cfg)
+    if error is not None:
+        raise StackError(f"stack.sh --scratch --wipe down could not run on the stack host: {error}; {removed}") from error
     state = cfg.runs_root / "stack" / "state-external.json"
     if res.returncode == 0 and state.exists():
         state.unlink()
-    return f"stack.sh --scratch down exit={res.returncode}"
+    return f"stack.sh --scratch --wipe down exit={res.returncode}; {removed}"

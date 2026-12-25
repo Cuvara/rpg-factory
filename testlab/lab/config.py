@@ -3,7 +3,9 @@ isolated (scratch) stack uses.
 
 Defaults come from the workspace layout; every value can be overridden by an optional JSON file
 (`--config`, default `<runs_root>/testlab.config.json` when present) and then by CLI flags. Nothing
-here is a secret: the scratch stack uses the dev defaults of `backend/deploy/.env.example`.
+here is a secret. An external scratch stack runs in a lab-owned copy of backend/deploy whose `.env` is the
+dev defaults of `.env.example` (never the stack host's shared `.env`); a local one inherits the server
+worktree's `.env`. Both get the lab's own generated JWT/join-token secrets (stack.lab_secrets).
 """
 
 from __future__ import annotations
