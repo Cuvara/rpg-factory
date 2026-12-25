@@ -4982,7 +4982,8 @@ def merged_into_base_note(plan, reg, key, info):
     """The gate note for a repo whose work already merged into refs/remotes/origin/<base> (a post-merge cleanup may
     have removed its integration worktree and local topic branch while the plan stayed open), else None. Reads the
     existing remote-tracking ref (no fetch). A fresh topic with no work never counts: every task of the repo needs a
-    current review PASS whose sha is an ancestor of origin/<base>, and the local topic, when it exists, must be one too."""
+    current review PASS whose sha is an ancestor of origin/<base>, and the local topic, when it exists, must be one too;
+    an existing origin/<topic> must also be in origin/<base> (a pushed topic with a commit the base lacks is not merged)."""
     path, base = info["path"], info["base"] or "main"
     tip, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}^{{commit}}")
     if rc != 0 or not tip:

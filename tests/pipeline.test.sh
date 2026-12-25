@@ -4776,6 +4776,15 @@ expect "clear codex runtime failure" 0 "codex: available" agents "$G" --up codex
 RPG_FACTORY_AGENTS=claude v --task c1 --phase review --sha "$C1" --by claude --state PASS
 if jq -e '.fallback == "codex unavailable" and .fallback_source == "plan routing" and (.note | contains("codex unavailable per plan routing"))' "$VD/c1__review__${C1:0:12}__claude.json" >/dev/null; then pass=$((pass + 1)); echo "PASS  single claude verdict without a fallback review dispatch stamps the plan-routing fallback"
 else fail=$((fail + 1)); echo "FAIL  single claude verdict without a fallback review dispatch stamps the plan-routing fallback"; cat "$VD/c1__review__${C1:0:12}__claude.json"; fi
+# a review dispatch at this SHA that was NOT a fallback (codex available then) decides alone: codex marked down afterwards
+# never turns the implementer's same-model verdict into a plan-routing fallback, so the gate keeps the cross-model blocker
+python3 -B "$P" dispatch "$G" --task c1 --phase review --sha "$C1" --runner orca >/dev/null 2>&1 || echo "dispatch failed: c1 review at $C1"
+expect "mark codex down after a non-fallback review dispatch" 0 "MODEL_UNAVAILABLE" agents "$G" --down codex --reason 401
+v --task c1 --phase review --sha "$C1" --by claude --state PASS
+if jq -e 'has("fallback") | not' "$VD/c1__review__${C1:0:12}__claude.json" >/dev/null && jq -e 'has("fallback_source") | not' "$VD/c1__review.json" >/dev/null; then pass=$((pass + 1)); echo "PASS  a same-model verdict after a non-fallback review dispatch gets no plan-routing fallback"
+else fail=$((fail + 1)); echo "FAIL  a same-model verdict after a non-fallback review dispatch gets no plan-routing fallback"; cat "$VD/c1__review__${C1:0:12}__claude.json"; fi
+expect "the gate keeps the cross-model blocker for that same-model verdict" 1 "BLOCKER c1: reviewed by claude, cross-model review needs codex" gate "$G"
+expect "clear the codex runtime failure again" 0 "codex: available" agents "$G" --up codex
 # dr <task> <sha>: dispatch the review (records the reviewer and any fallback); gw joins a temporary task worktree
 dr() {
   if [ "$1" = gw ]; then gi "$S" worktree add -q -b feat/core/demo-gw "$TMP/gate-gw" "$2"; fi

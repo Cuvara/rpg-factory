@@ -599,7 +599,8 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   base diff, QA and per-task checks, and prints no push or PR command for it. It reads the existing remote-tracking
   ref (no fetch; `git fetch` first when the merge is recent). "Merged" needs every task of the repo to have a current
   review PASS whose sha is an ancestor of `origin/<base>`, and the local topic branch, when it exists, to be one
-  too; a missing local topic is fine. A post-merge cleanup that removed the integration worktree or the topic while
+  too; a missing local topic is fine. An existing `origin/<topic>` must also be an ancestor of `origin/<base>`: a pushed
+  topic with a commit `origin/<base>` lacks is not merged, even when the local topic branch is gone. A post-merge cleanup that removed the integration worktree or the topic while
   the plan was still open therefore no longer shows `integration branch <topic> does not exist`, `<topic> is not
   checked out in any worktree` or STALE fast checks. A fresh topic with no review verdict, or a topic with a commit
   outside `origin/<base>`, keeps its blockers.
