@@ -237,6 +237,24 @@ From plan factory-fixes-1225 (`docs/plans/factory-fixes-1225/report.md`), recurr
   integrator should run the portable-plans check (`scripts/lib/plan_paths.py` `machine_path_hit`) on the report
   before it commits.
 
+### workspace-drift-1225
+
+From plan gate-run-lead-files (`docs/plans/gate-run-lead-files/report.md`), accepted as FAIL_AT_BASE by the run lead:
+
+- Skill line citations: 44 problems, 24 moved (server, client, netcode, uitoolkit drift); run
+  `python3 -B scripts/checks/skill-citations.py --fix` and fix the remaining drifts by hand.
+- Registry fact `migrator-tests-count`: registry says 15, the repo says 16; re-probe and update it.
+- Registry path `UIToolkit/Documentation~/HYBRID-DATA-BINDING.md` (module `uitoolkit.runtime`) no longer exists; fix or
+  remove it.
+
+### delivery-run-lead-files-backlog
+
+From plan gate-run-lead-files (`docs/plans/gate-run-lead-files/report.md`), review nit:
+
+- `skills/delivery/references/delivery.md` section 4 ("Same-repo tasks that share owned paths") lists the plan file,
+  its `report.md` and `backlog.md` as run lead files but not `docs/plans/backlog.md` by path, which `run_lead_files`
+  and `docs/pipeline-cli.md` include; name it there.
+
 ## Covered
 
 - **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):

@@ -150,7 +150,8 @@ A dependent task with exactly one in-flight dependency starts from that dependen
 
 **Same-repo tasks that share owned paths.** The later task's commits in a shared file make the earlier task's review
 STALE unless the later task's review covers them (`status` and `gate` name it); the remedy is a delta review of the
-earlier task at the integration HEAD, whose verdict note names the later task.
+earlier task at the integration HEAD, whose verdict note names the later task. Changes to run lead files (the plan
+file, its `report.md` and `backlog.md`) never make a verdict STALE; `gate` and `status` print a NOTE instead.
 
 ## 5. Orca (preferred coordinator when available)
 
