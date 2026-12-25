@@ -995,6 +995,28 @@ class EnsureExternalTests(ExternalCase):
         self.ensure()
         self.assertEqual(len(self.fake.ran("stack.sh --scratch up")), 1)
 
+    def test_state_of_a_stack_started_outside_the_scratch_copy_is_not_reused(self):
+        self.script_healthy()
+        self.ensure()
+        self.forwards.stop()
+        path = self.cfg.runs_root / "stack" / "state-external.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(state["deploy_dir"], COPY)
+        for old in (None, DEPLOY):    # a lab without the copy wrote no deploy_dir; another layout names another dir
+            if old is None:
+                del state["deploy_dir"]
+            else:
+                state["deploy_dir"] = old
+            path.write_text(json.dumps(state), encoding="utf-8")
+            self.fake.calls.clear()
+            record = self.ensure()
+            self.forwards.stop()
+            (up,) = self.fake.ran("stack.sh --scratch up")
+            self.assertTrue(up.startswith(f"cd {shlex.quote(COPY)} && "), up)
+            self.assertIn("(settings changed)", up_action(record))
+            state = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(state["deploy_dir"], COPY)
+
     def test_changed_settings_run_up_again(self):
         self.script_healthy()
         self.ensure()
@@ -1159,14 +1181,18 @@ class ScratchCopyTests(ExternalCase):
         self.script_healthy()
         self.ensure()
         (refresh,) = self.fake.ran(self.REFRESH)
-        self.assertTrue(refresh.startswith(f"cd {shlex.quote(DEPLOY)} && "), refresh)
-        tree, example = refresh.split(" && tar -cf - ")
+        cd, tree, example = refresh.split(" && tar -cf - ")
+        self.assertEqual(cd, f"cd {shlex.quote(DEPLOY)}")
+        tree, plugin = tree.split(" && if ")
         for pattern in ("--exclude=.env ", "--exclude=.env.scratch ", "--exclude='.env.*'", "--exclude='.testlab-*'",
-                        "--exclude='kubeconfig.local*'"):
+                        "--exclude='kubeconfig.local*'", "--exclude=./modules/nakama.so "):
             self.assertIn(pattern, tree)
         self.assertIn(f"tar -xpf - --no-overwrite-dir -C {shlex.quote(COPY)}", tree)
-        self.assertIn(f"if [ -f {shlex.quote(COPY + '/modules/nakama.so')} ]; then keep=--exclude=./modules/nakama.so",
-                      tree)
+        # The plugin alone, never skipped for good: --keep-newer-files keeps a newer one the lab built in the copy
+        # and lets a newer one of the checkout replace it.
+        self.assertEqual(plugin, "[ -f ./modules/nakama.so ]; then tar -cf - ./modules/nakama.so | "
+                                 f"tar -xpf - --keep-newer-files -C {shlex.quote(COPY)}; fi")
+        self.assertNotIn("keep=", refresh)
         # .env.example alone, after the tree (the .env.* pattern excluded it there).
         self.assertTrue(example.startswith("./.env.example | tar -xpf -"), example)
         (write,) = self.fake.ran(self.WRITE)
@@ -2185,6 +2211,8 @@ class TraceBindEnsureTests(ExternalCase):
     """ensure() of an external stack whose trace is bind-mounted: override, stop, rm, up, inspect, in that order."""
 
     DF = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 200000000 1000 {avail} 1% /srv\n"
+    # The removal of the trace files under the copy's .testlab-trace/ (not the `rm -f .env` of the copy's .env write).
+    TRACE_RM = "rm -f " + shlex.quote(f"{COPY}/.testlab-trace/x")[:-len("x'")]
 
     def setUp(self):
         super().setUp()
@@ -2213,7 +2241,7 @@ class TraceBindEnsureTests(ExternalCase):
         up_stack = self.index("stack.sh --scratch up")
         order = [self.index(f"mkdir -p {qdir} && chmod 0777 {qdir}", up_stack), self.index("df -Pk"),
                  self.index(f"cat > {shlex.quote(COPY + '/.testlab-trace.override.yml')}"),
-                 self.index(f"docker stop {GS_ID}"), self.index("rm -f", self.index("docker stop")),
+                 self.index(f"docker stop {GS_ID}"), self.index(self.TRACE_RM, self.index("docker stop")),
                  self.index("docker compose"), self.index(".Mounts")]
         self.assertEqual(order, sorted(order))
         self.assertGreater(order[0], up_stack)
@@ -2277,7 +2305,7 @@ class TraceBindEnsureTests(ExternalCase):
             self.ensure()
         self.assertEqual(self.fake.ran("docker stop"), [])
         self.assertEqual(self.fake.ran("docker compose"), [])
-        self.assertEqual(self.fake.ran("rm -f"), [])
+        self.assertEqual(self.fake.ran(self.TRACE_RM), [])
         self.fake.on("df -Pk", stdout=self.DF.format(avail=(2 * self.estimate) // 1024 + 1))
         self.ensure()
 
@@ -2338,7 +2366,7 @@ class TraceBindEnsureTests(ExternalCase):
             self.fake.on(service_needle("gameserver-dotnet"), stdout=out, code=code, stderr="Cannot connect")
             with self.assertRaisesRegex(stack.StackError, message):
                 self.ensure()
-            for needle in ("docker stop", "docker compose", "rm -f", ".Mounts", "docker exec"):
+            for needle in ("docker stop", "docker compose", self.TRACE_RM, ".Mounts", "docker exec"):
                 self.assertEqual(self.fake.ran(needle), [], needle)
 
     def test_a_recreated_server_that_is_not_one_scratch_container_is_not_inspected_for_mounts(self):

@@ -108,13 +108,15 @@ EXTRA_ENV_NAME = ".testlab-extra.env"
 # stack.sh generates from it and the scenario env file.
 SCRATCH_ENV_FILES = (".env", ".env.scratch", EXTRA_ENV_NAME)
 # Never copied from the source deploy directory: every env file but .env.example (.env holds the developer's or the
-# CD's secrets, .env.scratch is built from it), the lab's own files of older versions, and the other credentials the
-# deploy .gitignore lists (kubeconfig, local Agones secrets, the tenant registry). Unanchored tar patterns: a
-# pattern matches the name at any depth, and tar never opens an excluded file.
+# CD's secrets, .env.scratch is built from it), the lab's own files of older versions, and the kubeconfig, local
+# Agones secrets and tenant registry the deploy .gitignore lists. tls/certs (gitignored too, it holds the TLS private
+# keys) is copied on purpose: a TLS scratch stack (TLS_DIR) mounts it, and the copy root is 0700. Unanchored tar
+# patterns: a pattern matches the name at any depth, and tar never opens an excluded file.
 SCRATCH_COPY_EXCLUDES = (".env", ".env.scratch", ".env.*", ".testlab-*", "kubeconfig.local*",
                          "./agones/secret-*.local.yaml", "./tenant/state")
-# A plugin the lab built in the copy (stack.sh up) survives a refresh.
-SCRATCH_KEEP_PLUGIN = "./modules/nakama.so"
+# The Nakama plugin is left out of the tree and extracted alone with --keep-newer-files: a plugin the lab built in the
+# copy (stack.sh up --build) survives a refresh while it is newer, and a newer plugin of the checkout replaces it.
+SCRATCH_PLUGIN = "./modules/nakama.so"
 # A non-comment line of the copied stack.sh that names the shared deploy/.env by path would read it from the copy.
 SHARED_ENV_REF = r"deploy/\.env"
 SHARED_ENV_RISK = ("the shared backend/deploy/.env of the stack host (the developer's or the CD's secrets) could be "
@@ -854,14 +856,17 @@ def _prepare_scratch_deploy(cfg: LabConfig, record: dict) -> None:
         raise _scratch_refusal(f"cannot resolve the real paths of deploy and {SCRATCH_DEPLOY_NAME}")
     if real["src"] == real["dst"]:
         raise _scratch_refusal(f"{SCRATCH_DEPLOY_NAME} resolves to the server checkout's deploy directory")
-    # 2. Refresh: the tree without the excluded files, then .env.example alone (the .env.* pattern excludes it).
-    #    -p keeps the source modes (the containers read the bind-mounted files as other users); the copy root itself
-    #    stays 0700 (--no-overwrite-dir).
-    excludes = " ".join(f"--exclude={shlex.quote(p)}" for p in SCRATCH_COPY_EXCLUDES)
-    keep = shlex.quote(f"--exclude={SCRATCH_KEEP_PLUGIN}")
+    # 2. Refresh: the tree without the excluded files and the plugin, then the plugin alone unless the copy's is
+    #    newer (SCRATCH_PLUGIN), then .env.example alone (the .env.* pattern excludes it). -p keeps the source modes
+    #    (the containers read the bind-mounted files as other users); the copy root itself stays 0700
+    #    (--no-overwrite-dir; the plugin archive has no directory member, and GNU tar refuses --no-overwrite-dir with
+    #    --keep-newer-files). The refresh is additive: a file deleted in the checkout stays in the copy.
+    excludes = " ".join(f"--exclude={shlex.quote(p)}" for p in (*SCRATCH_COPY_EXCLUDES, SCRATCH_PLUGIN))
     untar = f"tar -xpf - --no-overwrite-dir -C {qdst}"
-    refresh = (f"cd {qsrc} && keep=; if [ -f {shlex.quote(dst + '/' + NAKAMA_MODULE)} ]; then keep={keep}; fi; "
-               f"tar -cf - {excludes} $keep . | {untar} && tar -cf - ./.env.example | {untar}")
+    plugin = shlex.quote(SCRATCH_PLUGIN)
+    refresh = (f"cd {qsrc} && tar -cf - {excludes} . | {untar} && "
+               f"if [ -f {plugin} ]; then tar -cf - {plugin} | tar -xpf - --keep-newer-files -C {qdst}; fi && "
+               f"tar -cf - ./.env.example | {untar}")
     _scratch_step(cfg, refresh, "refreshing it from the server checkout (without .env)", 600)
     # 3. What stack.sh will read in the copy.
     check = _scratch_step(cfg, f"cd {qdst} && if [ -f .env.example ] && [ ! -L .env.example ]; then echo example-ok; fi; "
@@ -903,8 +908,10 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
     shown = _shown_env(cfg, env)
     record = {"env": shown, "env_hash": wanted, "actions": [], "server_repo": cfg.stack_remote_dir,
               "server_runtime": "docker", "stack_host": remote.describe(cfg), "stack_ports": dict(cfg.stack_ports)}
+    # deploy_dir: a stack a lab without the scratch copy started from backend/deploy (its state has none) is not
+    # reused; the up below runs in the copy and the teardown then finds the files it removes there.
     same = (state.get("env_hash") == wanted and state.get("server_repo") == cfg.stack_remote_dir
-            and state.get("host_fingerprint") == host_fingerprint)
+            and state.get("host_fingerprint") == host_fingerprint and state.get("deploy_dir") == remote_deploy_dir(cfg))
     healthy = same and not build and health(cfg)["ok"]
     if healthy:
         record["actions"].append("reused healthy scratch stack (settings unchanged)")
@@ -938,7 +945,7 @@ def ensure_external(cfg: LabConfig, env: dict, *, build: bool, log_path: Path, f
             raise StackError(f"stack.sh --scratch up failed (exit {res.returncode}); "
                              f"log: {remote.redact(cfg, str(log_path))}")
         util.write_json(state_path, {"env_hash": wanted, "server_repo": cfg.stack_remote_dir, "env": shown,
-                                     "host_fingerprint": host_fingerprint})
+                                     "host_fingerprint": host_fingerprint, "deploy_dir": remote_deploy_dir(cfg)})
         force_restart_gameserver = False  # just (re)created
 
     trace_path = env.get("GAMESERVER_SNAPSHOT_TRACE") or ""
