@@ -26,6 +26,10 @@ DISPATCH_RE = re.compile(r"orca\s+orchestration\s+brief\s+--dispatch[\s=]+[\"'`]
 RUN_LEAD_SPEC = re.compile(r"^run-lead-run-lead-[0-9a-f]{16}$", re.I)
 LEAD_SPEC = re.compile(r"^(.+)-lead-[0-9a-f]{16}$", re.I)
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
+READY_SUMMARY = re.compile(r"^(?:PASS|READY_FOR_PR)\b")
+AGENTS = ("claude", "codex")
+AGENT_PACKAGES = ("@anthropic-ai/claude-code", "@openai/codex")  # a node-run agent CLI names its npm package path
+WORKERS_GROUP = "workers"  # memory summary: mapped Orca worker sessions (their plan is not known from the process)
 TAIL_ARG_SHORT = "cns"  # short options of tail that take a value
 TAIL_ARG_LONG = ("--bytes", "--lines", "--sleep-interval", "--pid", "--max-unchanged-stats")
 
@@ -201,6 +205,27 @@ def _root_pattern(root, h):
     return re.compile(rf"(?:{alts})/pipeline/([\w.-]+)/specs/([\w.-]+)\.md", re.I)
 
 
+def _stem(token):
+    """Lower-case basename of an executable or script token without .exe, .cmd, .bat, .ps1, .js or .mjs."""
+    b = str(token or "").strip("\"'").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return re.sub(r"\.(exe|cmd|bat|ps1|js|mjs|cjs)$", "", b)
+
+
+def is_agent(row):
+    """True for a Claude or Codex agent process: its name or argv[0] is claude or codex (claude.exe runs as
+    `claude "--dangerously-skip-permissions" ... "--" "<prompt>"`), or node running a claude/codex CLI script. A shell,
+    cat or any other process that merely names a spec path is no agent."""
+    argv = _split(str(row.get("command") or ""))
+    first = _stem(argv[0]) if argv else ""
+    if _stem(row.get("name")) in AGENTS or first in AGENTS:
+        return True
+    if "node" not in (_stem(row.get("name")), first):
+        return False
+    script = next((tok for tok in argv[1:] if not tok.startswith("-")), "")
+    norm = script.strip("\"'").replace("\\", "/").lower()
+    return _stem(script) in AGENTS or any(pkg in norm for pkg in AGENT_PACKAGES)
+
+
 def classify(command, pattern, plans):
     """(role, plan, task, ref) of one command line: run-lead, lead (task lead), worker; None for anything else."""
     text = str(command or "").replace("\\", "/")
@@ -217,8 +242,9 @@ def classify(command, pattern, plans):
 
 
 def map_sessions(terms, sessions, table, pattern, plans):
-    """{terminal handle: (role, plan, task, ref, pid)} of the live terminals whose process tree names a Factory spec or
-    an Orca dispatch: the shallowest matching process below the session root wins."""
+    """{terminal handle: (role, plan, task, ref, pid)} of the live terminals whose process tree holds an agent process
+    (is_agent) whose command line names a Factory spec or an Orca dispatch: the shallowest such process below the
+    session root wins. A non-agent process that names a spec (a `cat` of it, a shell) never maps a terminal."""
     children, by_pid = {}, {}
     for row in table:
         by_pid[row.get("pid")] = row
@@ -235,7 +261,7 @@ def map_sessions(terms, sessions, table, pattern, plans):
                 if row.get("pid") in seen:
                     continue
                 seen.add(row.get("pid"))
-                hit = classify(row.get("command"), pattern, plans)
+                hit = classify(row.get("command"), pattern, plans) if is_agent(row) else None
                 if hit:
                     out[t["handle"]] = hit + (row.get("pid"),)
                     break
@@ -265,18 +291,44 @@ def _at_age(at, now):
         return None
 
 
-def _pr_urls(plan_dir):
-    """[(repo, url or None)] of the plan's integration reports."""
+def _plan_tasks(root, plan, cache):
+    """(tasks, None) of the plan file that `plan-path` names, read with json.load only (no validation, no git), or
+    (None, reason) when it cannot be read. One read per plan (cache)."""
+    if plan not in cache:
+        try:
+            with open(os.path.join(root, "pipeline", plan, "plan-path"), encoding="utf-8") as fh:
+                with open(fh.readline().strip(), encoding="utf-8") as pf:
+                    doc = json.load(pf)
+            raw = doc.get("tasks", [])
+            cache[plan] = ([t for t in raw if isinstance(t, dict)] if isinstance(raw, list) else [], None)
+        except (OSError, ValueError, AttributeError, UnicodeError) as e:
+            cache[plan] = (None, f"plan file cannot be read ({e})")
+    return cache[plan]
+
+
+def _ready_pr(rec):
+    """(PR URL, None) of an integration report that says the integration is ready, else (None, reason). Ready: the
+    record's `state` is PASS, or (no state) its summary starts with PASS or READY_FOR_PR. The URL is the first
+    https://github.com/<o>/<r>/pull/<n> of the summary only; a BLOCKED report never counts, even with a PR URL."""
+    if not isinstance(rec, dict):
+        return None, "no integration report"
+    summary = str(rec.get("summary") or "").strip()
+    state = str(rec.get("state") or "").strip()
+    if not (state == "PASS" if state else READY_SUMMARY.match(summary)):
+        return None, "integration report is not ready (" + (f"state {state}" if state else
+                                                            f"summary {(summary.split() or ['empty'])[0][:40]}") + ")"
+    m = PR_URL.search(summary)
+    return (m.group(0), None) if m else (None, "integration report names no PR URL")
+
+
+def _pr_urls(plan_dir, repos, h):
+    """[(repo, url or None, reason)] for every repo of the plan: integration_<repo>__lead-report.json must exist, be
+    ready and name a PR in its summary."""
     out = []
-    try:
-        names = sorted(n for n in os.listdir(plan_dir) if n.startswith("integration_") and n.endswith("__lead-report.json"))
-    except OSError:
-        return out
-    for n in names:
-        rec = fstate.read_json(os.path.join(plan_dir, n))
-        text = " ".join(str(rec.get(k) or "") for k in ("summary", "body")) if isinstance(rec, dict) else ""
-        m = PR_URL.search(text)
-        out.append((n[len("integration_"):-len("__lead-report.json")], m.group(0) if m else None))
+    for repo in repos:
+        rec = fstate.read_json(os.path.join(plan_dir, f"{h.safe_name(f'integration:{repo}')}__lead-report.json"))
+        url, why = _ready_pr(rec)
+        out.append((repo, url, why))
     return out
 
 
@@ -329,7 +381,7 @@ def sweep(h, idle_minutes=10.0, stale_hours=2.0, remote=False, now=None):
                          + ("the process table" if table is None else "orca diagnostics memory") + " cannot be read"})
     else:
         mapped = map_sessions(live, sessions, table, _root_pattern(root, h), plans)
-    gh_cache, busy_guard = {}, idle_minutes * 60
+    gh_cache, plan_cache, busy_guard = {}, {}, idle_minutes * 60
     for t in live:
         hit = mapped.get(t["handle"])
         if not hit or hit[0] == "worker":
@@ -353,12 +405,15 @@ def sweep(h, idle_minutes=10.0, stale_hours=2.0, remote=False, now=None):
                     f"run lead {plan}: terminal {t['handle']}, last run-lead report "
                     + (f"{_age_text(_at_age(at, now))} ago" if exists else "none") + " (--remote checks its PRs)")})
                 continue
-            prs = _pr_urls(pdir)
-            if not prs or any(u is None for _, u in prs):
+            tasks, why = _plan_tasks(root, plan, plan_cache)
+            repos = sorted({str(x["repo"]) for x in tasks or [] if x.get("repo")})
+            prs = _pr_urls(pdir, repos, h) if repos else []
+            missing = [f"repo {r}: {w}" for r, u, w in prs if u is None]
+            if tasks is None or not repos or missing:
                 info.append({"kind": "run-lead", "plan": plan, "terminal": t["handle"], "text": f"run lead {plan}: not done: "
-                             + ("no integration report" if not prs else "an integration report names no PR URL")})
+                             + (why if tasks is None else "the plan has no task repo" if not repos else "; ".join(missing))})
                 continue
-            states = [(repo, url) + _pr_state(url, gh_cache) for repo, url in prs]
+            states = [(repo, url) + _pr_state(url, gh_cache) for repo, url, _ in prs]
             failed = [s for s in states if s[2] is None]
             if failed:
                 info.append({"kind": "run-lead", "plan": plan, "terminal": t["handle"], "state": "NOT_AVAILABLE",
@@ -378,14 +433,10 @@ def sweep(h, idle_minutes=10.0, stale_hours=2.0, remote=False, now=None):
                          "action": close})
     mapped_plans = sorted({hit[1] for hit in mapped.values() if hit[0] != "worker" and hit[1]})
     for plan in mapped_plans:
-        try:
-            with open(os.path.join(root, "pipeline", plan, "plan-path"), encoding="utf-8") as fh:
-                with open(fh.readline().strip(), encoding="utf-8") as pf:
-                    doc = json.load(pf)
-            tasks = [t for t in doc.get("tasks", []) if isinstance(t, dict)]
-        except (OSError, ValueError, AttributeError, UnicodeError) as e:
+        tasks, why = _plan_tasks(root, plan, plan_cache)
+        if tasks is None:
             info.append({"kind": "worker", "plan": plan, "state": "NOT_AVAILABLE",
-                         "text": f"workers of {plan} NOT_AVAILABLE: plan file cannot be read ({e})"})
+                         "text": f"workers of {plan} NOT_AVAILABLE: {why}"})
             continue
         runs = h.orca_runs({"tasks": tasks})
         for s in h.orca_sessions(runs) if runs else []:
@@ -404,7 +455,8 @@ def sweep(h, idle_minutes=10.0, stale_hours=2.0, remote=False, now=None):
         if not s:
             continue
         hit = mapped.get(t["handle"])
-        g = groups.setdefault(hit[1] if hit and hit[1] else "other", {"sessions": 0, "memory": 0})
+        key = (hit[1] or WORKERS_GROUP) if hit else "other"  # `other`: unmapped sessions only
+        g = groups.setdefault(key, {"sessions": 0, "memory": 0})
         g["sessions"] += 1
         g["memory"] += s.get("memory") or 0
     plan_rows = sorted(({"plan": k, **v} for k, v in groups.items()), key=lambda r: (-r["memory"], r["plan"]))

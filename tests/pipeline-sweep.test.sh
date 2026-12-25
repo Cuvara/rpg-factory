@@ -5,7 +5,7 @@
 # dir. RPG_FACTORY_SWEEP_STOP_LOG is the stop seam (set for the whole run: a stop is only ever logged, never done) and
 # RPG_FACTORY_SWEEP_RECHECK_TABLE the identity re-check table. Never a real process, terminal, orca or gh call.
 set -o pipefail
-CASES='session-idle session-busy lead-not-integrated unmapped run-lead followers apply apply-failed workers sources-unavailable json exited no-git'
+CASES='session-idle session-busy lead-not-integrated unmapped non-agent run-lead followers apply apply-failed workers sources-unavailable json exited no-git'
 usage() {
   printf '%s\n' 'Usage: pipeline-sweep.test.sh [--case NAMES | --only NAMES] [--list-cases] [-h|--help]' \
     'NAMES is a comma-separated list; selectors may be repeated. No selector runs every case.'
@@ -144,6 +144,12 @@ chat() { # name idle-minutes [memory]: a live terminal that maps to nothing (an 
   TERMS+=("$(term "$1" "$2" live)"); SESS+=("$(sess "$1" "$pid" "${3:-100000000}")")
   PROCS+=("$(prow "$pid" 1 bash bash "$STARTED")" "$(prow $((pid + 1)) "$pid" claude.exe "claude --resume owner-chat" "$STARTED")")
 }
+tree() { # name idle-minutes memory [process-name command]...: a live terminal whose session root (bash) has this chain
+  local n="$1" pid=$((NEXTPID += 10)) parent
+  TERMS+=("$(term "$n" "$2" live)"); SESS+=("$(sess "$n" "$pid" "$3")"); PROCS+=("$(prow "$pid" 1 bash bash "$STARTED")")
+  shift 3; parent=$pid
+  while [ "$#" -ge 2 ]; do pid=$((pid + 1)); PROCS+=("$(prow "$pid" "$parent" "$1" "$2" "$STARTED")"); parent=$pid; shift 2; done
+}
 exited_term() { TERMS+=("$(term "$1" 600 exited)"); }
 commit() {
   printf '%s\n' "${TERMS[@]}" | jq -s '{terminals:.}' > "$OD/terminals.json"
@@ -229,12 +235,40 @@ rc_is "an unmapped and an integrated lead terminal under --apply: exit 0 (the le
 log_is "--apply closes only the integrated lead, not the owner chat" "terminal close --terminal term_p1-gw"
 fi
 
+if has_case non-agent; then
+echo "--- non-agent: only an agent process (claude, codex, node running their CLI) that names a spec maps a terminal"
+LSPEC=$(spec p1 gw-lead-0123456789abcdef)
+reset; done_task p1 gw; plan_file p1
+tree cat-shell 60 100000000 bash.exe "bash -c 'cat $LSPEC'" cat.exe "cat $LSPEC"
+tree node-other 60 100000000 node.exe "node server.js $LSPEC"; commit
+sw --apply --json
+rc_is "a cat, a shell and a non-agent node naming a lead spec: exit 0" 0
+fcount "a cat, a shell and a non-agent node naming a lead spec: no SESSION finding" SESSION 0
+jq_is "a non-agent descendant: the terminals count as unmapped (other)" '.plans | map(.plan + "=" + (.sessions | tostring)) | join(",")' 'other=2'
+log_is "a non-agent descendant: --apply closed nothing" ""
+reset; done_task p1 gw; plan_file p1
+tree node-claude 60 100000000 node.exe "node C:/npm/node_modules/@anthropic-ai/claude-code/cli.js --dangerously-skip-permissions \"Read your task spec at $LSPEC and follow it.\""; commit
+sw
+has "node running the claude-code CLI with a lead spec: SESSION finding" '^SESSION  p1/gw: terminal term_node-claude'
+reset; done_task p1 gw; plan_file p1
+tree codex-lead 60 100000000 codex.exe "codex --yolo \"Read your task spec at $LSPEC and follow it.\""; commit
+sw
+has "codex with a lead spec: SESSION finding" '^SESSION  p1/gw: terminal term_codex-lead'
+reset; done_task p1 gw; plan_file p1
+tree claude-under-shell 60 100000000 bash.exe "bash -c 'claude --resume x'" claude.exe "claude \"--\" \"Read your task spec at $LSPEC and follow it.\""; commit
+sw
+has "claude.exe below a shell with a lead spec: SESSION finding" '^SESSION  p1/gw: terminal term_claude-under-shell'
+fi
+
 if has_case run-lead; then
 echo "--- run-lead: INFO without --remote, a SESSION when every PR is MERGED"
 PR1=https://github.com/Cuvara/rpg-factory/pull/901; PR2=https://github.com/Cuvara/rpg-mmo-server/pull/902
-setup_rl() { reset; runlead p1 90; rec p1 run-lead__lead-report.json 2026-12-25T11:00:00Z
+setup_rl() { # [two|two-missing]: a plan of repo plugin (two*: and repo server; two: with its integration report)
+  local tasks='{"id":"a","repo":"plugin"},{"id":"a2","repo":"plugin"}'
+  reset; [ -n "${1:-}" ] && tasks+=',{"id":"b","repo":"server"}'
+  plan_file p1 "{\"tasks\":[$tasks]}"; runlead p1 90; rec p1 run-lead__lead-report.json 2026-12-25T11:00:00Z
   printf '{"at":"2026-12-25T11:00:00Z","summary":"READY_FOR_PR %s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"
-  if [ -n "${1:-}" ]; then printf '{"at":"2026-12-25T11:00:00Z","body":"PR %s opened"}\n' "$PR2" > "$STATE/pipeline/p1/integration_server__lead-report.json"; fi
+  if [ "${1:-}" = two ]; then printf '{"at":"2026-12-25T11:00:00Z","state":"PASS","summary":"integration QA 12 passed, PR %s"}\n' "$PR2" > "$STATE/pipeline/p1/integration_server__lead-report.json"; fi
   commit; }
 setup_rl; printf '%s MERGED\n' "$PR1" > "$FAKE_GH_STATES"
 sw
@@ -259,6 +293,32 @@ sw --remote
 rc_is "--remote, two PRs both MERGED: exit 1" 1
 has "--remote, two PRs both MERGED: SESSION finding" '^SESSION  p1/run-lead:'
 if [ "$(wc -l < "$TMP/gh.log" | tr -d ' ')" = 2 ]; then ok "--remote: one gh call per PR (two PRs, two calls)"; else no "--remote: gh call count" "$(cat "$TMP/gh.log")"; fi
+setup_rl two-missing; printf '%s MERGED\n%s MERGED\n' "$PR1" "$PR2" > "$FAKE_GH_STATES"
+sw --remote
+rc_is "--remote, two-repo plan, plugin MERGED, server not integrated yet: exit 0" 0
+hasnt "--remote, two-repo plan, server report missing: no SESSION finding" '^SESSION'
+has "--remote, two-repo plan, server report missing: not done names the repo" '^INFO  run lead p1: not done: repo server: no integration report'
+setup_rl; printf '{"at":"x","state":"BLOCKED","summary":"BLOCKED: CI red on %s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"
+printf '%s MERGED\n' "$PR1" > "$FAKE_GH_STATES"
+sw --remote
+rc_is "--remote, a BLOCKED report quoting a MERGED PR: exit 0" 0
+hasnt "--remote, a BLOCKED report quoting a MERGED PR: no SESSION finding" '^SESSION'
+has "--remote, a BLOCKED report: not ready (state BLOCKED)" '^INFO  run lead p1: not done: repo plugin: integration report is not ready \(state BLOCKED\)'
+setup_rl; printf '{"at":"x","summary":"BLOCKED waiting on %s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"
+sw --remote
+has "--remote, a summary starting BLOCKED (no state): not ready" '^INFO  run lead p1: not done: repo plugin: integration report is not ready \(summary BLOCKED\)'
+setup_rl; printf '{"at":"x","summary":"READY_FOR_PR","body":"PR %s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"
+sw --remote
+has "--remote, the PR URL only in the body: names no PR URL" '^INFO  run lead p1: not done: repo plugin: integration report names no PR URL'
+reset; runlead p1 90; printf '{"summary":"READY_FOR_PR %s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"; commit
+sw --remote
+rc_is "--remote, a plan with no tasks: exit 0" 0
+has "--remote, a plan with no tasks: not done" '^INFO  run lead p1: not done: the plan has no task repo'
+setup_rl; rm -f "$TMP/plans/p1.json"
+sw --remote
+rc_is "--remote, plan file unreadable: exit 0" 0
+has "--remote, plan file unreadable: not done" '^INFO  run lead p1: not done: plan file cannot be read'
+if [ ! -s "$TMP/gh.log" ]; then ok "--remote, not ready plans: no gh call"; else no "--remote, not ready plans: gh was called" "$(cat "$TMP/gh.log")"; fi
 setup_rl; export FAKE_GH_FAIL=1
 sw --remote
 rc_is "--remote, gh fails: exit 0 (NOT_AVAILABLE is no finding)" 0
@@ -272,12 +332,12 @@ has "--remote, gh knows no such PR: NOT_AVAILABLE" 'PR state NOT_AVAILABLE'
 setup_rl; rm -f "$STATE/pipeline/p1/integration_plugin__lead-report.json"; commit
 sw --remote
 rc_is "--remote, no integration report: exit 0" 0
-has "--remote, no integration report: not done" '^INFO  run lead p1: not done: no integration report'
+has "--remote, no integration report: not done" '^INFO  run lead p1: not done: repo plugin: no integration report'
 setup_rl; printf '{"at":"x","summary":"READY_FOR_PR without a url"}\n' > "$STATE/pipeline/p1/integration_plugin__lead-report.json"
 sw --remote
-has "--remote, a report names no PR URL: not done" '^INFO  run lead p1: not done: an integration report names no PR URL'
-reset; runlead p1 3; rec p1 run-lead__lead-report.json 2026-12-25T11:00:00Z
-printf '{"summary":"%s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"; printf '%s MERGED\n' "$PR1" > "$FAKE_GH_STATES"; commit
+has "--remote, a report names no PR URL: not done" '^INFO  run lead p1: not done: repo plugin: integration report names no PR URL'
+reset; plan_file p1 '{"tasks":[{"id":"a","repo":"plugin"}]}'; runlead p1 3; rec p1 run-lead__lead-report.json 2026-12-25T11:00:00Z
+printf '{"summary":"PASS %s"}\n' "$PR1" > "$STATE/pipeline/p1/integration_plugin__lead-report.json"; printf '%s MERGED\n' "$PR1" > "$FAKE_GH_STATES"; commit
 sw --remote
 rc_is "--remote, every PR MERGED but the run lead is busy: exit 0" 0
 has "--remote, busy run lead: skipped by the idle guard" '^INFO  skipped p1/run-lead:'
@@ -481,14 +541,15 @@ fi
 if has_case json; then
 echo "--- json: schema rpg-factory.pipeline-sweep/1, host, plans, exit codes"
 reset; MEM_TOTAL=34359738368; MEM_AVAIL=8589934592
-lead p1 gw 60 400000000; done_task p1 gw; lead p2 srv 5 900000000; chat owner-chat 600 100000000; commit
+lead p1 gw 60 400000000; done_task p1 gw; lead p2 srv 5 900000000; chat owner-chat 600 100000000
+tree wk 30 200000000 claude.exe "claude \"--\" \"You are a worker started by Orca. Run orca orchestration brief --dispatch ctx_w1\""; commit
 sw --json
 rc_is "json with a finding: exit 1" 1
 jq_is "json: schema" '.schema' 'rpg-factory.pipeline-sweep/1'
 jq_is "json: host total and available" '.host | [.total, .available] | join(",")' '34359738368,8589934592'
-jq_is "json: live agent sessions" '.live_sessions' 3
-jq_is "json: memory per plan, largest first, unmapped under other" '.plans | map(.plan + "=" + (.memory | tostring)) | join(",")' 'p2=900000000,p1=400000000,other=100000000'
-jq_is "json: sessions per plan" '.plans | map(.sessions) | join(",")' '1,1,1'
+jq_is "json: live agent sessions" '.live_sessions' 4
+jq_is "json: memory per plan, largest first, mapped workers under workers, unmapped under other" '.plans | map(.plan + "=" + (.memory | tostring)) | join(",")' 'p2=900000000,p1=400000000,workers=200000000,other=100000000'
+jq_is "json: sessions per plan" '.plans | map(.sessions) | join(",")' '1,1,1,1'
 jq_is "json: options echo the defaults" '.options | [(.idle_minutes | floor), (.stale_hours | floor), .remote] | join(",")' '10,2,false'
 jq_is "json: every source is OK" '[.sources[] | .state] | unique | join(",")' OK
 jq_is "json: findings and info are arrays" '[(.findings | type), (.info | type)] | join(",")' 'array,array'
@@ -497,9 +558,10 @@ sw --json --idle-minutes 120 --stale-hours 9
 jq_is "json: options echo the given values" '.options | [(.idle_minutes | floor), (.stale_hours | floor)] | join(",")' '120,9'
 rc_is "json with no finding: exit 0" 0
 sw
-has "text: host memory line" '^Sweep: host memory 32\.0 GiB total, 8\.0 GiB available; 3 live agent session\(s\)'
+has "text: host memory line" '^Sweep: host memory 32\.0 GiB total, 8\.0 GiB available; 4 live agent session\(s\)'
 has "text: PLAN lines, largest first" '^PLAN  p2: 1 session\(s\), .*'
 has "text: the unmapped sessions are under other" '^PLAN  other: 1 session\(s\)'
+has "text: the mapped worker sessions are under workers" '^PLAN  workers: 1 session\(s\)'
 sw --idle-minutes -1
 if [ "$RC" = 2 ]; then ok "a negative --idle-minutes is a usage error (exit 2)"; else no "a negative --idle-minutes: exit $RC, expected 2" "$OUT"; fi
 fi
