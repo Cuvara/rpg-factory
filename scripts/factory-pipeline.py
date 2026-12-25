@@ -4902,6 +4902,28 @@ def dep_review_pass(plan, reg, path, dep_id, sha):
     return pass_sha, current_sha
 
 
+def merged_into_base_note(plan, reg, key, info):
+    """The gate note for a repo whose work already merged into refs/remotes/origin/<base> (a post-merge cleanup may
+    have removed its integration worktree and local topic branch while the plan stayed open), else None. Reads the
+    existing remote-tracking ref (no fetch). A fresh topic with no work never counts: every task of the repo needs a
+    current review PASS whose sha is an ancestor of origin/<base>, and the local topic, when it exists, must be one too."""
+    path, base = info["path"], info["base"] or "main"
+    tip, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}^{{commit}}")
+    if rc != 0 or not tip:
+        return None
+    local, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")
+    if rc == 0 and local and not is_ancestor(path, local, tip):
+        return None
+    tasks = [t for t in plan.get("tasks", []) if t.get("repo") == key]
+    if not tasks:
+        return None
+    for t in tasks:
+        rv, _ = verdict_of(plan, reg, t["id"], "review")
+        if not rv or rv.get("state") != "PASS" or not is_ancestor(path, rv["sha"], tip):
+            return None
+    return f"{key}: {plan['topic']} already merged into origin/{base} ({tip[:10]}): done"
+
+
 def gate(plan, reg, allow_same_model=False, run_checks=True):
     coverage_cache = {}
     pipe = settings(reg)
@@ -4910,11 +4932,16 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
     notes.extend("model scope widened by the plan: " + model_policy.widening_text(entry)
                  for entry in valid_widenings(plan, reg))
     repos = sorted({t["repo"] for t in plan.get("tasks", []) if t.get("repo")})
-    heads = {}
+    heads, merged = {}, set()
     for key in repos:
         info = repo_info(plan, reg, key)
         if not info["path"] or not os.path.isdir(info["path"]):
             blockers.append(f"{key}: checkout {info['path']} missing")
+            continue
+        done = merged_into_base_note(plan, reg, key, info)
+        if done:  # already on origin/<base>: no worktree, checks, base diff or QA left to grade for this repo
+            notes.append(done)
+            merged.add(key)
             continue
         head, rc = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")
         if rc != 0 or not head:
@@ -5137,6 +5164,8 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
     ready = not blockers and not unverified
     if ready and plan.get("deliver") == "pr":
         for key in repos:
+            if key in merged:
+                continue
             info = repo_info(plan, reg, key)
             commands.append(orca_cmd.quote(["git", "-C", info["path"], "push", "-u", "origin", plan["topic"]]))
             commands.append(orca_cmd.quote(["gh", "pr", "create", "--base", info["base"] or "main", "--head", plan["topic"],

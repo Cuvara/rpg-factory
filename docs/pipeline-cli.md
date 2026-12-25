@@ -575,6 +575,15 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   on each integration HEAD, clean integration trees, fast checks PASS and not STALE (`run-checks.py --status` in a
   registered workspace), and no pipeline worktree in a no-worktree repo. Anything else is a listed blocker. With
   `deliver: pr` it prints the push, PR and `gh pr checks <pr> --watch` commands.
+- A repo whose work already merged into `origin/<base>` is done: the gate prints
+  `NOTE <repo>: <topic> already merged into origin/<base> (<sha10>): done` and skips that repo's worktree, fast checks,
+  base diff, QA and per-task checks, and prints no push or PR command for it. It reads the existing remote-tracking
+  ref (no fetch; `git fetch` first when the merge is recent). "Merged" needs every task of the repo to have a current
+  review PASS whose sha is an ancestor of `origin/<base>`, and the local topic branch, when it exists, to be one
+  too; a missing local topic is fine. A post-merge cleanup that removed the integration worktree or the topic while
+  the plan was still open therefore no longer shows `integration branch <topic> does not exist`, `<topic> is not
+  checked out in any worktree` or STALE fast checks. A fresh topic with no review verdict, or a topic with a commit
+  outside `origin/<base>`, keeps its blockers.
 - The gate credits a later wave's changes under an earlier task's or subtask's paths only through the merge commits
   on the topic's first-parent chain, each later task with its own current PASS review (and QA where required). A
   fast-forward or squash leaves those changes unattributed and the earlier review STALE.
