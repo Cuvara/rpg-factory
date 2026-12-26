@@ -28,6 +28,20 @@ class EngineReferenceTests(fixtures.ResolutionTests):
         self.assertEqual(plan["references"], [str(module.resolve())])
         self.assertEqual(plan["packages"], {})
 
+    def test_unityengine_alias_uses_selected_editor(self):
+        editor, _ = self.engine()
+        module = fixtures.write(editor / "Managed/UnityEngine/UnityEngine.dll", "engine")
+        self.app(references=["UnityEngine"])
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(plan["references"], [str(module.resolve())])
+
+    def test_selected_editor_reference_assemblies_accepted_from_bee(self):
+        editor, _ = self.engine()
+        framework = fixtures.write(editor / "UnityReferenceAssemblies/unity-4.8-api/Facades/Example.dll", "framework")
+        self.bee(framework)
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(plan["references"], [str(framework.resolve())])
+
     def test_engine_alias_matches_bee_module(self):
         editor, module = self.engine()
         self.app(references=["Unity.Properties.Reflection"])
@@ -121,9 +135,172 @@ class EngineReferenceTests(fixtures.ResolutionTests):
         self.assertIn("Missing selected Editor engine module", self.run_cli("--unity-editor", editor, success=False))
 
 
+class PackagePluginTests(fixtures.ResolutionTests):
+    def plugin(self, root, name="Owned.Plugin", with_meta=True):
+        path = fixtures.write(root / "Plugins" / (name + ".dll"), "plugin")
+        if with_meta:
+            fixtures.write(Path(str(path) + ".meta"),
+                           "fileFormatVersion: 2\nguid: 1234567890abcdef1234567890abcdef\nPluginImporter:\n")
+        return path
+
+    def test_direct_locked_package_plugin_dependency(self):
+        plugin = self.plugin(self.package())
+        self.app(references=["Owned.Plugin"], overrideReferences=True)
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["references"], [str(plugin.resolve())])
+
+    def test_transitive_locked_package_plugin_dependency(self):
+        parent = self.package("com.parent", dependencies={"com.child": "2.0.0"})
+        child = self.package("com.child", "2.0.0", direct=False)
+        plugin = self.plugin(child)
+        path = self.asmdef(parent / "Runtime", "Parent")
+        fixtures.write(path, {"name": "Parent", "references": ["Owned.Plugin"]})
+        compiled = self.dll("Parent")
+        self.app(references=["Parent"], overrideReferences=True)
+        plan, _ = self.run_cli()
+        self.assertEqual(set(plan["references"]), {str(plugin.resolve()), str(compiled.resolve())})
+
+    def test_absent_lock_plugin_dependency_denied(self):
+        self.plugin(self.package())
+        self.manifest.clear()
+        self.lock.clear()
+        self.metadata()
+        self.app(references=["Owned.Plugin"], overrideReferences=True)
+        self.assertIn("removed-package", self.run_cli(success=False))
+
+    def test_missing_plugin_metadata_denied_for_asmdef_reference(self):
+        self.plugin(self.package(), with_meta=False)
+        self.app(references=["Owned.Plugin"], overrideReferences=True)
+        self.assertIn("removed-package", self.run_cli(success=False))
+
+    def test_guid_plugin_dependency(self):
+        plugin = self.plugin(self.package())
+        self.app(references=["GUID:1234567890abcdef1234567890abcdef"], overrideReferences=True)
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["references"], [str(plugin.resolve())])
+
+
+class LegacyAliasTests(fixtures.ResolutionTests):
+    """Reference names no asmdef carries: package aliases, engine modules, versionDefines."""
+
+    def ref(self, name):
+        return fixtures.write(self.project / "Library/Bee/artifacts/current.dag" / f"{name}.ref.dll", "ref")
+
+    def ugui(self):
+        directory = self.package("com.unity.ugui", "2.6.0")
+        self.asmdef(directory / "Runtime", "UnityEngine.UI")
+        return self.ref("UnityEngine.UI")
+
+    def input_system(self):
+        directory = self.package("com.unity.inputsystem", "1.19.0")
+        path = self.asmdef(directory / "InputSystem", "Unity.InputSystem")
+        fixtures.write(path, {"name": "Unity.InputSystem", "references": ["Unity.ugui"]})
+        return self.ref("Unity.InputSystem")
+
+    def test_legacy_package_alias_resolves_to_owner_bee_assemblies(self):
+        ugui = self.ugui()
+        self.app(references=["Unity.ugui"])
+        self.bee(ugui)
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["references"], [str(ugui.resolve())])
+
+    def test_transitive_legacy_package_alias_uses_dependency_bee_metadata(self):
+        ugui = self.ugui()
+        inputs = self.input_system()
+        self.app(references=["Unity.InputSystem"])
+        self.bee(inputs, ugui)
+        self.bee(ugui, assembly="Unity.InputSystem")
+        plan, _ = self.run_cli()
+        self.assertEqual(set(plan["references"]), {str(inputs.resolve()), str(ugui.resolve())})
+
+    def test_transitive_legacy_alias_needs_dependency_bee_metadata(self):
+        ugui = self.ugui()
+        inputs = self.input_system()
+        self.app(references=["Unity.InputSystem"])
+        self.bee(inputs, ugui)
+        self.assertIn("removed-package", self.run_cli(success=False))
+
+    def test_legacy_alias_denied_without_bee_metadata(self):
+        self.ugui()
+        self.app(references=["Unity.ugui"])
+        self.assertIn("removed-package", self.run_cli(success=False))
+
+    def test_legacy_alias_denied_when_package_absent_from_lock(self):
+        ugui = self.ugui()
+        self.manifest.clear()
+        self.lock.clear()
+        self.metadata()
+        self.app(references=["Unity.ugui"])
+        self.bee(ugui)
+        self.assertIn("removed-package", self.run_cli(success=False))
+
+    def test_legacy_alias_denied_when_owner_bee_lacks_package_assembly(self):
+        self.ugui()
+        self.asmdef(self.project / "Assets/Other", "Other")
+        self.app(references=["Unity.ugui"])
+        self.bee(self.ref("Other"))
+        self.assertIn("no com.unity.ugui assemblies", self.run_cli(success=False))
+
+    def test_unrelated_name_is_not_a_package_alias(self):
+        ugui = self.ugui()
+        self.app(references=["Unity.Services.Core"])
+        self.bee(ugui)
+        self.assertIn("removed-package", self.run_cli(success=False))
+
+    def test_absent_assembly_of_dependency_is_ignored_only_with_its_bee_metadata(self):
+        directory = self.package("com.gdk.dep")
+        path = self.asmdef(directory / "Runtime", "Dep")
+        fixtures.write(path, {"name": "Dep", "references": ["Absent.Package"]})
+        dep = self.ref("Dep")
+        self.app(references=["Dep"])
+        self.bee(dep)
+        self.assertIn("removed-package", self.run_cli(success=False))
+        self.bee(dep, assembly="Dep")
+        plan, stderr = self.run_cli()
+        self.assertEqual(plan["references"], [str(dep.resolve())])
+        self.assertIn("Absent.Package", stderr)
+
+    def test_engine_module_name_resolves_to_selected_editor(self):
+        editor = self.editor()
+        module = fixtures.write(editor / "Managed/UnityEngine/UnityEngine.UIElementsModule.dll", "engine")
+        self.app(references=["UnityEngine.UIElementsModule"])
+        self.bee(module)
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(plan["references"], [str(module.resolve())])
+
+    def test_engine_module_name_needs_bee_module_and_editor_file(self):
+        editor = self.editor()
+        module = fixtures.write(editor / "Managed/UnityEngine/UnityEngine.UIElementsModule.dll", "engine")
+        self.app(references=["UnityEngine.UIElementsModule"])
+        self.bee(fixtures.write(editor / "Managed/UnityEngine/UnityEngine.UIModule.dll", "other"))
+        self.assertIn("lacks selected Editor engine module", self.run_cli("--unity-editor", editor, success=False))
+        module.unlink()
+        self.assertIn("removed-package", self.run_cli("--unity-editor", editor, success=False))
+
+    def version_app(self, expression, package="com.gdk.3rd"):
+        self.package()
+        self.app(defineConstraints=["PKG_DEFINE"],
+                 versionDefines=[{"name": package, "expression": expression, "define": "PKG_DEFINE"}])
+
+    def test_version_defines_derive_from_locked_package_versions(self):
+        for expression in ("", "1.0.0", "0.9", "[1.0.0]", "[1.0.0,2.0.0)", "(0.5,]", "[1.0,)"):
+            self.version_app(expression)
+            plan, _ = self.run_cli()
+            self.assertIn("PKG_DEFINE", plan["defines"], expression)
+
+    def test_version_defines_unsatisfied_or_absent_package_keeps_constraint_failing(self):
+        for expression in ("1.0.1", "[2.0.0]", "[1.0.0,2.0.0)x", "(1.0.0,2.0.0)", "[0.1,1.0.0)"):
+            self.version_app(expression)
+            self.assertIn("ERROR", self.run_cli(success=False), expression)
+        self.version_app("", package="com.gdk.absent")
+        self.assertIn("Unsatisfied asmdef defineConstraint", self.run_cli(success=False))
+
+
 suite = unittest.defaultTestLoader.loadTestsFromModule(fixtures)
 # Load only this class's new cases; inherited fixtures already run above.
 suite.addTests(EngineReferenceTests(name) for name in EngineReferenceTests.__dict__ if name.startswith("test_"))
+suite.addTests(PackagePluginTests(name) for name in PackagePluginTests.__dict__ if name.startswith("test_"))
+suite.addTests(LegacyAliasTests(name) for name in LegacyAliasTests.__dict__ if name.startswith("test_"))
 result = unittest.TextTestRunner(verbosity=1).run(suite)
 sys.exit(not result.wasSuccessful())
 PY

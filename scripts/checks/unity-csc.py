@@ -7,6 +7,15 @@ scratch/state roots. Package ownership is checked even for --reference.
 Legacy Unity.Properties and Unity.Properties.Reflection asmdef references can
 resolve to the selected Editor's UnityEngine.PropertiesModule.dll. They never
 authorize stale package DLLs; Bee metadata must select that engine module too.
+Named asmdef plugin dependencies require PluginImporter metadata and a reachable
+locked package in this project's PackageCache or embedded Packages directory.
+Bee references may also use framework assemblies from the selected Editor's
+UnityReferenceAssemblies directory.
+An asmdef reference that no asmdef carries (a legacy name such as Unity.ugui) is
+an alias only when it equals a locked package name without the com. prefix and
+the owner's own Bee metadata selects assemblies of that package; it then means
+exactly those assemblies. asmdef versionDefines become symbols for the selected
+asmdef from the project's locked package versions (never hard-coded).
 """
 from __future__ import annotations
 
@@ -49,6 +58,42 @@ def test_assembly(data: dict, path: Path, root: Path) -> bool:
             or any(p.lower() in ("tests", "tests~") for p in path.relative_to(root).parts))
 
 
+def parse_version(text: str) -> tuple[int, int, int, int] | None:
+    """Return (major, minor, patch, release) where release 0 marks a prerelease."""
+    match = re.fullmatch(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", text.strip())
+    if not match:
+        return None
+    return (int(match[1]), int(match[2] or 0), int(match[3] or 0), 0 if match[4] else 1)
+
+
+def version_in_range(version: str, expression: str) -> bool:
+    """Unity versionDefines expression: empty, a minimum, [exact], or an interval."""
+    expression = expression.strip()
+    current = parse_version(version)
+    if current is None:
+        raise ResolutionError(f"Cannot compare package version {version!r}")
+    if not expression:
+        return True
+    bracket = re.fullmatch(r"([\[(])\s*([^,\])\[(]*?)\s*(?:(,)\s*([^,\])\[(]*?)\s*)?([\])])", expression)
+    if not bracket:
+        minimum = parse_version(expression)
+        if minimum is None:
+            raise ResolutionError(f"Unsupported versionDefines expression {expression!r}")
+        return current >= minimum
+    low_open, low, comma, high, high_open = bracket.groups()
+    if not comma:
+        exact = parse_version(low)
+        if exact is None or (low_open, high_open) != ("[", "]"):
+            raise ResolutionError(f"Unsupported versionDefines expression {expression!r}")
+        return current == exact
+    for bound in (low, high):
+        if bound and parse_version(bound) is None:
+            raise ResolutionError(f"Unsupported versionDefines expression {expression!r}")
+    if low and (current < parse_version(low) or (low_open == "(" and current == parse_version(low))):
+        return False
+    return not (high and (current > parse_version(high) or (high_open == ")" and current == parse_version(high))))
+
+
 class Project:
     def __init__(self, root: Path, editor: Path | None = None):
         self.root = root.resolve()
@@ -71,6 +116,8 @@ class Project:
         self.assembly_roots: dict[str, Path] = {}
         self.guids: dict[str, str] = {}
         self.precompiled: dict[str, list[Path]] = {}
+        self.package_plugins: dict[str, list[Path]] = {}
+        self.plugin_guids: dict[str, list[Path]] = {}
         self.reachable: set[str] = set()
         self._packages()
         self._index()
@@ -273,6 +320,20 @@ class Project:
                     # Importer-selected Bee references can disambiguate platform
                     # variants. Irrelevant duplicates must not break indexing.
                     self.precompiled.setdefault(key, []).append(path.resolve())
+                    # Named asmdef dependencies may refer to a precompiled
+                    # plugin. Require importer metadata and a locked package
+                    # under this project's cache or embedded Packages folder.
+                    meta = Path(str(path) + ".meta")
+                    package_root = root != self.root / "Assets" and any(
+                        inside(root, allowed) for allowed in
+                        (self.library / "PackageCache", self.root / "Packages"))
+                    if package_root and meta.is_file() and inside(meta, root):
+                        contents = meta.read_text(encoding="utf-8-sig")
+                        guid = re.search(r"^guid:\s*([0-9a-fA-F]{32})\s*$", contents, re.M)
+                        if guid and re.search(r"^PluginImporter:\s*$", contents, re.M):
+                            plugin = path.resolve()
+                            self.package_plugins.setdefault(path.stem.lower(), []).append(plugin)
+                            self.plugin_guids.setdefault(guid[1].lower(), []).append(plugin)
                     continue
                 data = read_json(path)
                 name = data.get("name")
@@ -302,24 +363,75 @@ class Project:
         return reference
 
     def engine_reference(self, reference: str) -> Path | None:
-        """Resolve verified legacy aliases, never arbitrary Unity.* package names.
+        """Resolve verified engine names, never arbitrary Unity.* package names.
 
         Unity 6000.6's Managed/UnityEngine/UnityEngine.PropertiesModule contains
         both the Properties API and its reflected property-bag implementation.
         UnityEditor.PropertiesModule (also under Managed/UnityEngine) contains
         editor initialization, not the implementation of Properties.Reflection.
-        A current project/package asmdef takes precedence over a legacy alias.
+        Engine module assemblies (UnityEngine.*Module, UnityEditor.*Module, for
+        example UnityEngine.UIElementsModule named by the uGUI asmdef) have no
+        asmdef; each resolves to its DLL in the selected Editor's Managed/UnityEngine.
+        A current project/package asmdef takes precedence over any of these names.
         Keep assembly_name strict: Library outputs still require asmdef ownership.
         """
-        if reference in self.assemblies or reference not in (
-                "Unity.Properties", "Unity.Properties.Reflection"):
+        module = re.fullmatch(r"Unity(?:Engine|Editor)\.[A-Za-z0-9]+Module", reference) is not None
+        if reference in self.assemblies or not (module or reference in (
+                "UnityEngine", "Unity.Properties", "Unity.Properties.Reflection")):
             return None
         if self.editor is None:
             raise ResolutionError(f"Engine alias {reference} requires the selected Unity Editor")
-        path = self.editor / "Managed/UnityEngine/UnityEngine.PropertiesModule.dll"
+        if module or reference == "UnityEngine":
+            filename = reference + ".dll"
+        else:
+            filename = "UnityEngine.PropertiesModule.dll"
+        path = self.editor / "Managed/UnityEngine" / filename
         if not path.is_file() or not inside(path, self.editor):
+            if module:
+                return None  # Not an engine module of this Editor: stays an unknown assembly.
             raise ResolutionError(f"Missing selected Editor engine module for {reference}: {path}")
         return path.resolve()
+
+    def package_version(self, name: str) -> str | None:
+        """Version of a reachable locked package, from its package.json when it has a source root."""
+        if name not in self.reachable:
+            return None
+        if name in self.packages:
+            version = read_json(self.packages[name] / "package.json").get("version")
+            if isinstance(version, str):
+                return version
+        version = self.lock.get(name, {}).get("version")
+        return version if isinstance(version, str) and parse_version(version) else None
+
+    def version_defines(self, data: dict) -> set[str]:
+        """Symbols from the selected asmdef's versionDefines, derived from this project's locked packages."""
+        symbols: set[str] = set()
+        for entry in data.get("versionDefines", []):
+            if not isinstance(entry, dict) or not all(isinstance(entry.get(key), str) for key in ("name", "define")):
+                raise ResolutionError("Invalid versionDefines entry")
+            version = self.package_version(entry["name"])
+            if version is not None and version_in_range(version, entry.get("expression", "")):
+                symbols.add(entry["define"])
+        return symbols
+
+    def package_alias(self, reference: str, owner_references: set[Path]) -> list[str] | None:
+        """Resolve an asmdef reference name no asmdef carries (for example Unity.ugui).
+
+        Unity maps such a legacy name to a package's assemblies. Accept it only when the
+        name is a reachable locked package name without its com. prefix and the owner's
+        own Bee metadata selects assemblies owned by that package. A name that matches
+        no locked package stays unknown; no per-name table exists.
+        """
+        packages = [name for name in self.packages if name.lower() in (reference.lower(), "com." + reference.lower())]
+        if len(packages) != 1:
+            return None
+        root = self.packages[packages[0]]
+        names = sorted({assembly for path in owner_references
+                        if (assembly := self.reference_assembly(path)) and self.assembly_roots[assembly] == root})
+        if not names:
+            raise ResolutionError(f"Legacy asmdef alias {reference} has no {packages[0]} assemblies in the owner's Bee metadata; "
+                                  "rebuild it in Unity")
+        return names
 
     def authorize_reference(self, path: Path) -> Path:
         path = path.resolve()
@@ -380,7 +492,7 @@ class Project:
                     references.add(path.resolve())
                     continue
             if self.editor and inside(path, self.editor) and any(inside(path, self.editor / relative) for relative in (
-                    "Managed", "NetStandard", "BCLExtensions/TargetingPacks", "PlaybackEngines")):
+                    "Managed", "NetStandard", "UnityReferenceAssemblies", "BCLExtensions/TargetingPacks", "PlaybackEngines")):
                 if not path.is_file() or path.suffix.lower() != ".dll":
                     raise ResolutionError(f"Missing Editor framework Bee reference: {path}")
                 references.add(path.resolve())
@@ -436,19 +548,43 @@ class Project:
         selected_assemblies = {self.reference_assembly(path) for path in references}
         if name.lower() in selected:
             raise ResolutionError(f"Bee metadata references its own selected assembly {name}")
-        def dependency_name(reference: str, owner: dict) -> str | None:
+        def dependency_names(reference: str, owner: dict, owner_name: str, direct_reference: bool = False) -> list[str]:
             engine = self.engine_reference(reference)
             if engine is None:
-                return self.assembly_name(reference)
+                if reference not in self.assemblies and not (reference.startswith("GUID:") and reference[5:].lower() in self.guids):
+                    plugins = (self.plugin_guids.get(reference[5:].lower(), []) if reference.startswith("GUID:")
+                               else self.package_plugins.get(reference.lower(), []))
+                    if plugins:
+                        selected_plugins = set(plugins) & references if metadata and direct_reference else set(plugins)
+                        if len(selected_plugins) != 1:
+                            raise ResolutionError(f"Missing or ambiguous selected package plugin {reference}")
+                        if not metadata or direct_reference:
+                            references.update(selected_plugins)
+                        return []
+                    owner_metadata = metadata if owner_name == name else self.bee_references(owner_name)[0]
+                    if not reference.startswith("GUID:") and owner_metadata:
+                        owner_references = bee_selected if owner_name == name else self.bee_references(owner_name)[1]
+                        aliases = self.package_alias(reference, owner_references)
+                        if aliases:
+                            return aliases
+                    if owner_name != name and owner_metadata:
+                        # Unity itself compiled this dependency without the absent assembly (a package
+                        # outside the lock). Nothing is referenced or authorized; only the root's own
+                        # asmdef references must all resolve.
+                        print(f"unity-csc: note: {owner_name} references {reference}, which no asmdef in this "
+                              "project carries; its own Bee metadata compiled without it", file=sys.stderr)
+                        return []
+                return [self.assembly_name(reference)]
             if owner.get("noEngineReferences"):
                 raise ResolutionError(f"Engine alias {reference} conflicts with noEngineReferences")
             if metadata and engine not in references:
                 raise ResolutionError(f"Bee metadata lacks selected Editor engine module for {reference}; rebuild it in Unity")
             references.add(engine)
-            return None
+            return []
 
+        bee_selected = set(references)
         direct = {dependency for ref in data.get("references", [])
-                  if (dependency := dependency_name(ref, data)) is not None}
+                  for dependency in dependency_names(ref, data, name, True)}
         pending = list(direct)
         seen = {name}
         while pending:
@@ -465,7 +601,7 @@ class Project:
             else:
                 references.add(self.authorize_reference(self.library / "ScriptAssemblies" / f"{dependency}.dll"))
             pending.extend(resolved for ref in dep_data.get("references", [])
-                           if (resolved := dependency_name(ref, dep_data)) is not None)
+                           for resolved in dependency_names(ref, dep_data, dependency))
         if data.get("overrideReferences"):
             for plugin in data.get("precompiledReferences", []):
                 if metadata:
@@ -495,7 +631,7 @@ class Project:
                 "limitations": ["Not a Unity build: no source generators, analyzers, import pipeline or test execution",
                                 ("PluginImporter selection comes from validated project-local Bee reference entries; other Bee arguments are ignored"
                                  if metadata else "Plugin importer settings (platform/native/isExplicitlyReferenced) are not evaluated without Bee metadata; DLLs are auto-referenced unless overrideReferences selects them, and ambiguous selected names are denied"),
-                                "ProjectSettings scriptingDefineSymbols and asmdef versionDefines are not read; supply required symbols with EXTRA_DEFINES or --define",
+                                "ProjectSettings scriptingDefineSymbols are not read (supply them with EXTRA_DEFINES or --define); the selected asmdef versionDefines are derived from locked package versions, those of dependencies are not",
                                 "Only the selected asmdef is compiled; dependencies must already be compiled in this project's Library"]}
 
 
@@ -611,6 +747,8 @@ def main(argv: list[str] | None = None) -> int:
         symbols = {"UNITY_EDITOR", "UNITY_STANDALONE", "UNITY_STANDALONE_WIN" if os.name == "nt" else
                    ("UNITY_STANDALONE_OSX" if sys.platform == "darwin" else "UNITY_STANDALONE_LINUX")}
         symbols.update(version_defines(project.root))
+        asmdef_data = project.assemblies[plan["assembly"]][1]
+        symbols.update(project.version_defines(asmdef_data))
         if args.include_tests:
             symbols.add("UNITY_INCLUDE_TESTS")
         for value in [os.environ.get("EXTRA_DEFINES", ""), *args.define]:
@@ -618,9 +756,8 @@ def main(argv: list[str] | None = None) -> int:
         if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", symbol) for symbol in symbols):
             raise ResolutionError("Defines must be C# identifiers")
         plan.update(output_name=output_name, defines=sorted(symbols), unity_editor=str(editor) if editor else None)
-        asmdef_data = project.assemblies[plan["assembly"]][1]
-        # Constraints are ANDed, with || alternatives. Version-defined symbols must
-        # be supplied explicitly; this harness never guesses package version logic.
+        # Constraints are ANDed, with || alternatives. versionDefines symbols come from
+        # the selected asmdef and the locked package versions above.
         for constraint in asmdef_data.get("defineConstraints", []):
             alternatives = [part.strip() for part in constraint.split("||")]
             if not any((part[1:] not in symbols) if part.startswith("!") else part in symbols for part in alternatives):
