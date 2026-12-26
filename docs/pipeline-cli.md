@@ -578,6 +578,11 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
 - The gate credits a later wave's changes under an earlier task's or subtask's paths only through the merge commits
   on the topic's first-parent chain, each later task with its own current PASS review (and QA where required). A
   fast-forward or squash leaves those changes unattributed and the earlier review STALE.
+- The gate credits a Unity folder `.meta` file when its folder is owned (or is an ancestor of an owned path) and
+  holds a changed file inside that owned path.
+- `baseline capture <plan> --repo <key>` records existing dirty files of a no-worktree repo before its first task
+  verdict or report. The gate accepts that baseline only while each still-dirty file is unchanged; baseline files
+  committed on the integration branch block the gate, and baseline files must never be committed.
 - Stacked task: a blocker when its review PASS lacks the dependency's review PASS SHA (merge the dependency branch,
   then verify again), or when it was integrated before or together with its dependency (integrate the dependency
   first with `git merge --no-ff`, then the task). A clean merge of the dependency into the dependent is a sync merge
