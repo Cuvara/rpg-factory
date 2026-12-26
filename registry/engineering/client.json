@@ -335,34 +335,6 @@
       ]
     },
     {
-      "id": "client.gdk-submodules",
-      "repo": "client",
-      "paths": [
-        "Packages/com.gdk.core",
-        "Packages/com.gdk.3rd"
-      ],
-      "responsibility": "NightHowlGames GameFoundation / ThirdPartyServices submodules.",
-      "depends_on": [],
-      "claude_md": null,
-      "docs": [],
-      "changelog": null,
-      "rules": [
-        "Never edit, update, or reset from the client repo. A dirty submodule pointer is the user's state - leave it."
-      ],
-      "generated": [],
-      "tools": [],
-      "checks": {
-        "fast": [],
-        "extended": [],
-        "external": []
-      },
-      "obligations": [],
-      "skills": [],
-      "gates": [
-        "client-package-toggle"
-      ]
-    },
-    {
       "id": "client.build-workflows",
       "repo": "client",
       "paths": [

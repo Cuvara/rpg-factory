@@ -10,7 +10,7 @@
       "depends_on": [],
       "claude_md": null,
       "docs": [
-        "Documentation~/HYBRID-DATA-BINDING.md",
+        "Documentation~/MVVM.md",
         "Documentation~/LIFECYCLE-PLAN.md"
       ],
       "changelog": "CHANGELOG.md",

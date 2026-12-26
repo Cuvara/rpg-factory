@@ -954,7 +954,7 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   Orca prefix; a `<topic>-...` branch of another
   plan or a longer topic is not the plan's), leftover children, and settled Orca
   workers not released in each task lead's Run (task `orca_run` or `--orca-run <id>`, read-only `worker-list`; no
-  orca is NOT_AVAILABLE), with the commands to remove them (`orca orchestration worker-release` closes only that
+  the Orca CLI is unavailable), with the commands to remove them (`orca orchestration worker-release` closes only that
   worker's terminal and keeps its output readable). A leftover task directory (empty or not) or an Orca
   record of a removed worktree is LEFTOVER, never CLEAN, with `git worktree prune`, then
   `orca worktree rm --worktree path:<dir>` once the directory is free. `orca worktree rm` removes asynchronously, so
