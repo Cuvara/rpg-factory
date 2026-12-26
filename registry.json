@@ -922,7 +922,7 @@
       "worktrees_reason": "Unity project: every worktree needs its own multi-GB Library/ import. Tasks here run one after another in the main checkout, each with review and QA before the next.",
       "notes": [
         "Unity (fact unity-editor-version). No local test CLI: EditMode/PlayMode tests run in the Unity Test Runner (Editor via MCP) or CI 01-ci.yml.",
-        "Packages/com.gdk.* and unity-build-workflows are git submodules. Packages/com.cuvara.* are gitignored embedded clones.",
+        "unity-build-workflows is a git submodule. Packages/com.cuvara.* are gitignored embedded clones.",
         "Worktrees are discouraged here: each one needs its own multi-GB Library/ import."
       ],
       "embedded_clones": [
@@ -1382,34 +1382,6 @@
       "skills": [
         "pin-bump"
       ],
-      "gates": [
-        "client-package-toggle"
-      ]
-    },
-    {
-      "id": "client.gdk-submodules",
-      "repo": "client",
-      "paths": [
-        "Packages/com.gdk.core",
-        "Packages/com.gdk.3rd"
-      ],
-      "responsibility": "NightHowlGames GameFoundation / ThirdPartyServices submodules.",
-      "depends_on": [],
-      "claude_md": null,
-      "docs": [],
-      "changelog": null,
-      "rules": [
-        "Never edit, update, or reset from the client repo. A dirty submodule pointer is the user's state - leave it."
-      ],
-      "generated": [],
-      "tools": [],
-      "checks": {
-        "fast": [],
-        "extended": [],
-        "external": []
-      },
-      "obligations": [],
-      "skills": [],
       "gates": [
         "client-package-toggle"
       ]
@@ -3286,7 +3258,7 @@
       "depends_on": [],
       "claude_md": null,
       "docs": [
-        "Documentation~/HYBRID-DATA-BINDING.md",
+        "Documentation~/MVVM.md",
         "Documentation~/LIFECYCLE-PLAN.md"
       ],
       "changelog": "CHANGELOG.md",
