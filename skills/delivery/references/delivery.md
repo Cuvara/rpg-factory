@@ -101,6 +101,8 @@ A task lead reports with `factory-pipeline.py report ... --send`, which sends on
   disjoint files and run no git write.
 - **No-worktree repos** (section 10; a root file in `no_worktree_markers` also marks one): the task lead runs on the
   plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict.
+  Before the first task verdict or report, `baseline capture <plan> --repo <key>` can record existing dirty files;
+  the gate accepts that baseline only while each still-dirty file is unchanged, and baseline files must never be committed.
 - **Shared exclusive resources** (settings `exclusive_resources`: an editor or test runner, a container stack, a test
   lab, fixed ports) go to one task at a time; a task without one reports the check `NOT_RUN`.
 - **Full test runs are shared:** one per machine (section 10 "QA tiers"); create no worktree or branch while one runs.
@@ -351,6 +353,9 @@ Once status shows every task integrated, the run lead dispatches ONE fresh integ
    person's signed approval commit (shape: factory-core parallel-work.md) is the gate's own step:
    no task review goes STALE, its files are not stray; integration QA reruns. It then commits the run report
    (section 8, "Run report").
+   The gate credits a Unity folder `.meta` file when its folder is owned (or is an ancestor of an owned path) and
+   holds a changed file inside that owned path. A recorded dirty baseline is accepted only while its dirty files are
+   unchanged; baseline files committed on the integration branch block the gate.
 8. **PR.** With plan `deliver: "pr"` and READY_FOR_PR, the integrator pushes the topic, opens the PR with the gate's
    commands, body = the final report, and watches
    `gh pr checks <pr> --watch`; merging stays with the user. On any FAIL it stops and reports the failing suite or
