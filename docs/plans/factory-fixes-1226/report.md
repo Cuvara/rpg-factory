@@ -1,10 +1,10 @@
-PASS: PR pending, CI pending
+BLOCKED: CI red - suite tests/delivery-generic.test.sh (delivery.md size cap: 32911 > 32768 bytes); PR https://github.com/Cuvara/rpg-factory/pull/193
 
 # Run report - factory-fixes-1226 / factory (integration)
 
 Candidate SHA: 9d3e2faaa584963f665f242d659adecf2e871292   (`git rev-parse HEAD` in the QA tree: 9d3e2faaa584963f665f242d659adecf2e871292 - equal)
 QA agent: claude (claude-opus-5-5)   Implementers: gate-meta-baseline: codex
-Tree: C:/Workspaces/UnityIndie/fix-pipeline-factory-fixes-1226 (integration checkout, branch fix/pipeline/factory-fixes-1226)
+Tree: <integration checkout> (integration checkout, branch fix/pipeline/factory-fixes-1226)
 
 ## Acceptance criteria
 | Task | Criterion | State | Evidence |
@@ -14,9 +14,9 @@ Tree: C:/Workspaces/UnityIndie/fix-pipeline-factory-fixes-1226 (integration chec
 | gate-meta-baseline | ci-ok green | NOT_RUN at QA | Checked after the PR opens (integrator step 4). |
 
 ## Checks
-Tier command: `RPG_FACTORY_WORKSPACE=C:/Workspaces/UnityIndie tests/run-all.sh --workspace-only --base origin/main` - exit 1, wall time 513s (-j 1).
+Tier command: `RPG_FACTORY_WORKSPACE=<workspace> tests/run-all.sh --workspace-only --base origin/main` - exit 1, wall time 513s (-j 1).
 Summary line: `run-all: 19 checks, 4 passed, 4 failed, 11 skipped (11 not affected by the change)`.
-Result record: `C:/Users/duycu/.local/state/rpg-factory/run-all/results/38f08b27ade3c7ef/20261226T070613Z-65523.json`.
+Result record: `<state>/run-all/results/38f08b27ade3c7ef/20261226T070613Z-65523.json`.
 
 | Tier | Check | State | Evidence |
 |---|---|---|---|
@@ -46,12 +46,12 @@ Fixed: none
 - none (the four FAIL_AT_BASE checks get backlog topics in the run report commit)
 
 ## Gate
-Command: `factory-pipeline.py gate C:\Users\duycu\.claude\plans\factory-fixes-1226.plan.json`   Result: READY (Gate: READY_FOR_PR, exit 0)
+Command: `factory-pipeline.py gate <plan>`   Result: READY (Gate: READY_FOR_PR, exit 0)
 - Blockers: none
 - Commands the gate printed: `git push -u origin fix/pipeline/factory-fixes-1226`, `gh pr create --base origin/main --head fix/pipeline/factory-fixes-1226 --title 'Pipeline gate: Unity folder .meta credit and dirty-baseline allowance' --body-file <report>`, `gh pr checks <pr> --watch`
 
 ## PR
-- URL: pending
+- URL: https://github.com/Cuvara/rpg-factory/pull/193
 - Title: Pipeline gate: Unity folder .meta credit and dirty-baseline allowance
 - Base: main   Head: fix/pipeline/factory-fixes-1226
 
@@ -59,9 +59,20 @@ Command: `factory-pipeline.py gate C:\Users\duycu\.claude\plans\factory-fixes-12
 Command: `gh pr checks <pr> --watch`
 | Check | State | Link |
 |---|---|---|
-| pending | pending | pending |
+| ci-ok | fail | https://github.com/Cuvara/rpg-factory/actions/runs/51914295727/job/160508747944 |
+| suite tests/delivery-generic.test.sh (ubuntu-24.04) | fail: `FAIL  delivery.md size cap 32911` | https://github.com/Cuvara/rpg-factory/actions/runs/51914295727/job/160506572336 |
+| suite tests/parallel-policy.test.sh (ubuntu-24.04) | fail: `docs/plans portable paths (rc=1)` - machine-specific absolute paths in this report (first push) | https://github.com/Cuvara/rpg-factory/actions/runs/51914295727/job/160506572328 |
+| 32 other jobs (plan, inline checks on ubuntu and windows, 29 suites incl. tests/pipeline.test.sh 2m7s) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51914295727 |
 
-Final state: pending
+Final state: red - tests/delivery-generic.test.sh and tests/parallel-policy.test.sh (run 51914295727 at 0e83b8af)
+
+## Blocker
+- `skills/delivery/references/delivery.md` is 32911 bytes; `tests/delivery-generic.test.sh` caps it at 32768. The
+  task gate-meta-baseline added 5 lines (+697 bytes on a file already at 32214, see backlog `lead-load-followups`).
+  Fix in the task (owned path): trim or split delivery.md, then a new candidate needs QA and CI again.
+- The parallel-policy failure came from absolute paths in this report; the report now uses placeholders and is
+  pushed in the same blocker commit, so the next CI run should show only the delivery.md cap.
+- Not merged; ci-ok is red.
 
 ## Follow-ups
 - Backlog topics added in this commit for the four FAIL_AT_BASE checks: `registry-path-uitoolkit-hybrid-binding`, `orca-commands-prose-false-positive`, `fact-migrator-tests-count`, `skill-citations-drift-1226`; plus `gate-pr-base-ref`.
@@ -72,4 +83,4 @@ Final state: pending
 - Models: implementer codex; QA and integrator claude-opus-5-5
 - Tokens: not recorded
 
-VERDICT: PASS
+VERDICT: BLOCKED
