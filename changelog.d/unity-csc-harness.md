@@ -8,3 +8,7 @@
 - Resolve git package content-fingerprint caches through the selected project's locked-URL metadata, rejecting
   stale mappings, foreign projects and identity mismatches while retaining older commit-prefix caches.
 - Detect test folders relative to the project/package root and document define/importer limitations of the fallback.
+- Use validated project-local Bee reference entries for PluginImporter DLL selection, including Editor BCL targeting
+  packs, while ignoring all other response arguments and excluding unselected native/platform variants. Reject stale
+  removed-package references, foreign metadata/references and ambiguous selections; defer irrelevant duplicate DLLs
+  until reference selection so imported managed variants can be resolved safely.

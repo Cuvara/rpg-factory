@@ -67,7 +67,7 @@ class Project:
         self.assemblies: dict[str, tuple[Path, dict]] = {}
         self.assembly_roots: dict[str, Path] = {}
         self.guids: dict[str, str] = {}
-        self.precompiled: dict[str, Path] = {}
+        self.precompiled: dict[str, list[Path]] = {}
         self.reachable: set[str] = set()
         self._packages()
         self._index()
@@ -224,9 +224,9 @@ class Project:
                     raise ResolutionError(f"Source or plugin escapes its authorized root: {path}")
                 if path.suffix == ".dll":
                     key = path.name.lower()
-                    if key in self.precompiled and self.precompiled[key] != path:
-                        raise ResolutionError(f"Ambiguous precompiled DLL {path.name}")
-                    self.precompiled[key] = path.resolve()
+                    # Importer-selected Bee references can disambiguate platform
+                    # variants. Irrelevant duplicates must not break indexing.
+                    self.precompiled.setdefault(key, []).append(path.resolve())
                     continue
                 data = read_json(path)
                 name = data.get("name")
@@ -263,10 +263,77 @@ class Project:
         if path.parent == script_assemblies.resolve() and inside(path, self.root):
             self.assembly_name(path.stem)  # Reject stale compiled assemblies from removed packages.
             return path
-        if path in self.precompiled.values():
+        if path in self.precompiled.get(path.name.lower(), []):
             return path
         raise ResolutionError(f"Reference denied: {path}; only this project's authorized package/Assets DLLs "
                               "and current asmdef ScriptAssemblies are accepted")
+
+    def unique_plugin(self, name: str) -> Path:
+        candidates = set(self.precompiled.get(name.lower(), []))
+        if not candidates:
+            raise ResolutionError(f"Unknown or removed-package precompiled reference {name}")
+        if len(candidates) != 1:
+            raise ResolutionError(f"Ambiguous precompiled DLL {name}; initialize this project's selected "
+                                  "asmdef Bee response file in Unity to record PluginImporter selection")
+        return candidates.pop()
+
+    def bee_references(self, name: str) -> tuple[Path | None, set[Path]]:
+        """Read reference entries only; never execute or reuse a Bee response file."""
+        artifacts = self.library / "Bee/artifacts"
+        if not inside(artifacts, self.root):
+            raise ResolutionError("Bee artifacts point outside the selected project")
+        candidates = sorted(artifacts.rglob(f"{name}.rsp"))
+        if not candidates:
+            return None, set()
+        if len(candidates) != 1:
+            raise ResolutionError(f"Ambiguous Bee response metadata for {name}; keep one current "
+                                  "project-local artifact or use Unity to rebuild this project's Library")
+        rsp = candidates[0]
+        if not inside(rsp, artifacts):
+            raise ResolutionError("Bee response metadata points outside the selected project")
+        references: set[Path] = set()
+        for number, raw in enumerate(rsp.read_text(encoding="utf-8-sig").splitlines(), 1):
+            line = raw.strip()
+            # Unity emits one argument per line. Accept only a single reference
+            # path, without aliases, lists, nested response files or extra flags.
+            if not re.match(r"^[-/](?:r|reference)\b", line, re.I):
+                continue
+            match = re.fullmatch(r'[-/](?:r|reference):(?:"([^"\r\n]+)"|([^\s"\r\n]+))', line, re.I)
+            value = (match[1] or match[2]) if match else ""
+            if not value or any(char in value for char in (";", ",", "=", "\x00")):
+                raise ResolutionError(f"Malformed Bee reference at {rsp}:{number}")
+            path = Path(value)
+            path = path if path.is_absolute() else self.root / path
+            # Reject traversals/symlinks before classifying by assembly basename.
+            if inside(path, artifacts) and path.name.endswith(".ref.dll"):
+                dependency = path.name[:-len(".ref.dll")]
+                self.assembly_name(dependency)
+                if not path.is_file():
+                    path = self.library / "ScriptAssemblies" / f"{dependency}.dll"
+                else:
+                    references.add(path.resolve())
+                    continue
+            if self.editor and inside(path, self.editor) and any(inside(path, self.editor / relative) for relative in (
+                    "Managed", "NetStandard", "BCLExtensions/TargetingPacks", "PlaybackEngines")):
+                if not path.is_file() or path.suffix.lower() != ".dll":
+                    raise ResolutionError(f"Missing Editor framework Bee reference: {path}")
+                references.add(path.resolve())
+            else:
+                references.add(self.authorize_reference(path))
+        if not references:
+            raise ResolutionError(f"Bee response metadata has no references: {rsp}; rebuild it in Unity")
+        return rsp.resolve(), references
+
+    def reference_assembly(self, path: Path) -> str | None:
+        if inside(path, self.library / "Bee/artifacts") and path.name.endswith(".ref.dll"):
+            return self.assembly_name(path.name[:-len(".ref.dll")])
+        if path.parent == (self.library / "ScriptAssemblies").resolve() and inside(path, self.root):
+            return self.assembly_name(path.stem)
+        return None
+
+    def reference_identity(self, path: Path) -> str:
+        # Bee reference assemblies and ScriptAssemblies outputs share identity.
+        return (self.reference_assembly(path) or path.stem).lower()
 
     def resolve(self, name: str, include_tests: bool, extra: list[str]) -> dict:
         name = self.assembly_name(name)
@@ -298,8 +365,13 @@ class Project:
                 sources.append(str(path.resolve()))
         if not sources:
             raise ResolutionError(f"No C# sources selected for {name}")
-        references: set[Path] = set()
-        pending = list(data.get("references", []))
+        metadata, references = self.bee_references(name)
+        selected = {self.reference_identity(path) for path in references}
+        selected_assemblies = {self.reference_assembly(path) for path in references}
+        if name.lower() in selected:
+            raise ResolutionError(f"Bee metadata references its own selected assembly {name}")
+        direct = {self.assembly_name(ref) for ref in data.get("references", [])}
+        pending = list(direct)
         seen = {name}
         while pending:
             dependency = self.assembly_name(pending.pop())
@@ -309,23 +381,41 @@ class Project:
             dep_path, dep_data = self.assemblies[dependency]
             if test_assembly(dep_data, dep_path, self.assembly_roots[dependency]) and not include_tests:
                 raise ResolutionError(f"Dependency {dependency} is a test assembly; pass --include-tests")
-            references.add(self.authorize_reference(self.library / "ScriptAssemblies" / f"{dependency}.dll"))
+            if metadata:
+                if dependency not in selected_assemblies and dependency in direct:
+                    raise ResolutionError(f"Bee metadata lacks current asmdef dependency {dependency}; rebuild it in Unity")
+            else:
+                references.add(self.authorize_reference(self.library / "ScriptAssemblies" / f"{dependency}.dll"))
             pending.extend(dep_data.get("references", []))
         if data.get("overrideReferences"):
             for plugin in data.get("precompiledReferences", []):
-                key = plugin.lower()
-                if key not in self.precompiled:
-                    raise ResolutionError(f"Unknown or removed-package precompiled reference {plugin}")
-                references.add(self.precompiled[key])
-        else:
-            references.update(self.precompiled.values())
+                if metadata:
+                    if not references.intersection(self.precompiled.get(plugin.lower(), [])):
+                        raise ResolutionError(f"Bee metadata lacks current precompiled reference {plugin}; rebuild it in Unity")
+                else:
+                    references.add(self.unique_plugin(plugin))
+        elif not metadata:
+            references.update(self.unique_plugin(key) for key in self.precompiled)
         references.update(self.authorize_reference(Path(path)) for path in extra)
+        identities: dict[str, Path] = {}
+        for path in references:
+            identity = self.reference_identity(path)
+            if identity in identities and identities[identity] != path:
+                raise ResolutionError(f"Ambiguous selected reference {identity}: {identities[identity]} and {path}")
+            identities[identity] = path
+            assembly = self.reference_assembly(path)
+            if assembly:
+                dep_path, dep_data = self.assemblies[assembly]
+                if test_assembly(dep_data, dep_path, self.assembly_roots[assembly]) and not include_tests:
+                    raise ResolutionError(f"Dependency {assembly} is a test assembly; pass --include-tests")
         return {"project": str(self.root), "assembly": name, "asmdef": str(asmdef),
+                "reference_metadata": str(metadata) if metadata else None,
                 "packages": {key: str(value) for key, value in sorted(self.packages.items())},
                 "sources": sources, "references": sorted(str(path) for path in references),
                 "include_tests": include_tests, "allow_unsafe": bool(data.get("allowUnsafeCode")),
                 "limitations": ["Not a Unity build: no source generators, analyzers, import pipeline or test execution",
-                                "Plugin importer settings (platform/native/isExplicitlyReferenced) are not evaluated; DLLs are auto-referenced unless overrideReferences selects them",
+                                ("PluginImporter selection comes from validated project-local Bee reference entries; other Bee arguments are ignored"
+                                 if metadata else "Plugin importer settings (platform/native/isExplicitlyReferenced) are not evaluated without Bee metadata; DLLs are auto-referenced unless overrideReferences selects them, and ambiguous selected names are denied"),
                                 "ProjectSettings scriptingDefineSymbols and asmdef versionDefines are not read; supply required symbols with EXTRA_DEFINES or --define",
                                 "Only the selected asmdef is compiled; dependencies must already be compiled in this project's Library"]}
 
@@ -467,7 +557,8 @@ def main(argv: list[str] | None = None) -> int:
         for limitation in plan["limitations"]:
             print(f"unity-csc limitation: {limitation}", file=sys.stderr)
         command = compiler_command(args.csc, editor, args.dotnet)
-        framework = framework_references(editor, asmdef_data.get("noEngineReferences", False))
+        framework = ([] if plan["reference_metadata"] else
+                     framework_references(editor, asmdef_data.get("noEngineReferences", False)))
         scratch = Path(fstate.scratch()).resolve()
         state = Path(fstate.persistent()).resolve()
         output = args.output_dir.resolve() if args.output_dir else scratch / "unity-csc" / fstate.unique_suffix()

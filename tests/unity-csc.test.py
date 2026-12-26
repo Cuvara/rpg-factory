@@ -58,6 +58,10 @@ class ResolutionTests(unittest.TestCase):
     def dll(self, name):
         return write(self.project / "Library/ScriptAssemblies" / f"{name}.dll", "stale-or-current")
 
+    def bee(self, *references, assembly="App", dag="current.dag", arguments=()):
+        lines = [*arguments, *[f'-r:"{path}"' for path in references]]
+        return write(self.project / "Library/Bee/artifacts" / dag / f"{assembly}.rsp", "\n".join(lines))
+
     def git_package(self):
         name = "com.gdk.3rd"
         url = "https://example.invalid/pkg.git#main"
@@ -294,6 +298,188 @@ class ResolutionTests(unittest.TestCase):
         self.assertIn("UNITY_EDITOR", plan["defines"])
         self.assertTrue(any("scriptingDefineSymbols" in item for item in plan["limitations"]))
         self.assertTrue(any("isExplicitlyReferenced" in item for item in plan["limitations"]))
+
+    def test_bee_importer_selection_disambiguates_managed_variants_and_excludes_native(self):
+        directory = self.package()
+        r3 = [write(directory / f"lib/{target}/R3.dll", "managed")
+              for target in ("netstandard2.0", "netstandard2.1")]
+        newtonsoft = [write(directory / f"lib/{target}/Newtonsoft.Json.dll", "managed")
+                      for target in ("net45", "netstandard2.0", "net6.0")]
+        for platform in ("x86", "x64", "arm64"):
+            write(directory / f"native/{platform}/libonigwrap.dll", "native")
+            write(directory / f"native/{platform}/sqlite3.dll", "native")
+        editor = self.base / "Editor/Data"
+        (editor / "Managed").mkdir(parents=True)
+        (editor / "NetStandard").mkdir()
+        bcl = write(editor / "BCLExtensions/TargetingPacks/netstandard2.1/ref/Bcl.dll", "framework")
+        # Duplicate BCL/plugin identities also require the importer selection.
+        write(self.project / "Assets/Plugins/Bcl.dll", "unselected")
+        selected = [r3[1], newtonsoft[1], bcl]
+        metadata = self.bee(*selected)
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(set(plan["references"]), set(map(str, selected)))
+        self.assertEqual(plan["reference_metadata"], str(metadata))
+        self.assertTrue(any("PluginImporter selection comes from" in item for item in plan["limitations"]))
+        self.assertFalse(any("DLLs are auto-referenced" in item for item in plan["limitations"]))
+
+    def test_no_bee_duplicate_auto_references_fail_with_actionable_message(self):
+        directory = self.package()
+        for target in ("netstandard2.0", "netstandard2.1"):
+            write(directory / f"lib/{target}/R3.dll", "managed")
+        self.assertIn("PluginImporter selection", self.run_cli(success=False))
+        self.app(overrideReferences=True, precompiledReferences=["R3.dll"])
+        self.assertIn("Ambiguous precompiled DLL R3.dll", self.run_cli(success=False))
+
+    def test_unselected_duplicates_do_not_fail_without_bee(self):
+        directory = self.package()
+        for platform in ("x86", "x64"):
+            write(directory / f"native/{platform}/sqlite3.dll", "native")
+        selected = write(directory / "Managed.dll", "managed")
+        self.app(overrideReferences=True, precompiledReferences=["Managed.dll"])
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["references"], [str(selected)])
+        self.assertIsNone(plan["reference_metadata"])
+
+    def test_bee_removed_package_references_are_denied_even_with_stale_lock_and_artifacts(self):
+        plugin = self.removed()
+        stale_ref = write(self.project / "Library/Bee/artifacts/current.dag/3rd.IAP.ref.dll", "stale")
+        for reference, error in ((plugin, "Reference denied"), (self.dll("3rd.IAP"), "removed-package"),
+                                 (stale_ref, "removed-package")):
+            with self.subTest(reference=reference):
+                self.bee(reference)
+                self.assertIn(error, self.run_cli(success=False))
+
+    def test_bee_ref_assembly_requires_current_asmdef_and_can_map_to_own_script_assembly(self):
+        directory = self.package()
+        self.asmdef(directory / "Runtime", "3rd.Current")
+        self.app(references=["3rd.Current"])
+        artifact = self.project / "Library/Bee/artifacts/current.dag/3rd.Current.ref.dll"
+        self.bee(artifact.relative_to(self.project))
+        write(artifact, "reference assembly")
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["references"], [str(artifact)])
+        artifact.unlink()
+        compiled = self.dll("3rd.Current")
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["references"], [str(compiled)])
+        compiled.unlink()
+        self.assertIn("does not exist", self.run_cli(success=False))
+
+    def test_bee_cross_checkout_references_never_use_basename_identity(self):
+        directory = self.package()
+        self.asmdef(directory / "Runtime", "3rd.Current")
+        self.dll("3rd.Current")
+        write(directory / "Plugins/Current.dll", "authorized")
+        for relative in ("Library/PackageCache/com.gdk.3rd@1.0.0/Plugins/Current.dll",
+                         "Library/ScriptAssemblies/3rd.Current.dll",
+                         "Library/Bee/artifacts/current.dag/3rd.Current.ref.dll"):
+            with self.subTest(relative=relative):
+                foreign = write(self.base / "other checkout" / relative, "foreign")
+                self.bee(foreign)
+                self.assertIn("Reference denied", self.run_cli(success=False))
+
+    def test_bee_other_editor_framework_is_denied(self):
+        editor = self.base / "Editor/Data"
+        (editor / "Managed").mkdir(parents=True)
+        (editor / "NetStandard").mkdir()
+        foreign = write(self.base / "OtherEditor/Data/Managed/UnityEngine.dll", "foreign")
+        self.bee(foreign)
+        self.assertIn("Reference denied", self.run_cli("--unity-editor", editor, success=False))
+
+    def test_bee_missing_editor_framework_is_denied(self):
+        editor = self.base / "Editor/Data"
+        (editor / "Managed").mkdir(parents=True)
+        (editor / "NetStandard").mkdir()
+        self.bee(editor / "BCLExtensions/TargetingPacks/netstandard2.1/ref/Missing.dll")
+        self.assertIn("Missing Editor framework", self.run_cli("--unity-editor", editor, success=False))
+
+    def test_bee_duplicate_selected_identity_is_denied(self):
+        directory = self.package()
+        variants = [write(directory / f"lib/{target}/R3.dll", "managed")
+                    for target in ("netstandard2.0", "netstandard2.1")]
+        self.bee(*variants)
+        self.assertIn("Ambiguous selected reference", self.run_cli(success=False))
+        self.bee(variants[0])
+        self.assertIn("Ambiguous selected reference", self.run_cli("--reference", variants[1], success=False))
+
+    def test_bee_ambiguous_response_files_are_denied(self):
+        plugin = write(self.project / "Assets/Plugin.dll", "managed")
+        self.bee(plugin)
+        self.bee(plugin, dag="stale.dag")
+        self.assertIn("Ambiguous Bee response metadata", self.run_cli(success=False))
+
+    def test_bee_malformed_reference_entries_are_denied(self):
+        plugin = write(self.project / "Assets/Plugin.dll", "managed")
+        for line in ('-r:"unfinished', '-r:', '-reference alias=Plugin.dll',
+                     '-r:"Assets/Plugin.dll" -out:foreign.dll', '-r:alias=Assets/Plugin.dll',
+                     '-r:Assets/Plugin.dll,Assets/Other.dll', '-r=Assets/Plugin.dll'):
+            with self.subTest(line=line):
+                self.bee(plugin, arguments=[line])
+                self.assertIn("Malformed Bee reference", self.run_cli(success=False))
+
+    def test_bee_empty_metadata_does_not_fall_back_to_plugin_glob(self):
+        write(self.project / "Assets/Plugin.dll", "managed")
+        self.bee(arguments=["-target:library"])
+        self.assertIn("has no references", self.run_cli(success=False))
+
+    def test_bee_long_reference_option_and_digit_leading_assembly_selection(self):
+        directory = self.package()
+        self.asmdef(directory / "Runtime", "3rd.Current")
+        plugin = write(directory / "Plugins/Managed.dll", "managed")
+        self.bee(assembly="3rd.Current", arguments=[f'-reference:"{plugin}"'])
+        plan, _ = self.run_cli("--assembly", "3rd.Current")
+        self.assertEqual(plan["references"], [str(plugin)])
+        self.assertEqual(plan["assembly"], "3rd.Current")
+
+    def test_bee_missing_current_asmdef_or_override_plugin_reference_is_denied(self):
+        directory = self.package()
+        self.asmdef(directory / "Runtime", "3rd.Current")
+        plugin = write(directory / "Plugins/Managed.dll", "managed")
+        self.bee(plugin)
+        self.app(references=["3rd.Current"])
+        self.assertIn("lacks current asmdef dependency", self.run_cli(success=False))
+        self.app(overrideReferences=True, precompiledReferences=["Missing.dll"])
+        self.assertIn("lacks current precompiled reference", self.run_cli(success=False))
+
+    def test_bee_plugin_basename_cannot_replace_current_asmdef_dependency(self):
+        directory = self.package()
+        self.asmdef(directory / "Runtime", "3rd.Current")
+        plugin = write(directory / "Plugins/3rd.Current.dll", "different plugin")
+        self.app(references=["3rd.Current"])
+        self.bee(plugin)
+        self.assertIn("lacks current asmdef dependency", self.run_cli(success=False))
+
+    def test_bee_nonreference_arguments_sources_outputs_and_defines_are_ignored(self):
+        plugin = write(self.project / "Assets/Plugin.dll", "managed")
+        self.bee(plugin.relative_to(self.project), arguments=[
+            '-out:"../foreign.dll"', '-refout:"../foreign.ref.dll"', '-define:INJECTED',
+            '-analyzer:"../execute.dll"', '@../nested.rsp', '"../Foreign.cs"', '-unsafe+'])
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["sources"], [str(self.project / "Assets/App/Source.cs")])
+        self.assertEqual(plan["references"], [str(plugin)])
+        self.assertEqual(plan["output_name"], "App")
+        self.assertNotIn("INJECTED", plan["defines"])
+        self.assertFalse(plan["allow_unsafe"])
+        self.assertFalse((self.base / "foreign.dll").exists())
+
+    def test_bee_test_reference_requires_include_tests(self):
+        directory = self.package()
+        self.asmdef(directory / "Tests", "3rd.Tests", optionalUnityReferences=["TestAssemblies"])
+        artifact = write(self.project / "Library/Bee/artifacts/current.dag/3rd.Tests.ref.dll", "test assembly")
+        self.bee(artifact)
+        self.assertIn("test assembly", self.run_cli(success=False))
+        plan, _ = self.run_cli("--include-tests")
+        self.assertEqual(plan["references"], [str(artifact)])
+
+    def test_bee_response_symlink_to_other_checkout_is_denied(self):
+        foreign = write(self.base / "other/Library/Bee/artifacts/current.dag/App.rsp", '-r:"foreign.dll"')
+        local = self.project / "Library/Bee/artifacts/current.dag/App.rsp"
+        local.parent.mkdir(parents=True)
+        try:
+            local.symlink_to(foreign)
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        self.assertIn("metadata points outside", self.run_cli(success=False))
 
     def test_tests_in_project_ancestor_does_not_mark_production_as_test(self):
         destination = self.base / "Tests" / self.project.name
