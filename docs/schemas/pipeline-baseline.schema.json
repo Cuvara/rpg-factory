@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rpg-factory pipeline recorded dirty baseline",
+  "description": "Dirty paths recorded for a no-worktree repo before its first task verdict or report.",
+  "type": "object",
+  "required": ["schema", "repo", "captured_at", "head", "files"],
+  "properties": {
+    "schema": {
+      "const": "rpg-factory.pipeline-baseline/1"
+    },
+    "repo": {
+      "type": "string",
+      "minLength": 1
+    },
+    "captured_at": {
+      "type": "string",
+      "description": "Capture time in UTC."
+    },
+    "head": {
+      "type": "string",
+      "description": "Checkout HEAD at capture time."
+    },
+    "files": {
+      "type": "object",
+      "description": "Dirty paths keyed by repo-relative path, with the captured status and content fingerprint.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "hash"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Git porcelain status code for the path."
+          },
+          "hash": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Content fingerprint, `deleted` for a missing path, or `dir:` plus the directory and status fingerprint for a submodule."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
