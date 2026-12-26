@@ -12,6 +12,9 @@ How the rpg-factory plugin fits together and where things live. Moved from `.cla
 - **Validation:** `run-checks.py` runs registry checks and grades them (PASS / FAIL / BLOCKED / NOT_AVAILABLE /
   HUMAN_REQUIRED / SKIPPED / NOT_RUN / STALE). Evidence is keyed by tree identity and written through
   `lib/evidence.py`. `--status` regrades that evidence without running checks.
+  The opt-in `client.scripts/unity-csc` extended check compiles one client asmdef with
+  project-local manifest/lock references when Unity MCP is unavailable; it requires that
+  project's initialized Library. CLI and limitations: `scripts/README.md`, Checks section.
 - **Derived state:** `factory-status.py` covers rollout stage, READY_TO_TAG, pin drift, uncommitted work and
   STALE evidence. Nothing is stored; it re-derives everything from git each time.
 - **Hooks** (`hooks/hooks.json`): every command ends with `; exit 0` (bash and PowerShell both accept it): exit 2

@@ -1168,7 +1168,14 @@
       "tools": [],
       "checks": {
         "fast": [],
-        "extended": [],
+        "extended": [
+          {
+            "id": "unity-csc",
+            "run": "bash {plugin_root}/scripts/checks/unity-csc.sh --project . --assembly NDC.Scripts.UI",
+            "evidence": "OK: unity-csc assembly=<name> sources=N references=N errors=0 output=<path>; sources must be nonzero and the output DLL must exist and be nonempty.",
+            "parser": "regex:^OK: unity-csc assembly=\\S+ sources=[1-9]\\d* references=\\d+ errors=0 output=.+$"
+          }
+        ],
         "external": [
           {
             "id": "unity-test-runner",

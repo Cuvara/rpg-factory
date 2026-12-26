@@ -260,10 +260,6 @@ From plan gate-run-lead-files (`docs/plans/gate-run-lead-files/report.md`), revi
 From plan mvvm-rollout (client PR Cuvara/IndieRPGMMOAdventure#200, plugin #188, bridge
 Cuvara/penpot-uitoolkit-bridge#18; run report `docs/plans/mvvm-rollout/report.md` in each repo):
 
-- The client csc harness falls back to the main checkout's `Library/ScriptAssemblies`, so assemblies of a removed
-  package still resolve (it hid `3rd.IAP` after `com.gdk.3rd` was removed). Make the harness deny assemblies of
-  removed packages, or drop the fallback for them.
-- An asmdef-name grep in the client checks must accept names that start with a digit (`3rd.*`).
 - A local csc pass does not compile embedded third-party test assemblies (`com.gdk.core` tests broke only in Unity
   CI); either compile them or say so in the QA report.
 - Timing flakes in package testables run by the client 01-ci: uitoolkit
@@ -285,6 +281,11 @@ Cuvara/penpot-uitoolkit-bridge#18; run report `docs/plans/mvvm-rollout/report.md
   and `SessionStatusPresenter` still need the MVVM conversion.
 
 ## Covered
+
+- **mvvm-rollout csc harness follow-ups** (removed-package references could resolve through another checkout's
+  Library; digit-leading asmdef names such as `3rd.*`): shipped in plugin task `plugin-csc-harness`
+  (`scripts/checks/unity-csc.py`, `changelog.d/unity-csc-harness.md`). The old name grep was ad hoc and is not
+  described as a versioned check; the harness accepts exact digit-leading asmdef names.
 
 - **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):
   shipped in plan drift-followups (`changelog.d/release-notes-followups.md`).
