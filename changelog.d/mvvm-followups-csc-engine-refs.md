@@ -1,0 +1,2 @@
+### Fixed
+- Resolve legacy `Unity.Properties` and `Unity.Properties.Reflection` asmdef dependencies through the selected Unity Editor's `Managed/UnityEngine/UnityEngine.PropertiesModule.dll`, including transitive dependencies. Require that engine module in existing Bee metadata, preserve current package asmdef ownership, and continue denying removed-package outputs and references from another checkout or Editor.

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Project-local Unity compile fallback. PYTHON may name an explicit interpreter.
+# Legacy Properties/Properties.Reflection asmdef aliases use only the selected
+# Editor's Properties engine module; package and checkout ownership stay strict.
 set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -n "${PYTHON:-}" ]]; then
