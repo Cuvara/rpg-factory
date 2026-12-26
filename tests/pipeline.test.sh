@@ -31,6 +31,7 @@
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: context-cost tests/fixtures/context-usage/ scripts/lib/context_usage.py scripts/factory-pipeline.py::cmd_context scripts/factory-pipeline.py::cmd_cost scripts/factory-pipeline.py::cmd_orca_wait scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::context_line scripts/factory-pipeline.py::plan_since scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: integrate scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_integrate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::sync_dependents scripts/lib/pipeline_integrate.py::lock_dir_for scripts/lib/pipeline_integrate.py::run scripts/lib/pipeline_integrate.py::integration_lock scripts/lib/pipeline_integrate.py::LockBusy scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::small_task
+# case-map: verdict-gate scripts/factory-pipeline.py::baseline_file scripts/factory-pipeline.py::dirty_paths scripts/factory-pipeline.py::baseline_hash scripts/factory-pipeline.py::integration_clean_blockers scripts/factory-pipeline.py::cmd_baseline scripts/factory-pipeline.py::folder_meta_credit
 # case-map: status scripts/factory-pipeline.py::resume_lead_block scripts/factory-pipeline.py::subtask_report_file
 # case-map: board scripts/factory-pipeline.py::cmd_board scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_board.py::board scripts/lib/pipeline_board.py::dispatch_run_lead scripts/lib/pipeline_board.py::next_action scripts/lib/pipeline_board.py::print_board scripts/lib/pipeline_board.py::record_owner_run scripts/lib/pipeline_board.py::record_plan_path scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cli-selftest scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
@@ -4775,12 +4776,80 @@ git -C "$C" worktree remove "$TMP/client-wt"; git -C "$C" branch -q -D feat/core
 echo s > "$S/stray.txt"; gi "$S" add stray.txt; gi "$S" commit -qm "chore: stray"
 expect "a change outside every owned path blocks" 1 "BLOCKER srv: changes outside every task's owned paths: stray.txt" gate "$G"
 gi "$S" rm -q stray.txt; gi "$S" commit -qm "chore: drop stray"
+# Folder metadata is credited only when the same diff contains an owned descendant.
+echo meta > "$S/backend/gateway.meta"; echo meta > "$S/backend.meta"
+gi "$S" add backend/gateway.meta backend.meta; gi "$S" commit -qm "chore: folder metadata"
+refute "an owned folder and an ancestor with owned changes credit their meta files" "changes outside every task's owned paths" gate "$G"
+echo meta > "$S/backend/sibling.meta"; gi "$S" add backend/sibling.meta; gi "$S" commit -qm "chore: sibling metadata"
+expect "a sibling folder meta stays stray" 1 "changes outside every task's owned paths: backend/sibling.meta" gate "$G"
+gi "$S" rm -q backend/sibling.meta; gi "$S" commit -qm "chore: remove sibling metadata"
+# An additional owned folder with no changes cannot lend credit to its metadata.
+cp "$G" "$TMP/gate-meta.json"
+python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); p["tasks"][0]["paths"].append("backend/empty/"); json.dump(p,open(sys.argv[1],"w"))' "$TMP/gate-meta.json"
+echo meta > "$S/backend/empty.meta"; gi "$S" add backend/empty.meta; gi "$S" commit -qm "chore: empty folder metadata"
+expect "an owned folder without owned changes cannot credit its meta" 1 "changes outside every task's owned paths: backend/empty.meta" gate "$TMP/gate-meta.json"
+gi "$S" rm -q backend/empty.meta; gi "$S" commit -qm "chore: remove empty folder metadata"
 echo y >> "$S/backend/gateway/a.go"; gi "$S" commit -qam "fix(gateway): after review"
 expect "a change to owned paths after review makes it STALE" 1 "BLOCKER gw: review is STALE" gate "$G"
 expect "and the QA on the old HEAD is STALE" 1 "BLOCKER srv: QA is STALE" gate "$G"
 echo dirty > "$S/untracked.txt"
 expect "an unclean integration tree blocks" 1 "integration tree .* has uncommitted changes" gate "$G"
 rm "$S/untracked.txt"
+# A no-worktree baseline is captured before task work and remains owner state throughout delivery.
+BR="$TMP/baseline-gate"; mkdir -p "$BR/ProjectSettings"
+git init -q -b main "$BR"
+echo version > "$BR/ProjectSettings/ProjectVersion.txt"; echo original > "$BR/owner.txt"
+gi "$BR" add ProjectSettings owner.txt; gi "$BR" commit -qm base; gi "$BR" checkout -qb feat/baseline-gate
+BP=$(plan baseline-gate "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"baseline-gate\",\"title\":\"Baseline\",\"topic\":\"feat/baseline-gate\",\"repos\":{\"cli\":{\"path\":\"$BR\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t\",\"repo\":\"cli\",\"implementer\":\"codex\",\"objective\":\"o\",\"paths\":[\"Assets/Own/\"],\"acceptance\":[\"a\"]}]}")
+echo owner > "$BR/owner.txt"
+expect "gate keeps its original dirty-tree blocker without a baseline" 1 "integration tree .* has uncommitted changes" gate "$BP"
+expect "baseline capture refuses a worktree repo" 2 "only for no-worktree repos" baseline capture "$G" --repo srv
+expect "baseline capture records owner dirt before task work" 0 "recorded baseline \(1 files\)" baseline capture "$BP" --repo cli
+if jq -e --arg hash "$(git -C "$BR" hash-object -- owner.txt)" \
+    '.schema == "rpg-factory.pipeline-baseline/1" and .files["owner.txt"].status == " M" and .files["owner.txt"].hash == $hash and (.head | length > 0) and (.captured_at | length > 0)' \
+    "$RPG_FACTORY_STATE_DIR/pipeline/baseline-gate/baseline-cli.json" >/dev/null
+then pass=$((pass + 1)); echo "PASS  baseline stores exact porcelain status, content hash, HEAD and capture time"
+else fail=$((fail + 1)); echo "FAIL  baseline capture fields"; fi
+# NUL-delimited status preserves spaces and credits both sides of staged renames/copies.
+if python3 -B - "$P" <<'PY'
+import importlib.util, sys
+from types import SimpleNamespace
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location("baseline_pipeline", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+raw = b" M spaced name\0R  new name\0old name\0C  copy\0source\0?? nested/a\0"
+with patch.object(m.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=raw)) as run:
+    assert m.dirty_paths("repo") == {"spaced name": " M", "new name": "R ", "old name": "R ",
+                                     "copy": "C ", "source": "C ", "nested/a": "??"}
+    assert run.call_args.args[0][-4:] == ["status", "--porcelain=v1", "-z", "--untracked-files=all"]
+PY
+then pass=$((pass + 1)); echo "PASS  baseline parses raw status, renames, copies and nested untracked paths"
+else fail=$((fail + 1)); echo "FAIL  baseline porcelain parsing"; fi
+expect "baseline show exposes the recorded files" 0 '"owner.txt"' baseline show "$BP" --repo cli
+expect "baseline capture requires replace when already captured" 2 "baseline already exists" baseline capture "$BP" --repo cli
+expect "baseline replace is allowed before task evidence" 0 "recorded baseline" baseline capture "$BP" --repo cli --replace
+mkdir -p "$BR/Assets/Own"; echo task > "$BR/Assets/Own/task.txt"
+gi "$BR" add Assets/Own/task.txt; gi "$BR" commit -qm "feat: owned task"
+BSHA=$(git -C "$BR" rev-parse HEAD)
+python3 -B "$P" verdict "$BP" --task t --phase review --sha "$BSHA" --by claude --state PASS >/dev/null
+python3 -B "$P" verdict "$BP" --task t --phase qa --sha "$BSHA" --by codex --state PASS >/dev/null
+python3 -B "$P" verdict "$BP" --task integration:cli --phase qa --sha "$BSHA" --by codex --state PASS >/dev/null
+expect "baseline capture is refused after a verdict even with replace" 2 "before the first task verdict or report" baseline capture "$BP" --repo cli --replace
+expect "gate accepts an unchanged recorded baseline" 0 "^Gate: READY_FOR_PR" gate "$BP"
+expect "gate explains accepted baseline dirt" 0 "integration tree dirty only with the recorded baseline \(1 files\)" gate "$BP"
+gi "$BR" checkout -- owner.txt
+expect "a baseline path that is clean now is accepted" 0 "^Gate: READY_FOR_PR" gate "$BP"
+echo changed > "$BR/owner.txt"
+expect "gate blocks changed baseline contents" 1 "baseline files changed since capture: owner.txt" gate "$BP"
+echo owner > "$BR/owner.txt"; echo extra > "$BR/extra.txt"
+expect "gate blocks an extra dirty file beside the baseline" 1 "uncommitted changes outside the recorded baseline: extra.txt" gate "$BP"
+rm "$BR/extra.txt"
+gi "$BR" add owner.txt; gi "$BR" commit -qm "chore: accidental owner file"
+expect "gate blocks a baseline file committed on the integration branch" 1 "baseline files committed on the integration branch: owner.txt" gate "$BP"
+# A report alone also closes the capture window, independently of verdicts.
+BPR=$(plan baseline-report "$(sed 's/\"id\": \"baseline-gate\"/\"id\": \"baseline-report\"/;s/\"id\":\"baseline-gate\"/\"id\":\"baseline-report\"/' "$BP")")
+python3 -B "$P" report "$BPR" --task t --sha "$BSHA" --body 'task report' >/dev/null
+expect "baseline capture is refused after a report without a verdict" 2 "before the first task verdict or report" baseline capture "$BPR" --repo cli
 SG2=$(git -C "$S" rev-parse HEAD)
 v --task gw --phase review --sha "$SG2" --by codex --state PASS
 v --task gw --phase review --sha "$SG2" --by claude --state PASS --subtask s2

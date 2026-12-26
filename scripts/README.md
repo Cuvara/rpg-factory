@@ -171,6 +171,8 @@ tests/codex-plugin.test.sh                 # Codex manifest, marketplace, hook c
 python3 -B scripts/release-check.py [--no-remote] [--verify-tag] [--notes] [--notes-file PATH]   # read-only release gate
 env -u TMPDIR tests/pipeline.test.sh       # delivery pipeline on a throwaway workspace (server + Unity client)
 python3 -B scripts/factory-pipeline.py tier|agents|validate|subplan|planner|dispatch|verdict|gate|status|cleanup ...  # delivery pipeline (`delivery.md` section 10; flags `docs/pipeline-cli.md`)
+python3 -B scripts/factory-pipeline.py baseline capture <plan> --repo <key> [--replace]  # no-worktree owner dirt, before any task verdict/report
+python3 -B scripts/factory-pipeline.py baseline show <plan> [--repo <key>]  # recorded path statuses and content hashes as JSON
 python3 -B scripts/factory-pipeline.py agents <plan> [--down A [--reason T] | --up A]  # per-run MODEL_UNAVAILABLE marks
 
 # routing / state, read-only against the workspace
