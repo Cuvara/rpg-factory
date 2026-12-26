@@ -151,6 +151,8 @@ CALLER_SUITES = {"scripts/lib/workspace.sh"}
 SKILL_TEXT = ["skills/*", ".claude/skills/*"]
 # indirect inputs: what a suite reads without naming the file
 EXTRA = {
+    "tests/unity-csc.test.sh": ["scripts/checks/unity-csc.sh", "scripts/checks/unity-csc.py",
+                                "tests/unity-csc.test.py", "scripts/lib/fstate.py"],
     "tests/skills-lint.sh": SKILL_TEXT + ["commands/*", "agents/*", "scripts/checks/*"],
     "tests/parallel-policy.test.sh": SKILL_TEXT + ["tests/skills-lint.sh", "scripts/orca-wait.sh",
                                                    "tests/orca-wait.test.sh"],

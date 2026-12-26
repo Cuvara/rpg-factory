@@ -121,6 +121,8 @@ calling skill keeps validation and reporting.
 
 ## Testing
 
+- **C# fallback (MCP down):** registered extended check `client.scripts/unity-csc`;
+  plugin `scripts/README.md` documents project-local references, defines, output identity and test exclusions.
 - **EditMode (`Assets/Tests/Editor`, `NDC.Tests.Editor`)** is where ECS is tested: a throwaway
   `new World("<Fixture>")` in `[SetUp]`, `Dispose()` in `[TearDown]`, install through the same
   bootstrap the component calls (`Assets/Tests/Editor/HudEcsLifecycleTests.cs:30-42`).
