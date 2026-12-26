@@ -1446,6 +1446,7 @@ run "artifact quality checker (review identity, immutable reviews, --domain/--ki
 run "authoring to engineering handoff end to end (lifecycle, invalidation)" env -u TMPDIR tests/handoff-e2e.test.sh
 run "run-checks targets the invoking worktree, writes no pyc, guards the canonical checkout" tests/worktree-target.test.sh
 run "candidate tree checks" tests/checks-candidate.test.sh
+run "Unity csc project-local reference resolution (fixture projects, no Unity)" bash tests/unity-csc.test.sh
 run "factory-status rollout / resume fixture" tests/factory-status.test.sh
 run "install-status stale-install detection" tests/install-status.test.sh
 run "release-check gate (throwaway repo, local bare origin)" env -u TMPDIR tests/release-check.test.sh

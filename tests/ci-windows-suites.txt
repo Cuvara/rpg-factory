@@ -11,6 +11,7 @@ tests/git-env-isolation.test.sh
 tests/run-checks.test.sh
 tests/worktree.test.sh
 tests/worktree-target.test.sh
+tests/unity-csc.test.sh
 
 # Shell and path portability layer, and hook latency (process start cost differs on Windows)
 tests/compat.test.sh
