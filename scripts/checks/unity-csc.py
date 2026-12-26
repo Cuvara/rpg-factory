@@ -4,6 +4,9 @@
 Use --help for the CLI. Resolution emits JSON with --resolve-only; diagnostics go
 to stderr. No project files are written. Compiler output lives below Factory's
 scratch/state roots. Package ownership is checked even for --reference.
+Legacy Unity.Properties and Unity.Properties.Reflection asmdef references can
+resolve to the selected Editor's UnityEngine.PropertiesModule.dll. They never
+authorize stale package DLLs; Bee metadata must select that engine module too.
 """
 from __future__ import annotations
 
@@ -298,6 +301,26 @@ class Project:
             raise ResolutionError(f"Unknown or removed-package assembly {reference}; not authorized by this project")
         return reference
 
+    def engine_reference(self, reference: str) -> Path | None:
+        """Resolve verified legacy aliases, never arbitrary Unity.* package names.
+
+        Unity 6000.6's Managed/UnityEngine/UnityEngine.PropertiesModule contains
+        both the Properties API and its reflected property-bag implementation.
+        UnityEditor.PropertiesModule (also under Managed/UnityEngine) contains
+        editor initialization, not the implementation of Properties.Reflection.
+        A current project/package asmdef takes precedence over a legacy alias.
+        Keep assembly_name strict: Library outputs still require asmdef ownership.
+        """
+        if reference in self.assemblies or reference not in (
+                "Unity.Properties", "Unity.Properties.Reflection"):
+            return None
+        if self.editor is None:
+            raise ResolutionError(f"Engine alias {reference} requires the selected Unity Editor")
+        path = self.editor / "Managed/UnityEngine/UnityEngine.PropertiesModule.dll"
+        if not path.is_file() or not inside(path, self.editor):
+            raise ResolutionError(f"Missing selected Editor engine module for {reference}: {path}")
+        return path.resolve()
+
     def authorize_reference(self, path: Path) -> Path:
         path = path.resolve()
         if not path.is_file() or path.suffix.lower() != ".dll":
@@ -413,7 +436,19 @@ class Project:
         selected_assemblies = {self.reference_assembly(path) for path in references}
         if name.lower() in selected:
             raise ResolutionError(f"Bee metadata references its own selected assembly {name}")
-        direct = {self.assembly_name(ref) for ref in data.get("references", [])}
+        def dependency_name(reference: str, owner: dict) -> str | None:
+            engine = self.engine_reference(reference)
+            if engine is None:
+                return self.assembly_name(reference)
+            if owner.get("noEngineReferences"):
+                raise ResolutionError(f"Engine alias {reference} conflicts with noEngineReferences")
+            if metadata and engine not in references:
+                raise ResolutionError(f"Bee metadata lacks selected Editor engine module for {reference}; rebuild it in Unity")
+            references.add(engine)
+            return None
+
+        direct = {dependency for ref in data.get("references", [])
+                  if (dependency := dependency_name(ref, data)) is not None}
         pending = list(direct)
         seen = {name}
         while pending:
@@ -429,7 +464,8 @@ class Project:
                     raise ResolutionError(f"Bee metadata lacks current asmdef dependency {dependency}; rebuild it in Unity")
             else:
                 references.add(self.authorize_reference(self.library / "ScriptAssemblies" / f"{dependency}.dll"))
-            pending.extend(dep_data.get("references", []))
+            pending.extend(resolved for ref in dep_data.get("references", [])
+                           if (resolved := dependency_name(ref, dep_data)) is not None)
         if data.get("overrideReferences"):
             for plugin in data.get("precompiledReferences", []):
                 if metadata:
