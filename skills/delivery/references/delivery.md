@@ -101,6 +101,7 @@ A task lead reports with `factory-pipeline.py report ... --send`, which sends on
   disjoint files and run no git write.
 - **No-worktree repos** (section 10; a root file in `no_worktree_markers` also marks one): the task lead runs on the
   plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict.
+  Existing dirty files: `baseline capture` (`docs/pipeline-cli.md`, "gate").
 - **Shared exclusive resources** (settings `exclusive_resources`: an editor or test runner, a container stack, a test
   lab, fixed ports) go to one task at a time; a task without one reports the check `NOT_RUN`.
 - **Full test runs are shared:** one per machine (section 10 "QA tiers"); create no worktree or branch while one runs.

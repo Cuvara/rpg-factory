@@ -43,6 +43,11 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         paths, else an error naming the reason; a tier XS plan has exactly one task, a task-level tier XS task may sit in
         a plan of any size when its owned paths overlap no other task's of its checkout (deps or not); its implementer
         is the run lead (pipeline.lead_agent).
+  baseline capture <plan.json> --repo KEY [--replace]
+        record dirty path statuses and content hashes in plan state before the first task verdict or report;
+        only no-worktree repos. Gate accepts the unchanged baseline, never a committed baseline file.
+  baseline show <plan.json> [--repo KEY]
+        print the recorded baselines as JSON, without changing the checkout or state.
   plan-edit <plan.json> --from <edited copy> [--commit [--message TEXT]]
         the atomic plan edit: validates the copy exactly like `validate` (same registry; the copy is read as if it were at
         the plan's path, so relative `repos.*.path` resolve the same) and only with no error replaces the plan (temp file
@@ -3703,7 +3708,8 @@ def cmd_dispatch(a, reg):
                  f"`git log --no-merges --full-diff --name-only {base}..{a.sha} -- "
                  f"{' '.join(shlex.quote(p) for p in task['paths'])}` lists every file its own commits change")
               + (f" ({base_note})" if base_note else "")
-              + " against the spec: scope (a change outside the owned paths is a finding), correctness, safety rules, "
+              + " against the spec: scope (a change outside the owned paths is a finding, except a Unity folder .meta "
+              + "credited by the gate rule), correctness, safety rules, "
               + checklist + ", tests per behaviour change, conventions.\n"
               + spec_json(spec)
               + "\nReport: `path:line severity problem fix` per finding, then `VERDICT: PASS|FAIL`."
@@ -3800,6 +3806,140 @@ def plan_dir_name(plan_id):
 
 def verdict_dir(plan):
     return os.path.join(fstate.persistent(), "pipeline", plan_dir_name(plan["id"]))
+
+
+def baseline_file(plan, key):
+    return os.path.join(verdict_dir(plan), f"baseline-{safe_name(key)}.json")
+
+
+def dirty_paths(path):
+    """Read raw NUL-delimited porcelain, including both paths of a rename/copy."""
+    result = subprocess.run(["git", "-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                            capture_output=True, timeout=60)
+    if result.returncode:
+        raise OSError(f"cannot read git status in {path}")
+    entries = result.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    paths, i = {}, 0
+    while i < len(entries) and entries[i]:
+        entry = entries[i]
+        code = entry[:2]
+        paths[entry[3:]] = code
+        i += 1
+        if "R" in code or "C" in code:
+            paths[entries[i]] = code
+            i += 1
+    return paths
+
+
+def baseline_hash(home, path):
+    full = os.path.join(home, path)
+    if not os.path.lexists(full):
+        return "deleted"
+    if os.path.isdir(full):
+        head, rc = git(full, "rev-parse", "--verify", "HEAD")
+        if rc or not head:
+            raise OSError(f"cannot read directory HEAD: {path}")
+        # Keep status codes as well as file contents for nested checkouts/submodules.
+        status = subprocess.run(["git", "-C", full, "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                                capture_output=True, timeout=60)
+        if status.returncode:
+            raise OSError(f"cannot read directory status: {path}")
+        return "dir:" + head + ":" + hashlib.sha1(status.stdout).hexdigest()
+    value, rc = git(home, "hash-object", "--", path)
+    if rc or not value:
+        raise OSError(f"cannot hash baseline file: {path}")
+    return value
+
+
+def integration_clean_blockers(plan, reg, key, home):
+    """Gate cleanliness and committed-baseline checks; never write to a checkout."""
+    info = repo_info(plan, reg, key)
+    filename = baseline_file(plan, key)
+    baseline = fstate.read_json(filename) if not info["worktrees"] else None
+    if os.path.exists(filename) and not info["worktrees"] and (
+            not isinstance(baseline, dict) or baseline.get("schema") != "rpg-factory.pipeline-baseline/1"
+            or not isinstance(baseline.get("files"), dict)):
+        return [f"{key}: invalid recorded baseline: {filename}"], []
+    if baseline is None:
+        dirty, rc = git(home, "status", "--porcelain", "--untracked-files=normal")
+        if rc or dirty is None:
+            return [f"{key}: `git status` failed in {home}"], []
+        return ([f"{key}: integration tree {home} has uncommitted changes"] if dirty else []), []
+    blockers, notes = [], []
+    try:
+        dirty = dirty_paths(home)
+        recorded = baseline["files"]
+        outside = sorted(set(dirty) - set(recorded))
+        changed = sorted(p for p in dirty if p in recorded
+                         and baseline_hash(home, p) != recorded[p]["hash"])
+        if outside:
+            blockers.append(f"{key}: uncommitted changes outside the recorded baseline: {', '.join(outside[:5])}")
+        if changed:
+            blockers.append(f"{key}: baseline files changed since capture: {', '.join(changed[:5])}")
+        base = info["base_sha"] or info["base"]
+        mb, rc = git(home, "merge-base", base, plan["topic"]) if base else (None, 1)
+        if rc or not mb:
+            blockers.append(f"{key}: cannot check committed baseline files: base {base} not found")
+        else:
+            diff, rc = git(home, "diff", "--no-renames", "--name-only", "-z", mb, plan["topic"])
+            if rc or diff is None:
+                blockers.append(f"{key}: cannot check committed baseline files: git diff failed")
+            else:
+                committed = sorted(set(diff.split("\0")) & set(recorded))
+                if committed:
+                    blockers.append(f"{key}: baseline files committed on the integration branch: {', '.join(committed[:5])}")
+        if dirty and not blockers:
+            notes.append(f"{key}: integration tree dirty only with the recorded baseline ({len(dirty)} files)")
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError) as exc:
+        blockers.append(f"{key}: cannot verify recorded baseline: {exc}")
+    return blockers, notes
+
+
+def cmd_baseline(a, reg):
+    plan = read_plan(a.plan, reg)
+    plan["_path"] = a.plan
+    keys = list(dict.fromkeys(t["repo"] for t in plan.get("tasks", [])))
+    if a.repo and a.repo not in keys and a.repo not in plan.get("repos", {}):
+        die(f"unknown plan repo: {a.repo}")
+    if a.action == "show":
+        print(json.dumps({key: fstate.read_json(baseline_file(plan, key)) for key in ([a.repo] if a.repo else keys)},
+                         indent=2))
+        return 0
+    if not a.repo:
+        die("baseline capture needs --repo <key>")
+    info = repo_info(plan, reg, a.repo)
+    if info["worktrees"]:
+        die(f"{a.repo}: baseline capture is only for no-worktree repos")
+    # Include per-candidate and subtask records, not just the latest task verdicts.
+    directory = verdict_dir(plan)
+    names = os.listdir(directory) if os.path.isdir(directory) else []
+    for task in plan.get("tasks", []):
+        if not same_repo(plan, reg, task["repo"], a.repo):
+            continue
+        prefix = safe_name(task["id"])
+        for name in names:
+            if not name.endswith(".json") or not name.startswith((prefix + "__", prefix + SUB_SEP)):
+                continue
+            record = fstate.read_json(os.path.join(directory, name))
+            if isinstance(record, dict) and record.get("task") == task["id"] and (
+                    record.get("phase") in ("review", "qa", "verify") or "report" in name):
+                die(f"{a.repo}: capture baseline before the first task verdict or report")
+    filename = baseline_file(plan, a.repo)
+    if os.path.exists(filename) and not a.replace:
+        die(f"{a.repo}: baseline already exists; use --replace before the first task")
+    try:
+        head, rc = git(info["path"], "rev-parse", "--verify", "HEAD")
+        if rc or not head:
+            raise OSError("cannot read checkout HEAD")
+        paths = {path: {"status": code, "hash": baseline_hash(info["path"], path)}
+                 for path, code in dirty_paths(info["path"]).items()}
+        record = {"schema": "rpg-factory.pipeline-baseline/1", "repo": a.repo,
+                  "captured_at": now_utc(), "head": head, "files": paths}
+        fstate.write_json(filename, record, indent=2)
+    except (OSError, subprocess.SubprocessError) as exc:
+        die(f"{a.repo}: baseline capture failed: {exc}")
+    print(f"{a.repo}: recorded baseline ({len(paths)} files) at {filename}")
+    return 0
 
 
 def safe_name(x):
@@ -4902,6 +5042,16 @@ def dep_review_pass(plan, reg, path, dep_id, sha):
     return pass_sha, current_sha
 
 
+def folder_meta_credit(changed, owned):
+    """Credit only owned folders/ancestors that hold an owned change in this same diff."""
+    owned = [norm_path(p).rstrip("/") for p in owned]
+    paths = {norm_path(p) for p in changed}
+    inside = {p for p in paths if any(o in ("", ".") or p == o or p.startswith(o + "/") for o in owned)}
+    return {p for p in paths if p.endswith(".meta") and (d := p[:-5])
+            and any(o == d or o.startswith(d + "/") for o in owned)
+            and any(g.startswith(d + "/") for g in inside)}
+
+
 def gate(plan, reg, allow_same_model=False, run_checks=True):
     coverage_cache = {}
     pipe = settings(reg)
@@ -4930,11 +5080,9 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
         if not home:
             blockers.append(f"{key}: {plan['topic']} is not checked out in any worktree; the integrated tree cannot be checked")
         else:
-            dirty, rc = git(home, "status", "--porcelain", "--untracked-files=normal")
-            if rc != 0 or dirty is None:
-                blockers.append(f"{key}: `git status` failed in {home}")
-            elif dirty:
-                blockers.append(f"{key}: integration tree {home} has uncommitted changes")
+            clean_errors, clean_notes = integration_clean_blockers(plan, reg, key, home)
+            blockers.extend(clean_errors)
+            notes.extend(clean_notes)
             if not run_checks and info["registry"]:
                 unverified.append(key)
             if run_checks and info["registry"]:
@@ -4970,7 +5118,9 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
             # every plan alias of this checkout shares the integration branch: their tasks' changes are not stray
             owned = [norm_path(p).rstrip("/") for t in plan["tasks"] if same_repo(plan, reg, t["repo"], key) for p in t["paths"]]
             lead_files = run_lead_files(plan, info["path"])
+            credited = folder_meta_credit((changed or "").splitlines(), owned)
             stray = [f for f in (changed or "").splitlines() if norm_path(f) not in lead_files
+                     and norm_path(f) not in credited
                      and not any(o in ("", ".") or norm_path(f) == o or norm_path(f).startswith(o + "/") for o in owned)]
             if rc == 0 and stray:  # what a merge of the default branch brought in is nobody's task work
                 stray = default_merge_stray(info, key, reg, head, stray)
@@ -7770,6 +7920,11 @@ def main():
     p = sub.add_parser("validate", parents=[common])
     p.add_argument("plan")
     p.add_argument("--json", action="store_true")
+    bl = sub.add_parser("baseline", parents=[common], help="record owner dirt before the first no-worktree task")
+    bl.add_argument("action", choices=("capture", "show"))
+    bl.add_argument("plan")
+    bl.add_argument("--repo")
+    bl.add_argument("--replace", action="store_true")
     pe = sub.add_parser("plan-edit", parents=[common])
     pe.add_argument("plan")
     pe.add_argument("--from", dest="from_file", required=True, metavar="COPY")
@@ -7929,7 +8084,7 @@ def main():
     global _GIT_MEMO_ON
     _GIT_MEMO_ON = True  # memoize rev-parse / worktree list for this verb only
     try:
-        return {"agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
+        return {"baseline": cmd_baseline, "agents": cmd_agents, "tier": cmd_tier, "validate": cmd_validate, "plan-edit": cmd_plan_edit, "planner": cmd_planner,
                 "dispatch": cmd_dispatch, "subplan": cmd_subplan, "verdict": cmd_verdict, "gate": cmd_gate, "cleanup": cmd_cleanup,
                 "status": cmd_status, "board": cmd_board, "report": cmd_report, "sync": cmd_sync, "integrate": cmd_integrate, "nudge": cmd_nudge,
                 "orca-wait": cmd_orca_wait, "routing": cmd_routing, "context": cmd_context, "cost": cmd_cost}[a.cmd](a, reg)
