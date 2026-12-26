@@ -121,13 +121,8 @@ calling skill keeps validation and reporting.
 
 ## Testing
 
-- **Project-local C# compile fallback:** when Unity MCP is unavailable, use the registered
-  `client.scripts` extended check, `unity-csc`, for a selected production asmdef. It compiles
-  against the exact project's own `Library` and package manifest/lock; it is not a Unity build
-  or a replacement for EditMode/PlayMode tests. See `scripts/README.md` for the client command
-  and `scripts/checks/unity-csc.py --help` for options. `EXTRA_DEFINES` adds symbols; embedded
-  third-party test assemblies are excluded unless `--include-tests` is explicitly passed.
-
+- **C# fallback (MCP down):** registered extended check `client.scripts/unity-csc`;
+  plugin `scripts/README.md` documents project-local references, defines, output identity and test exclusions.
 - **EditMode (`Assets/Tests/Editor`, `NDC.Tests.Editor`)** is where ECS is tested: a throwaway
   `new World("<Fixture>")` in `[SetUp]`, `Dispose()` in `[TearDown]`, install through the same
   bootstrap the component calls (`Assets/Tests/Editor/HudEcsLifecycleTests.cs:30-42`).

@@ -58,6 +58,22 @@ class ResolutionTests(unittest.TestCase):
     def dll(self, name):
         return write(self.project / "Library/ScriptAssemblies" / f"{name}.dll", "stale-or-current")
 
+    def git_package(self):
+        name = "com.gdk.3rd"
+        url = "https://example.invalid/pkg.git#main"
+        fingerprint = "23099ada08c0396d883aa3d1c81d7361aaba0b7c"
+        directory = self.package(name, version=url, source="git", suffix=fingerprint[:12],
+                                 hash="9dbe0f559943dfaac5e6b452072fe1e7195e0a39")
+        write(directory / "package.json", {"name": name, "version": "1.2.3"})
+        self.resolution_path = self.project / "Library/PackageManager/projectResolution.json"
+        self.resolution_key = f"{name}@{url}"
+        self.resolution_record = {"name": name, "source": "git", "resolvedPath": str(directory),
+                                  "fingerprint": fingerprint, "version": "1.2.3"}
+        self.resolution = {"context": {"projectPath": str(self.project / "Packages")},
+                           "outputs": {self.resolution_key: self.resolution_record}}
+        write(self.resolution_path, self.resolution)
+        return directory
+
     def run_cli(self, *args, success=True):
         result = subprocess.run([sys.executable, "-B", str(HARNESS), "--project", str(self.project),
                                  "--assembly", "App", "--resolve-only", *map(str, args)],
@@ -136,13 +152,101 @@ class ResolutionTests(unittest.TestCase):
         shutil.copytree(directory, directory.parent / "com.gdk.3rd@duplicate")
         self.assertIn("2 exact cache matches", self.run_cli(success=False))
 
-    def test_git_cache_requires_locked_hash(self):
+    def test_git_cache_content_fingerprint_uses_locked_url_mapping(self):
+        directory = self.git_package()
+        # Other revisions of the same package must not override the URL mapping.
+        stale = directory.with_name("com.gdk.3rd@012345abcdef")
+        shutil.copytree(directory, stale)
+        write(stale / "Stale.dll", "stale")
+        self.asmdef(directory / "Runtime", "3rd.Current")
+        self.app(references=["3rd.Current"])
+        compiled = self.dll("3rd.Current")
+        plan, _ = self.run_cli()
+        self.assertEqual(Path(plan["packages"]["com.gdk.3rd"]), directory)
+        self.assertEqual(plan["references"], [str(compiled)])
+
+    def test_git_cache_without_mapping_requires_legacy_commit_prefix(self):
+        self.git_package()
+        self.resolution_path.unlink()
+        # A single plausible cache is still insufficient evidence for a locked URL.
+        self.assertIn("0 exact cache matches", self.run_cli(success=False))
+
+    def test_legacy_git_cache_requires_locked_commit_prefix(self):
         directory = self.package(version="https://example.invalid/pkg.git#main", source="git",
                                  suffix="abcdef012345", hash="abcdef0123456789012345678901234567890123")
+        write(directory / "package.json", {"name": "com.gdk.3rd", "version": "1.2.3"})
         plan, _ = self.run_cli()
         self.assertEqual(Path(plan["packages"]["com.gdk.3rd"]), directory)
         directory.rename(directory.with_name("com.gdk.3rd@012345abcdef"))
         self.assertIn("0 exact cache matches", self.run_cli(success=False))
+
+    def test_git_resolution_mismatches_are_denied(self):
+        directory = self.git_package()
+        original = json.dumps(self.resolution)
+        cases = [
+            ("foreign project", "context", "projectPath", str(self.base / "main/Packages"), "context projectPath"),
+            ("nested project", "context", "projectPath", str(self.project / "Assets"), "context projectPath"),
+            ("relative project", "context", "projectPath", "Packages", "context projectPath"),
+            ("wrong name", "record", "name", "com.stale", "name/source mismatch"),
+            ("wrong source", "record", "source", "registry", "name/source mismatch"),
+            ("wrong fingerprint", "record", "fingerprint", "a" * 40, "fingerprint mismatch"),
+            ("missing fingerprint", "record", "fingerprint", None, "fingerprint mismatch"),
+            ("wrong version", "record", "version", "9.0.0", "identity/version mismatch"),
+            ("URL as version", "record", "version", self.lock["com.gdk.3rd"]["version"], "identity/version mismatch"),
+            ("relative cache", "record", "resolvedPath", directory.name, "absolute resolvedPath"),
+            ("foreign cache", "record", "resolvedPath", str(self.base / "main/Library/PackageCache" / directory.name),
+             "not this project's PackageCache"),
+        ]
+        for label, target, key, value, error in cases:
+            with self.subTest(label=label):
+                resolution = json.loads(original)
+                selected = resolution["context"] if target == "context" else resolution["outputs"][self.resolution_key]
+                selected[key] = value
+                write(self.resolution_path, resolution)
+                self.assertIn(error, self.run_cli(success=False))
+
+    def test_git_resolution_stale_url_does_not_fall_back_to_legacy_cache(self):
+        directory = self.git_package()
+        legacy = directory.with_name("com.gdk.3rd@" + self.lock["com.gdk.3rd"]["hash"][:12])
+        shutil.copytree(directory, legacy)
+        self.resolution["outputs"] = {self.resolution_key + "-stale": self.resolution_record}
+        write(self.resolution_path, self.resolution)
+        self.assertIn("no mapping for locked package", self.run_cli(success=False))
+
+    def test_git_resolution_duplicate_package_mappings_are_denied(self):
+        self.git_package()
+        self.resolution["outputs"][self.resolution_key + "-stale"] = dict(self.resolution_record)
+        write(self.resolution_path, self.resolution)
+        self.assertIn("Ambiguous git resolution", self.run_cli(success=False))
+
+    def test_git_resolution_package_identity_mismatches_are_denied(self):
+        directory = self.git_package()
+        for metadata in ({"name": "com.stale", "version": "1.2.3"},
+                         {"name": "com.gdk.3rd", "version": "9.0.0"}):
+            with self.subTest(metadata=metadata):
+                write(directory / "package.json", metadata)
+                self.assertIn("identity/version mismatch", self.run_cli(success=False))
+
+    def test_git_resolution_missing_mapped_cache_never_uses_another_candidate(self):
+        directory = self.git_package()
+        shutil.copytree(directory, directory.with_name("com.gdk.3rd@012345abcdef"))
+        shutil.rmtree(directory)
+        self.assertIn("not this project's PackageCache", self.run_cli(success=False))
+
+    def test_removed_git_package_mapping_does_not_authorize_assembly(self):
+        directory = self.git_package()
+        self.asmdef(directory / "Runtime", "3rd.Removed")
+        compiled = self.dll("3rd.Removed")
+        plugin = write(directory / "Plugins/Removed.dll", "stale")
+        self.manifest.clear()  # Leave lock, URL mapping, cache and compiled DLLs behind.
+        self.metadata()
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["packages"], {})
+        self.assertEqual(plan["references"], [])
+        self.assertIn("removed-package", self.run_cli("--reference", compiled, success=False))
+        self.assertIn("Reference denied", self.run_cli("--reference", plugin, success=False))
+        self.app(references=["3rd.Removed"])
+        self.assertIn("removed-package", self.run_cli(success=False))
 
     def test_manifest_lock_mismatch_is_denied(self):
         self.package()
@@ -188,6 +292,32 @@ class ResolutionTests(unittest.TestCase):
         self.assertTrue({"FEATURE_A", "FEATURE_B", "FEATURE_C", "FEATURE_D", "EXPLICIT", "ANOTHER"}
                         <= set(plan["defines"]))
         self.assertIn("UNITY_EDITOR", plan["defines"])
+        self.assertTrue(any("scriptingDefineSymbols" in item for item in plan["limitations"]))
+        self.assertTrue(any("isExplicitlyReferenced" in item for item in plan["limitations"]))
+
+    def test_tests_in_project_ancestor_does_not_mark_production_as_test(self):
+        destination = self.base / "Tests" / self.project.name
+        destination.parent.mkdir()
+        shutil.move(self.project, destination)
+        self.project = destination
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["assembly"], "App")
+        self.assertFalse(plan["include_tests"])
+
+    def test_tests_in_local_package_ancestor_does_not_mark_production_as_test(self):
+        directory = self.base / "Tests/package"
+        write(directory / "package.json", {"name": "com.local", "version": "1.0.0"})
+        self.asmdef(directory / "Runtime", "Local.Runtime")
+        self.manifest["com.local"] = "file:" + directory.as_posix()
+        self.lock["com.local"] = {"version": self.manifest["com.local"], "source": "local", "dependencies": {}}
+        self.metadata()
+        plan, _ = self.run_cli("--assembly", "Local.Runtime")
+        self.assertEqual(plan["assembly"], "Local.Runtime")
+        self.assertFalse(plan["include_tests"])
+
+    def test_tests_folder_relative_to_project_is_still_a_test_assembly(self):
+        self.asmdef(self.project / "Assets/Tests", "App.Tests")
+        self.assertIn("test assembly", self.run_cli("--assembly", "App.Tests", success=False))
 
     def test_default_notice_and_explicit_embedded_test_selection(self):
         directory = self.project / "Packages/com.embedded"

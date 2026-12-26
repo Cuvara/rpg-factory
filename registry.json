@@ -1171,6 +1171,7 @@
         "extended": [
           {
             "id": "unity-csc",
+            "trigger": "Unity MCP is unavailable and a client asmdef or its C# sources changed; select this fallback for compile evidence.",
             "run": "bash {plugin_root}/scripts/checks/unity-csc.sh --project . --assembly NDC.Scripts.UI",
             "evidence": "OK: unity-csc assembly=<name> sources=N references=N errors=0 output=<path>; sources must be nonzero and the output DLL must exist and be nonempty.",
             "parser": "regex:^OK: unity-csc assembly=\\S+ sources=[1-9]\\d* references=\\d+ errors=0 output=.+$"

@@ -40,10 +40,10 @@ def inside(path: Path, root: Path) -> bool:
     return path.resolve().is_relative_to(root.resolve())
 
 
-def test_assembly(data: dict, path: Path) -> bool:
+def test_assembly(data: dict, path: Path, root: Path) -> bool:
     return ("TestAssemblies" in data.get("optionalUnityReferences", [])
             or "UNITY_INCLUDE_TESTS" in data.get("defineConstraints", [])
-            or any(p.lower() in ("tests", "tests~") for p in path.parts))
+            or any(p.lower() in ("tests", "tests~") for p in path.relative_to(root).parts))
 
 
 class Project:
@@ -65,6 +65,7 @@ class Project:
         self.editor = editor
         self.packages: dict[str, Path] = {}
         self.assemblies: dict[str, tuple[Path, dict]] = {}
+        self.assembly_roots: dict[str, Path] = {}
         self.guids: dict[str, str] = {}
         self.precompiled: dict[str, Path] = {}
         self.reachable: set[str] = set()
@@ -117,6 +118,11 @@ class Project:
                     if builtin.is_dir():
                         self._accept_package(name, builtin)
                 continue  # Engine modules may have no package source directory.
+            if entry.get("source") == "git":
+                resolved = self._git_resolution(name, version, cache)
+                if resolved is not None:
+                    self._accept_package(name, resolved)
+                    continue
             candidates = []
             for path in sorted(cache.glob(f"{name}@*")):
                 if not path.is_dir() or not inside(path, self.root):
@@ -125,6 +131,8 @@ class Project:
                 if metadata.get("name") != name:
                     continue
                 if entry.get("source") == "git":
+                    # Older Unity versions used commit prefixes. Only use that
+                    # provenance when no projectResolution.json exists.
                     suffix = path.name[len(name) + 1:]
                     digest = str(entry.get("hash", ""))
                     matches = (len(suffix) >= 12 and bool(re.fullmatch(r"[0-9a-fA-F]+", suffix))
@@ -140,6 +148,59 @@ class Project:
                     f"Package {name} locked to {version} has {len(candidates)} exact cache matches "
                     f"in {cache}; resolve packages in this project (no other checkout is searched)")
             self._accept_package(name, candidates[0])
+
+    def _git_resolution(self, name: str, version: str, cache: Path) -> Path | None:
+        """Resolve Unity 6 content fingerprints using this project's URL mapping.
+
+        A lone package.json cannot tie a git cache to the locked URL/revision.
+        Present but stale/malformed resolution metadata must never fall back.
+        """
+        resolution_path = self.library / "PackageManager/projectResolution.json"
+        if not inside(resolution_path, self.root):
+            raise ResolutionError("Git resolution metadata points outside the selected project")
+        if not resolution_path.exists() and not resolution_path.is_symlink():
+            return None
+        resolution = read_json(resolution_path)
+        context = resolution.get("context")
+        project_path = context.get("projectPath") if isinstance(context, dict) else None
+        if (not isinstance(project_path, str) or not Path(project_path).is_absolute()
+                or not inside(Path(project_path), self.root)
+                or Path(project_path).resolve() not in (self.root, (self.root / "Packages").resolve())):
+            raise ResolutionError("Git resolution context projectPath does not identify the selected project")
+        outputs = resolution.get("outputs")
+        key = f"{name}@{version}"
+        if not isinstance(outputs, dict) or not isinstance(outputs.get(key), dict):
+            raise ResolutionError(f"Git resolution has no mapping for locked package {key}")
+        related = [record for output_key, record in outputs.items()
+                   if output_key.startswith(name + "@")
+                   or (isinstance(record, dict) and record.get("name") == name)]
+        if len(related) != 1:
+            raise ResolutionError(f"Ambiguous git resolution mappings for {name}")
+        record = outputs[key]
+        if record.get("name") != name or record.get("source") != "git":
+            raise ResolutionError(f"Git resolution name/source mismatch for {name}")
+        resolved_path = record.get("resolvedPath")
+        if not isinstance(resolved_path, str) or not Path(resolved_path).is_absolute():
+            raise ResolutionError(f"Git resolution needs an absolute resolvedPath for {name}")
+        path = Path(resolved_path).resolve()
+        if (not inside(path, self.root) or path.parent != cache.resolve()
+                or not path.is_dir() or not path.name.startswith(name + "@")):
+            raise ResolutionError(f"Git resolution path is not this project's PackageCache for {name}")
+        fingerprint = record.get("fingerprint")
+        suffix = path.name[len(name) + 1:]
+        if (not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-fA-F]{12,64}", fingerprint)
+                or not re.fullmatch(r"[0-9a-fA-F]{12,64}", suffix)
+                or not fingerprint.lower().startswith(suffix.lower())):
+            raise ResolutionError(f"Git resolution fingerprint mismatch for {name}")
+        if not inside(path / "package.json", path):
+            raise ResolutionError(f"Git package metadata escapes package root: {path}")
+        metadata = read_json(path / "package.json")
+        semantic_version = record.get("version")
+        if (metadata.get("name") != name or not isinstance(semantic_version, str)
+                or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", semantic_version)
+                or metadata.get("version") != semantic_version):
+            raise ResolutionError(f"Git resolution package.json identity/version mismatch for {name}")
+        return path
 
     def _accept_package(self, name: str, path: Path):
         if not inside(path / "package.json", path):
@@ -174,6 +235,7 @@ class Project:
                 if name in self.assemblies:
                     raise ResolutionError(f"Ambiguous asmdef name {name}")
                 self.assemblies[name] = (path.resolve(), data)
+                self.assembly_roots[name] = root.resolve()
                 meta = Path(str(path) + ".meta")
                 if meta.is_file():
                     match = re.search(r"^guid:\s*([0-9a-fA-F]+)\s*$", meta.read_text(encoding="utf-8-sig"), re.M)
@@ -209,7 +271,7 @@ class Project:
     def resolve(self, name: str, include_tests: bool, extra: list[str]) -> dict:
         name = self.assembly_name(name)
         asmdef, data = self.assemblies[name]
-        if test_assembly(data, asmdef) and not include_tests:
+        if test_assembly(data, asmdef, self.assembly_roots[name]) and not include_tests:
             raise ResolutionError(f"{name} is a test assembly; pass --include-tests to select it")
         # asmref folders attach sources from elsewhere; fail rather than claim a partial compile.
         roots = [self.root / "Assets", *self.packages.values()]
@@ -245,7 +307,7 @@ class Project:
                 continue
             seen.add(dependency)
             dep_path, dep_data = self.assemblies[dependency]
-            if test_assembly(dep_data, dep_path) and not include_tests:
+            if test_assembly(dep_data, dep_path, self.assembly_roots[dependency]) and not include_tests:
                 raise ResolutionError(f"Dependency {dependency} is a test assembly; pass --include-tests")
             references.add(self.authorize_reference(self.library / "ScriptAssemblies" / f"{dependency}.dll"))
             pending.extend(dep_data.get("references", []))
@@ -263,7 +325,8 @@ class Project:
                 "sources": sources, "references": sorted(str(path) for path in references),
                 "include_tests": include_tests, "allow_unsafe": bool(data.get("allowUnsafeCode")),
                 "limitations": ["Not a Unity build: no source generators, analyzers, import pipeline or test execution",
-                                "Plugin platform/importer settings and asmdef versionDefines are not evaluated; supply required defines explicitly",
+                                "Plugin importer settings (platform/native/isExplicitlyReferenced) are not evaluated; DLLs are auto-referenced unless overrideReferences selects them",
+                                "ProjectSettings scriptingDefineSymbols and asmdef versionDefines are not read; supply required symbols with EXTRA_DEFINES or --define",
                                 "Only the selected asmdef is compiled; dependencies must already be compiled in this project's Library"]}
 
 
