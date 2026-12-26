@@ -284,6 +284,44 @@ Cuvara/penpot-uitoolkit-bridge#18; run report `docs/plans/mvvm-rollout/report.md
   `ProjectSettings/PackageManagerSettings.asset` and `CLAUDE.md` after the GameFoundation removal; `CurrencyHudPresenter`
   and `SessionStatusPresenter` still need the MVVM conversion.
 
+### registry-path-uitoolkit-hybrid-binding
+
+From plan factory-fixes-1226 (`docs/plans/factory-fixes-1226/report.md`), known failing at origin/main fb3b94a3:
+
+- `registry paths exist in workspace` fails: `uitoolkit.runtime: missing path
+  UIToolkit/Documentation~/HYBRID-DATA-BINDING.md`. Verify the current UIToolkit docs layout and refresh the
+  registry fragment, then rebuild `registry.json`.
+
+### orca-commands-prose-false-positive
+
+From plan factory-fixes-1226, known failing at origin/main fb3b94a3:
+
+- `orca commands cited in parallel-work.md exist in orca --help` fails with `MISSING orca is`: the prose "orca is
+  NOT_AVAILABLE" in `docs/pipeline-cli.md` is read as an orca command. Reword the prose or teach
+  `tests/orca-commands.test.sh` to skip it.
+
+### fact-migrator-tests-count
+
+From plan factory-fixes-1226, known failing at origin/main fb3b94a3:
+
+- `registry facts re-probed in the repos` fails: `migrator-tests-count: registry says '15', repo says '16'`. Re-probe
+  the server repo and update the fact.
+
+### skill-citations-drift-1226
+
+From plan factory-fixes-1226, known failing at origin/main fb3b94a3:
+
+- `skill line citations point at their symbols` reports 14 problems and 6 moved citations in the client-integration,
+  ui-toolkit-screen, unity-client-tech, go-backend and server-realtime skills (client `develop` refactors). Run
+  `python3 -B scripts/checks/skill-citations.py --fix` and fix the rest by hand; check the client's open PRs first.
+
+### gate-pr-base-ref
+
+From plan factory-fixes-1226:
+
+- `factory-pipeline.py gate` prints `gh pr create --base origin/main`; `gh pr create --base` takes a branch name
+  (`main`). Print the plan base without the remote prefix.
+
 ## Covered
 
 - **release-notes-limit-followups** (pointer wording between budget and limit, summary-cut test, README line):
