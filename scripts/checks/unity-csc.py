@@ -93,6 +93,7 @@ class Project:
         cache = self.library / "PackageCache"
         if cache.exists() and not inside(cache, self.root):
             raise ResolutionError("PackageCache must belong to the selected project")
+        resolution = self._resolution_metadata()
         for name in sorted(self.reachable):
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
                 raise ResolutionError(f"Invalid package name: {name}")
@@ -112,17 +113,22 @@ class Project:
                 local = local if local.is_absolute() else self.root / "Packages" / local
                 self._accept_package(name, local.resolve())
                 continue
-            if entry.get("source") == "builtin":
+            source = entry.get("source")
+            if source not in ("builtin", "registry", "git"):
+                raise ResolutionError(f"Unsupported package source {source!r} for {name}")
+            if resolution is not None:
+                resolved = self._package_resolution(name, version, source, cache, resolution)
+                if resolved is not None:
+                    self._accept_package(name, resolved)
+                continue  # A present mapping is authoritative, including source-less modules.
+            if source == "builtin":
                 if self.editor:
                     builtin = self.editor / "Resources/PackageManager/BuiltInPackages" / name
                     if builtin.is_dir():
-                        self._accept_package(name, builtin)
-                continue  # Engine modules may have no package source directory.
-            if entry.get("source") == "git":
-                resolved = self._git_resolution(name, version, cache)
-                if resolved is not None:
-                    self._accept_package(name, resolved)
-                    continue
+                        if not inside(builtin, self.editor):
+                            raise ResolutionError(f"Builtin package {name} escapes the selected Editor")
+                        self._accept_package(name, builtin, version)
+                        continue
             candidates = []
             for path in sorted(cache.glob(f"{name}@*")):
                 if not path.is_dir() or not inside(path, self.root):
@@ -130,7 +136,7 @@ class Project:
                 metadata = read_json(path / "package.json")
                 if metadata.get("name") != name:
                     continue
-                if entry.get("source") == "git":
+                if source == "git":
                     # Older Unity versions used commit prefixes. Only use that
                     # provenance when no projectResolution.json exists.
                     suffix = path.name[len(name) + 1:]
@@ -138,26 +144,27 @@ class Project:
                     matches = (len(suffix) >= 12 and bool(re.fullmatch(r"[0-9a-fA-F]+", suffix))
                                and digest.lower().startswith(suffix.lower()))
                 else:
-                    # Unity 6 uses content-hash directory names for registry packages.
-                    # package.json is the version authority, never the first cache glob.
+                    # Legacy registry/builtin caches need an unambiguous locked
+                    # package.json version when resolution metadata is absent.
                     matches = metadata.get("version") == version
                 if matches:
                     candidates.append(path)
+            if not candidates and source == "builtin" and name.startswith("com.unity.modules."):
+                continue  # Engine-only modules can have no package source directory.
             if len(candidates) != 1:
                 raise ResolutionError(
                     f"Package {name} locked to {version} has {len(candidates)} exact cache matches "
                     f"in {cache}; resolve packages in this project (no other checkout is searched)")
             self._accept_package(name, candidates[0])
 
-    def _git_resolution(self, name: str, version: str, cache: Path) -> Path | None:
-        """Resolve Unity 6 content fingerprints using this project's URL mapping.
+    def _resolution_metadata(self) -> dict | None:
+        """Read only the selected project's package-resolution context.
 
-        A lone package.json cannot tie a git cache to the locked URL/revision.
-        Present but stale/malformed resolution metadata must never fall back.
+        Present but stale/malformed metadata must never enable a legacy fallback.
         """
         resolution_path = self.library / "PackageManager/projectResolution.json"
         if not inside(resolution_path, self.root):
-            raise ResolutionError("Git resolution metadata points outside the selected project")
+            raise ResolutionError("Package resolution metadata points outside the selected project")
         if not resolution_path.exists() and not resolution_path.is_symlink():
             return None
         resolution = read_json(resolution_path)
@@ -166,47 +173,83 @@ class Project:
         if (not isinstance(project_path, str) or not Path(project_path).is_absolute()
                 or not inside(Path(project_path), self.root)
                 or Path(project_path).resolve() not in (self.root, (self.root / "Packages").resolve())):
-            raise ResolutionError("Git resolution context projectPath does not identify the selected project")
+            raise ResolutionError("Package resolution context projectPath does not identify the selected project")
+        version_file = self.root / "ProjectSettings/ProjectVersion.txt"
+        if "unityVersion" in context and version_file.is_file():
+            match = re.search(r"^m_EditorVersion:\s*(\S+)", version_file.read_text(encoding="utf-8-sig"), re.M)
+            if not match or context["unityVersion"] != match[1]:
+                raise ResolutionError("Package resolution context unityVersion does not match ProjectVersion")
+        if not isinstance(resolution.get("outputs"), dict):
+            raise ResolutionError("Package resolution outputs must be an object")
+        return resolution
+
+    def _package_resolution(self, name: str, version: str, source: str,
+                            cache: Path, resolution: dict) -> Path | None:
+        """Bind a reachable lock entry to one current package source root.
+
+        Unity 6 extracts builtins as well as registry/git packages into this
+        project's cache. Never also index the older Editor copy of a mapped builtin.
+        """
+        label = f"{source.capitalize()} resolution"
         outputs = resolution.get("outputs")
         key = f"{name}@{version}"
-        if not isinstance(outputs, dict) or not isinstance(outputs.get(key), dict):
-            raise ResolutionError(f"Git resolution has no mapping for locked package {key}")
+        if not isinstance(outputs.get(key), dict):
+            raise ResolutionError(f"{label} has no mapping for locked package {key}")
         related = [record for output_key, record in outputs.items()
                    if output_key.startswith(name + "@")
                    or (isinstance(record, dict) and record.get("name") == name)]
         if len(related) != 1:
-            raise ResolutionError(f"Ambiguous git resolution mappings for {name}")
+            raise ResolutionError(f"Ambiguous {source} resolution mappings for {name}")
         record = outputs[key]
-        if record.get("name") != name or record.get("source") != "git":
-            raise ResolutionError(f"Git resolution name/source mismatch for {name}")
+        if record.get("name") != name or record.get("source") != source:
+            raise ResolutionError(f"{label} name/source mismatch for {name}")
+        semantic_version = record.get("version")
+        if (not isinstance(semantic_version, str)
+                or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", semantic_version)
+                or (source != "git" and semantic_version != version)):
+            raise ResolutionError(f"{label} package.json identity/version mismatch for {name}")
         resolved_path = record.get("resolvedPath")
         if not isinstance(resolved_path, str) or not Path(resolved_path).is_absolute():
-            raise ResolutionError(f"Git resolution needs an absolute resolvedPath for {name}")
+            raise ResolutionError(f"{label} needs an absolute resolvedPath for {name}")
         path = Path(resolved_path).resolve()
-        if (not inside(path, self.root) or path.parent != cache.resolve()
-                or not path.is_dir() or not path.name.startswith(name + "@")):
-            raise ResolutionError(f"Git resolution path is not this project's PackageCache for {name}")
+        cached = (inside(path, self.root) and path.parent == cache.resolve()
+                  and (path.name == name or path.name.startswith(name + "@")))
+        builtin_root = self.editor / "Resources/PackageManager/BuiltInPackages" if self.editor else None
+        editor_builtin = (source == "builtin" and builtin_root is not None and path.name == name
+                          and path.parent == builtin_root.resolve() and inside(path, self.editor))
+        if not cached and not editor_builtin:
+            raise ResolutionError(f"{label} path is not this project's PackageCache "
+                                  f"or the selected Editor builtin root for {name}")
         fingerprint = record.get("fingerprint")
-        suffix = path.name[len(name) + 1:]
-        if (not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-fA-F]{12,64}", fingerprint)
-                or not re.fullmatch(r"[0-9a-fA-F]{12,64}", suffix)
-                or not fingerprint.lower().startswith(suffix.lower())):
-            raise ResolutionError(f"Git resolution fingerprint mismatch for {name}")
-        if not inside(path / "package.json", path):
-            raise ResolutionError(f"Git package metadata escapes package root: {path}")
-        metadata = read_json(path / "package.json")
-        semantic_version = record.get("version")
-        if (metadata.get("name") != name or not isinstance(semantic_version, str)
-                or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", semantic_version)
-                or metadata.get("version") != semantic_version):
-            raise ResolutionError(f"Git resolution package.json identity/version mismatch for {name}")
-        return path
-
-    def _accept_package(self, name: str, path: Path):
+        module = source == "builtin" and name.startswith("com.unity.modules.")
+        if cached and path.name != name:
+            suffix = path.name[len(name) + 1:]
+            if (not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-fA-F]{12,64}", fingerprint)
+                    or not re.fullmatch(r"[0-9a-fA-F]{12,64}", suffix)
+                    or not fingerprint.lower().startswith(suffix.lower())):
+                raise ResolutionError(f"{label} fingerprint mismatch for {name}")
+        elif (not editor_builtin and not module) or fingerprint not in (None, ""):
+            raise ResolutionError(f"{label} fingerprint mismatch for {name}")
+        if not path.is_dir():
+            if module and path.name == name and not Path(resolved_path).is_symlink() and not path.exists():
+                return None  # Engine DLLs come from the selected Editor's framework roots.
+            raise ResolutionError(f"{label} path is not this project's PackageCache "
+                                  f"or an existing selected Editor builtin root for {name}")
         if not inside(path / "package.json", path):
             raise ResolutionError(f"Package metadata escapes package root: {path}")
-        if read_json(path / "package.json").get("name") != name:
+        metadata = read_json(path / "package.json")
+        if metadata.get("name") != name or metadata.get("version") != semantic_version:
+            raise ResolutionError(f"{label} package.json identity/version mismatch for {name}")
+        return path
+
+    def _accept_package(self, name: str, path: Path, version: str | None = None):
+        if not inside(path / "package.json", path):
+            raise ResolutionError(f"Package metadata escapes package root: {path}")
+        metadata = read_json(path / "package.json")
+        if metadata.get("name") != name:
             raise ResolutionError(f"Package identity mismatch: {name} at {path}")
+        if version is not None and metadata.get("version") != version:
+            raise ResolutionError(f"Package version mismatch: {name} locked to {version} at {path}")
         self.packages[name] = path.resolve()
 
     def _index(self):

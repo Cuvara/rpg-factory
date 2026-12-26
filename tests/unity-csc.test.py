@@ -78,6 +78,28 @@ class ResolutionTests(unittest.TestCase):
         write(self.resolution_path, self.resolution)
         return directory
 
+    def mapped_package(self, name="com.unity.collections", version="6.6.0", source="builtin", direct=True):
+        fingerprint = "4920e8897b5a55763572e4f92b7ad937dc85e648"
+        directory = self.package(name, version, source=source, suffix=fingerprint[:12], direct=direct)
+        self.resolution_path = self.project / "Library/PackageManager/projectResolution.json"
+        self.resolution_key = f"{name}@{version}"
+        self.resolution_record = {"name": name, "source": source, "resolvedPath": str(directory),
+                                  "fingerprint": fingerprint, "version": version}
+        self.resolution = {"context": {"projectPath": str(self.project / "Packages"),
+                                        "unityVersion": "6000.6.7f1"},
+                           "inputs": [str(self.project / "Packages/manifest.json"),
+                                      str(self.project / "Packages/packages-lock.json")],
+                           "outputs": {self.resolution_key: self.resolution_record}}
+        write(self.project / "ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 6000.6.7f1\n")
+        write(self.resolution_path, self.resolution)
+        return directory
+
+    def editor(self):
+        directory = self.base / "Editor/Data"
+        (directory / "Managed").mkdir(parents=True, exist_ok=True)
+        (directory / "NetStandard").mkdir(exist_ok=True)
+        return directory
+
     def run_cli(self, *args, success=True):
         result = subprocess.run([sys.executable, "-B", str(HARNESS), "--project", str(self.project),
                                  "--assembly", "App", "--resolve-only", *map(str, args)],
@@ -145,6 +167,263 @@ class ResolutionTests(unittest.TestCase):
         plan, _ = self.run_cli()
         self.assertEqual(Path(plan["packages"]["com.gdk.3rd"]), exact)
         self.assertEqual(plan["references"], [])
+
+    def test_builtin_cache_mapping_selects_current_asmdefs_and_bee_plugins_instead_of_editor_copy(self):
+        directory = self.mapped_package()
+        self.asmdef(directory / "Runtime", "Unity.Collections")
+        self.app(references=["Unity.Collections"])
+        compiled = self.dll("Unity.Collections")
+        plugin = write(directory / "Unity.Collections.LowLevel.ILSupport/Unity.Collections.LowLevel.ILSupport.dll",
+                       "current builtin plugin")
+        editor = self.editor()
+        old = editor / "Resources/PackageManager/BuiltInPackages/com.unity.collections"
+        shutil.copytree(directory, old)
+        write(old / "package.json", {"name": "com.unity.collections", "version": "6.5.0"})
+        stale_plugin = write(old / "Old.dll", "Editor copy must not also be indexed")
+        self.bee(plugin, compiled)
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(plan["packages"], {"com.unity.collections": str(directory)})
+        self.assertEqual(set(plan["references"]), {str(plugin), str(compiled)})
+        self.assertIn("Reference denied", self.run_cli("--unity-editor", editor, "--reference", stale_plugin,
+                                                     success=False))
+
+    def test_registry_mapping_selects_one_of_multiple_caches_with_the_same_version(self):
+        directory = self.mapped_package(source="registry")
+        stale = directory.with_name("com.unity.collections@012345abcdef")
+        shutil.copytree(directory, stale)
+        self.asmdef(directory / "Runtime", "Current.Registry")
+        self.asmdef(stale / "Runtime", "Current.Registry")
+        stale_plugin = write(stale / "Stale.dll", "stale")
+        plugin = write(directory / "Current.dll", "current")
+        self.bee(plugin)
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["packages"], {"com.unity.collections": str(directory)})
+        self.assertEqual(plan["references"], [str(plugin)])
+        self.assertIn("Reference denied", self.run_cli("--reference", stale_plugin, success=False))
+
+    def test_builtin_transitive_package_uses_resolution_mapping(self):
+        directory = self.mapped_package(direct=False)
+        self.manifest["com.parent"] = "1.0.0"
+        self.lock["com.parent"] = {"version": "1.0.0", "source": "embedded",
+                                   "dependencies": {"com.unity.collections": "6.6.0"}}
+        write(self.project / "Packages/com.parent/package.json", {"name": "com.parent", "version": "1.0.0"})
+        self.metadata()
+        plugin = write(directory / "Current.dll", "current")
+        self.bee(plugin)
+        plan, _ = self.run_cli()
+        self.assertEqual(set(plan["packages"]), {"com.parent", "com.unity.collections"})
+        self.assertEqual(plan["references"], [str(plugin)])
+
+    def test_builtin_engine_module_without_fingerprint_uses_suffixless_cache(self):
+        directory = self.mapped_package(name="com.unity.modules.ui", version="1.0.0")
+        suffixless = directory.with_name("com.unity.modules.ui")
+        directory.rename(suffixless)
+        self.resolution_record["resolvedPath"] = str(suffixless)
+        self.resolution_record.pop("fingerprint")
+        write(self.resolution_path, self.resolution)
+        # Even a module's existing source root is indexed rather than blindly skipped.
+        self.asmdef(suffixless / "Runtime", "Module.Sidecar")
+        self.app(references=["Module.Sidecar"])
+        compiled = self.dll("Module.Sidecar")
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["packages"], {"com.unity.modules.ui": str(suffixless)})
+        self.assertEqual(plan["references"], [str(compiled)])
+        self.resolution_record["fingerprint"] = "a" * 40
+        write(self.resolution_path, self.resolution)
+        self.assertIn("fingerprint mismatch", self.run_cli(success=False))
+
+    def test_builtin_engine_module_mapping_can_have_no_source_directory(self):
+        directory = self.mapped_package(name="com.unity.modules.ui", version="1.0.0")
+        shutil.rmtree(directory)
+        self.resolution_record["resolvedPath"] = str(directory.with_name("com.unity.modules.ui"))
+        self.resolution_record.pop("fingerprint")
+        write(self.resolution_path, self.resolution)
+        editor = self.editor()
+        framework = write(editor / "Managed/UnityEngine/UnityEngine.UIModule.dll", "engine module")
+        self.bee(framework)
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(plan["packages"], {})
+        self.assertEqual(plan["references"], [str(framework)])
+
+    def test_builtin_mapping_can_select_only_the_selected_editor_builtin_root(self):
+        directory = self.mapped_package()
+        editor = self.editor()
+        builtin = editor / "Resources/PackageManager/BuiltInPackages/com.unity.collections"
+        shutil.copytree(directory, builtin)
+        self.resolution_record["resolvedPath"] = str(builtin)
+        self.resolution_record.pop("fingerprint")
+        write(self.resolution_path, self.resolution)
+        self.asmdef(directory / "Runtime", "Builtin.Current")
+        self.asmdef(builtin / "Runtime", "Builtin.Current")
+        plugin = write(builtin / "Current.dll", "selected Editor builtin")
+        self.bee(plugin)
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(plan["packages"], {"com.unity.collections": str(builtin)})
+        self.assertEqual(plan["references"], [str(plugin)])
+        self.assertIn("selected Editor builtin root", self.run_cli(success=False))
+
+    def test_builtin_and_registry_mapping_mismatches_fail_closed(self):
+        for source in ("builtin", "registry"):
+            directory = self.mapped_package(source=source)
+            original = json.dumps(self.resolution)
+            cases = [
+                ("context", "projectPath", str(self.base / "other/Packages"), "context projectPath"),
+                ("context", "projectPath", "Packages", "context projectPath"),
+                ("context", "unityVersion", "6000.5.0f1", "context unityVersion"),
+                ("record", "name", "com.stale", "name/source mismatch"),
+                ("record", "source", "git", "name/source mismatch"),
+                ("record", "version", "6.5.0", "identity/version mismatch"),
+                ("record", "fingerprint", "a" * 40, "fingerprint mismatch"),
+                ("record", "fingerprint", None, "fingerprint mismatch"),
+                ("record", "resolvedPath", directory.name, "absolute resolvedPath"),
+                ("record", "resolvedPath", str(self.base / "other/Library/PackageCache" / directory.name),
+                 "not this project's PackageCache"),
+            ]
+            for target, key, value, error in cases:
+                with self.subTest(source=source, target=target, key=key, value=value):
+                    resolution = json.loads(original)
+                    selected = resolution["context"] if target == "context" else resolution["outputs"][self.resolution_key]
+                    selected[key] = value
+                    write(self.resolution_path, resolution)
+                    self.assertIn(error, self.run_cli(success=False))
+
+    def test_builtin_and_registry_mapping_missing_stale_and_duplicate_keys_are_denied(self):
+        for source in ("builtin", "registry"):
+            self.mapped_package(source=source)
+            original = json.dumps(self.resolution)
+            for suffix in (None, "-stale", "-duplicate"):
+                with self.subTest(source=source, suffix=suffix):
+                    resolution = json.loads(original)
+                    outputs = resolution["outputs"]
+                    if suffix:
+                        outputs[self.resolution_key + suffix] = dict(self.resolution_record)
+                    if suffix != "-duplicate":
+                        outputs.pop(self.resolution_key)
+                    write(self.resolution_path, resolution)
+                    error = "Ambiguous" if suffix == "-duplicate" else "no mapping for locked package"
+                    self.assertIn(error, self.run_cli(success=False))
+
+    def test_builtin_and_registry_package_metadata_must_match_mapping_and_lock(self):
+        for source in ("builtin", "registry"):
+            directory = self.mapped_package(source=source)
+            for metadata in ({"name": "com.stale", "version": "6.6.0"},
+                             {"name": "com.unity.collections", "version": "6.5.0"}):
+                with self.subTest(source=source, metadata=metadata):
+                    write(directory / "package.json", metadata)
+                    self.assertIn("identity/version mismatch", self.run_cli(success=False))
+
+    def test_malformed_resolution_metadata_never_uses_legacy_cache_matches(self):
+        self.mapped_package()
+        original = json.dumps(self.resolution)
+        for key, value, error in (("context", None, "context projectPath"),
+                                  ("outputs", None, "outputs must be an object"),
+                                  ("outputs", [], "outputs must be an object")):
+            with self.subTest(key=key, value=value):
+                resolution = json.loads(original)
+                resolution[key] = value
+                write(self.resolution_path, resolution)
+                self.assertIn(error, self.run_cli(success=False))
+
+    def test_builtin_mapped_cache_symlink_cannot_authorize_another_checkout(self):
+        directory = self.mapped_package()
+        foreign = self.base / "other/Library/PackageCache" / directory.name
+        shutil.copytree(directory, foreign)
+        shutil.rmtree(directory)
+        try:
+            directory.symlink_to(foreign, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        self.assertIn("not this project's PackageCache", self.run_cli(success=False))
+
+    def test_missing_mapped_cache_never_falls_back_to_another_cache_or_editor(self):
+        for source in ("builtin", "registry"):
+            directory = self.mapped_package(source=source)
+            editor = self.editor()
+            for fallback in (directory.with_name("com.unity.collections@012345abcdef"),
+                             editor / "Resources/PackageManager/BuiltInPackages/com.unity.collections"):
+                shutil.copytree(directory, fallback, dirs_exist_ok=True)
+            shutil.rmtree(directory)
+            self.assertIn("not this project's PackageCache",
+                          self.run_cli("--unity-editor", editor, success=False))
+
+    def test_builtin_and_registry_mappings_never_promote_removed_packages(self):
+        for source in ("builtin", "registry"):
+            directory = self.mapped_package(source=source)
+            self.asmdef(directory / "Runtime", "Removed.Current")
+            plugin = write(directory / "Removed.dll", "stale")
+            compiled = self.dll("Removed.Current")
+            artifact = write(self.project / "Library/Bee/artifacts/current.dag/Removed.Current.ref.dll", "stale")
+            self.manifest.clear()  # Keep the lock, mapping, source cache and DLLs.
+            self.metadata()
+            plan, _ = self.run_cli()
+            self.assertEqual(plan["packages"], {})
+            self.assertEqual(plan["references"], [])
+            for reference, error in ((plugin, "Reference denied"), (compiled, "removed-package"),
+                                     (artifact, "removed-package")):
+                with self.subTest(source=source, reference=reference):
+                    self.bee(reference)
+                    self.assertIn(error, self.run_cli(success=False))
+            (self.project / "Library/Bee/artifacts/current.dag/App.rsp").unlink()
+
+    def test_registry_and_git_mappings_cannot_select_editor_builtin_roots(self):
+        for source in ("registry", "git"):
+            directory = self.git_package() if source == "git" else self.mapped_package(source=source)
+            editor = self.editor()
+            builtin = editor / "Resources/PackageManager/BuiltInPackages" / self.resolution_record["name"]
+            shutil.copytree(directory, builtin, dirs_exist_ok=True)
+            self.resolution_record["resolvedPath"] = str(builtin)
+            write(self.resolution_path, self.resolution)
+            # Both locks remain reachable; isolate this fixture's single mapping.
+            name = self.resolution_record["name"]
+            self.manifest = {name: self.lock[name]["version"]}
+            self.metadata()
+            self.assertIn("not this project's PackageCache", self.run_cli("--unity-editor", editor, success=False))
+
+    def test_builtin_mapping_denies_foreign_editor_and_nonbuiltin_editor_directories(self):
+        directory = self.mapped_package()
+        editor = self.editor()
+        for foreign in (self.base / "OtherEditor/Data/Resources/PackageManager/BuiltInPackages/com.unity.collections",
+                        editor / "Other/com.unity.collections"):
+            with self.subTest(path=foreign):
+                shutil.copytree(directory, foreign)
+                self.resolution_record["resolvedPath"] = str(foreign)
+                self.resolution_record.pop("fingerprint", None)
+                write(self.resolution_path, self.resolution)
+                self.assertIn("selected Editor builtin root", self.run_cli("--unity-editor", editor, success=False))
+
+    def test_builtin_and_registry_suffixless_cache_cannot_bypass_fingerprint_checks(self):
+        for source in ("builtin", "registry"):
+            directory = self.mapped_package(source=source)
+            suffixless = directory.with_name("com.unity.collections")
+            shutil.copytree(directory, suffixless, dirs_exist_ok=True)
+            self.resolution_record["resolvedPath"] = str(suffixless)
+            self.resolution_record.pop("fingerprint")
+            write(self.resolution_path, self.resolution)
+            self.assertIn("fingerprint mismatch", self.run_cli(success=False))
+
+    def test_legacy_builtin_editor_requires_locked_version_and_no_resolution_metadata(self):
+        name = "com.unity.collections"
+        editor = self.editor()
+        builtin = editor / "Resources/PackageManager/BuiltInPackages" / name
+        self.manifest[name] = "6.6.0"
+        self.lock[name] = {"version": "6.6.0", "source": "builtin", "dependencies": {}}
+        self.metadata()
+        write(builtin / "package.json", {"name": name, "version": "6.6.0"})
+        plugin = write(builtin / "Current.dll", "legacy builtin")
+        self.bee(plugin)
+        plan, _ = self.run_cli("--unity-editor", editor)
+        self.assertEqual(plan["references"], [str(plugin)])
+        write(builtin / "package.json", {"name": name, "version": "6.5.0"})
+        self.assertIn("version mismatch", self.run_cli("--unity-editor", editor, success=False))
+
+    def test_legacy_builtin_cache_and_engine_only_module_without_resolution_metadata(self):
+        directory = self.package(name="com.unity.collections", version="6.6.0", source="builtin")
+        name = "com.unity.modules.ui"
+        self.manifest[name] = "1.0.0"
+        self.lock[name] = {"version": "1.0.0", "source": "builtin", "dependencies": {}}
+        self.metadata()
+        plan, _ = self.run_cli()
+        self.assertEqual(plan["packages"], {"com.unity.collections": str(directory)})
 
     def test_wrong_cache_version_cannot_satisfy_lock(self):
         directory = self.package()
