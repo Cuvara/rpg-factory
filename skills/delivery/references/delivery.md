@@ -100,7 +100,9 @@ A task lead reports with `factory-pipeline.py report ... --send`, which sends on
 - Never edit another task's worktree. One mutating command per worktree at a time: parallel sub-sessions edit
   disjoint files and run no git write.
 - **No-worktree repos** (section 10; a root file in `no_worktree_markers` also marks one): the task lead runs on the
-  plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict.
+  plan `topic` branch; subtasks and verify run there one at a time, tasks in turn after each verify verdict. When the
+  owner decides such a repo uses one linked worktree anyway, the plan records it in `worktree_waivers`
+  (`{repo, path, owner, date, reason}`, `docs/pipeline-cli.md` "validate") and the gate notes it instead of blocking.
 - **Shared exclusive resources** (settings `exclusive_resources`: an editor or test runner, a container stack, a test
   lab, fixed ports) go to one task at a time; a task without one reports the check `NOT_RUN`.
 - **Full test runs are shared:** one per machine (section 10 "QA tiers"); create no worktree or branch while one runs.
@@ -311,8 +313,8 @@ available and in scope. Its role picks the step; "Prefers" only moves an agent f
 - **Availability never stops a task.** An agent needs its bin on PATH, Codex also one auth source (`RPG_FACTORY_AGENTS`
   overrides; pipeline-cli.md "agents"); a runtime MODEL_UNAVAILABLE holds for the run (`agents --down <agent>`).
   A step falls to its chain's next entry; review and QA avoid the implementer's family and run on it, as
-  `SAME_MODEL (fallback: <model> unavailable)`, only when it alone is up; no command fails because a model is
-  missing.
+  `SAME_MODEL (fallback: <model> unavailable)`, only when it alone is up (`verdict` records that fallback itself from the
+  plan's availability when the review has no dispatch record); no command fails because a model is missing.
 - **Recorded implementer.** Review, QA and the gate pair against the family `dispatch --phase implement` recorded.
 
 <!-- policy:single-verify -->

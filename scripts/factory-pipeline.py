@@ -7,7 +7,9 @@ skills/delivery/pipeline-defaults.json with `--registry none`, RPG_FACTORY_PIPEL
 file (the installed plugin always ships registry.json, so there the flag or the variable selects them); every command the
 script prints for a next session then carries `--registry none`. A plan may set `no_worktree_markers`
 and `known_failing` ([{check, reason}]: checks that already fail at the base; specs name them, QA reports FAIL_AT_BASE).
-`model_scope_widen` records plan-specific model scope additions and their basis. Plan format: docs/schemas/pipeline-plan.schema.json.
+`model_scope_widen` records plan-specific model scope additions and their basis. `worktree_waivers` records an owner's
+decision that a no-worktree repo uses ONE linked worktree ({repo, path, owner, date, reason}; the gate then notes it
+instead of blocking). Plan format: docs/schemas/pipeline-plan.schema.json.
 
   tier [--json] [--context-json FILE] [-- <factory-context.sh args>]
         XS | S | M | L from the routing snapshot (repos, modules, files, contracts, generated paths). XS (registry
@@ -212,7 +214,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         implement records the agent, model, effort, step and fix round it started per task/subtask
         (<task>[@<subtask>]__implementer.model.json); review and QA avoid its family (else the planned implementer's),
         never current availability. review records its reviewer and any SAME_MODEL fallback per candidate SHA: the
-        only source `verdict` stamps a fallback from.
+        main source `verdict` stamps a fallback from (the other is the plan-routing fallback: a same-model review is
+        recorded as a fallback when plan routing has the paired reviewer unavailable and no review dispatch exists at
+        that SHA).
         --runner print is a preview that writes no implementer or reviewer record. A print dispatch (the default
         outside Orca) leaves verdict nothing to pair against or stamp a SAME_MODEL fallback from: dispatch
         with --runner orca or --runner agent for a recorded session.
@@ -313,6 +317,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         --note explaining the outage. AGENT is the paired reviewer that was unavailable, never the replacement that
         reviewed: --fallback 'codex unavailable' --by claude when codex (the paired reviewer) was down and claude
         reviewed instead. Legacy --fallback AGENT (no "unavailable") also requires that agent to be unavailable now.
+        Plan routing: with no review dispatch at this SHA, no --fallback and no earlier review fallback, a review by the
+        implementer's model is recorded as a SAME_MODEL fallback when the plan's routing has the paired reviewer
+        unavailable (agents --down, RPG_FACTORY_AGENTS, a missing binary); a review dispatch at the SHA decides alone.
         --failed-suites (qa FAIL only): comma-separated suites (names run-all --list-suites prints, or (tests|testlab|
         scripts)/ .sh or .py paths; never tests/run-all.sh), the next QA dispatch reruns them.
         Tier S lead QA: `--phase qa --state PASS --by <lead model> --note 'tier S: lead ran task suites'`.
@@ -347,7 +354,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
         clean merge of the dependency into the dependent is a sync merge and never makes the dependency's review
         STALE. A task review recorded at a later SHA of an already reviewed task (a delta review, `verdict --phase
         review`) keeps the fallback that dispatch recorded for the earlier review by the same model, so SAME_MODEL
-        stays an accepted note; a task never reviewed before still needs its dispatch record. With
+        stays an accepted note; a task never reviewed before still needs its dispatch record or the plan-routing fallback
+        (a same-model review is recorded as a fallback when plan routing has the paired reviewer unavailable and no review
+        dispatch exists at that SHA). With
         --no-run-checks the state is UNVERIFIED (no delivery commands).
         Then prints the push, `gh pr create`, and `gh pr checks <pr> --watch` commands (run them only when the user authorized
         `deliver: pr` in this task; merging stays with the user). Exit 0 READY, 1 not ready.
@@ -467,7 +476,9 @@ and `known_failing` ([{check, reason}]: checks that already fail at the base; sp
   cleanup <plan.json> [--after-merge] [--orca-run RUN_ID]... [--json]
         CLEAN when the run left no worktree or task branch (<topic>-*) and no settled worker of a named Orca Run
         (as in status) is unreleased; with --after-merge, also lists removal of its integration worktree and
-        lists local and origin branch deletion for plan branches contained in main. Otherwise prints removal commands and
+        lists local and origin branch deletion for plan branches contained in origin/<base> (the repo's base; one
+        `git fetch --quiet origin <base>` per repo first, a failed fetch is a KEPT note; the local <base> only when
+        origin/<base> does not exist). Otherwise prints removal commands and
         `orca orchestration worker-release --dispatch <id>` per unreleased worker, names each leftover child worktree
         as "child of <task>" (`orca worktree rm` once merged), names the rest, and reminds to
         release every worker session. `orca worktree rm` removes asynchronously: before the first `git branch -d` of a
@@ -1490,6 +1501,57 @@ def xs_plan_errors(plan, reg, pipe, tasks):
     return errors
 
 
+WAIVER_KEYS = ("repo", "path", "owner", "date", "reason")
+
+
+def worktree_waivers(plan, reg):
+    """The plan's `worktree_waivers` (an owner's recorded decision that a no-worktree repo uses ONE linked worktree):
+    ({repo key: entry with `canon`, the waived path as _canon spells it}, errors). Only well-formed entries of a repo
+    that really takes no worktree are returned; every other entry is an error."""
+    raw = plan.get("worktree_waivers")
+    if raw is None and "worktree_waivers" not in plan:
+        return {}, []
+    if not isinstance(raw, list):
+        return {}, ["worktree_waivers must be an array of {repo, path, owner, date, reason} objects"]
+    out, errors = {}, []
+    for i, e in enumerate(raw):
+        where = f"worktree_waivers[{i}]"
+        if not isinstance(e, dict):
+            errors.append(f"{where}: must be an object with repo, path, owner, date and reason")
+            continue
+        for k in sorted(set(e) - set(WAIVER_KEYS)):
+            errors.append(f"{where}: unknown key {k}")
+        empty = [k for k in WAIVER_KEYS if not (isinstance(e.get(k), str) and e[k].strip())]
+        if empty:
+            errors.append(f"{where}: needs a non-empty string {', '.join(empty)}")
+            continue
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", e["date"]):
+            errors.append(f"{where}: date {json.dumps(e['date'])} is not YYYY-MM-DD")
+            continue
+        try:
+            datetime.strptime(e["date"], "%Y-%m-%d")
+        except ValueError:
+            errors.append(f"{where}: date {json.dumps(e['date'])} is not a calendar date")
+            continue
+        key = e["repo"]
+        if key not in (plan.get("repos") or {}) and key not in reg.get("repos", {}):
+            errors.append(f"{where}: unknown repo `{key}` (neither a registry repo nor in plan.repos)")
+            continue
+        if key in out:
+            errors.append(f"{where}: repo `{key}` is already waived (one linked worktree per repo)")
+            continue
+        info = repo_info(plan, reg, key)
+        if info["worktrees"]:
+            errors.append(f"{where}: repo `{key}` takes worktrees; a waiver is only for a no-worktree repo")
+            continue
+        path, why = plan_paths.resolve_repo_path(e["path"], plan.get("_path", os.path.join(os.getcwd(), "plan.json")), reg)
+        if why or not path:
+            errors.append(f"{where}: path {json.dumps(e['path'])}: {why or 'does not resolve'}")
+            continue
+        out[key] = {**e, "canon": _canon(path)}
+    return out, errors
+
+
 def validate(plan, reg):
     pipe = settings(reg)
     errors, warnings = [], pr.warnings(pipe, plan.get("tasks") or [])
@@ -1531,6 +1593,7 @@ def validate(plan, reg):
                     errors.append(f"known_failing[{i}]: unknown key {k}")
                 if not unknown:  # an entry in error gets the error only, not also the known-failing warning
                     warnings.append(f"known failing at base: {e['check']} - {e['reason']}")
+    errors.extend(worktree_waivers(plan, reg)[1])
     tasks = plan.get("tasks") or []
     ids = [t.get("id") for t in tasks]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
@@ -4488,6 +4551,19 @@ def cmd_verdict(a, reg):
                 rec["fallback"], rec["fallback_from"] = earlier
                 print(f"factory-pipeline: delta review of {a.task} at {full[:10]} keeps the dispatch-recorded fallback of "
                       f"its review at {earlier[1][:10]}", file=sys.stderr)
+        if "fallback" not in rec and a.fallback is None and a.by == impl and not disp:
+            # no dispatch, --fallback or earlier review recorded a fallback: the plan's own routing still knows when the
+            # paired reviewer cannot run (agents --down, RPG_FACTORY_AGENTS, a missing binary). Record that, so a same-model
+            # review by the implementer is not a blocker only because the task lead left --fallback out. A review dispatch
+            # at this SHA (even one that was not a fallback) decides alone: plan routing never overrides it.
+            want = pr.paired(pipe, task, impl)
+            state = pr.available(pipe, plan).get(want) if want != impl else None
+            if state is not None and not state.get("available"):
+                why = f"{want} unavailable per plan routing ({state.get('why') or 'no reason recorded'})"
+                rec["fallback"] = f"{want} unavailable"
+                rec["fallback_source"] = "plan routing"
+                rec["note"] = f"{rec['note']}; {why}" if rec.get("note") else why
+                print(f"factory-pipeline: review of {a.task} by {a.by} recorded as a fallback: {why}", file=sys.stderr)
     for k in ("model", "effort"):  # what the session ran with (optional), so reports show it
         if getattr(a, k, None):
             rec[k] = getattr(a, k)
@@ -4902,6 +4978,32 @@ def dep_review_pass(plan, reg, path, dep_id, sha):
     return pass_sha, current_sha
 
 
+def merged_into_base_note(plan, reg, key, info):
+    """The gate note for a repo whose work already merged into refs/remotes/origin/<base> (a post-merge cleanup may
+    have removed its integration worktree and local topic branch while the plan stayed open), else None. Reads the
+    existing remote-tracking ref (no fetch). A fresh topic with no work never counts: every task of the repo needs a
+    current review PASS whose sha is an ancestor of origin/<base>, and the local topic, when it exists, must be one too;
+    an existing origin/<topic> must also be in origin/<base> (a pushed topic with a commit the base lacks is not merged)."""
+    path, base = info["path"], info["base"] or "main"
+    tip, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}^{{commit}}")
+    if rc != 0 or not tip:
+        return None
+    local, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")
+    if rc == 0 and local and not is_ancestor(path, local, tip):
+        return None
+    remote, rc = git(path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{plan['topic']}^{{commit}}")
+    if rc == 0 and remote and not is_ancestor(path, remote, tip):
+        return None  # the pushed topic has commits origin/<base> lacks (local branch deleted): not merged
+    tasks = [t for t in plan.get("tasks", []) if t.get("repo") == key]
+    if not tasks:
+        return None
+    for t in tasks:
+        rv, _ = verdict_of(plan, reg, t["id"], "review")
+        if not rv or rv.get("state") != "PASS" or not is_ancestor(path, rv["sha"], tip):
+            return None
+    return f"{key}: {plan['topic']} already merged into origin/{base} ({tip[:10]}): done"
+
+
 def gate(plan, reg, allow_same_model=False, run_checks=True):
     coverage_cache = {}
     pipe = settings(reg)
@@ -4910,11 +5012,16 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
     notes.extend("model scope widened by the plan: " + model_policy.widening_text(entry)
                  for entry in valid_widenings(plan, reg))
     repos = sorted({t["repo"] for t in plan.get("tasks", []) if t.get("repo")})
-    heads = {}
+    heads, merged = {}, set()
     for key in repos:
         info = repo_info(plan, reg, key)
         if not info["path"] or not os.path.isdir(info["path"]):
             blockers.append(f"{key}: checkout {info['path']} missing")
+            continue
+        done = merged_into_base_note(plan, reg, key, info)
+        if done:  # already on origin/<base>: no worktree, checks, base diff or QA left to grade for this repo
+            notes.append(done)
+            merged.add(key)
             continue
         head, rc = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{plan['topic']}")
         if rc != 0 or not head:
@@ -4925,6 +5032,10 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
         home, extra = worktree_for(info["path"], plan["topic"])
         if not info["worktrees"]:
             mine = [t["path"] for t in extra if str(t.get("branch", "")).startswith(plan["topic"])]
+            waiver = worktree_waivers(plan, reg)[0].get(key)  # the owner's recorded decision: ONE linked worktree
+            for p in [p for p in mine if waiver and _canon(p) == waiver["canon"]]:
+                mine.remove(p)
+                notes.append(f"{key}: worktree {p} waived by {waiver['owner']} on {waiver['date']}: {waiver['reason']}")
             if mine:
                 blockers.append(f"{key}: no-worktree repo has pipeline worktrees {', '.join(mine)} ({info['reason']})")
         if not home:
@@ -5137,6 +5248,8 @@ def gate(plan, reg, allow_same_model=False, run_checks=True):
     ready = not blockers and not unverified
     if ready and plan.get("deliver") == "pr":
         for key in repos:
+            if key in merged:
+                continue
             info = repo_info(plan, reg, key)
             commands.append(orca_cmd.quote(["git", "-C", info["path"], "push", "-u", "origin", plan["topic"]]))
             commands.append(orca_cmd.quote(["gh", "pr", "create", "--base", info["base"] or "main", "--head", plan["topic"],
@@ -5785,12 +5898,15 @@ BUSY_NOTE = ("if `orca worktree rm` reports the directory busy (Windows: 'being 
              "candidates it sees as BUSY? lines: PID, command, start time)")
 
 
-def cleanup(plan, reg, orca_run=None, after_merge=False):
+def cleanup(plan, reg, orca_run=None, after_merge=False, fetch=False):
     """Worktrees and task branches the run left (the plan's own: Lineage.owns, as in status; never every <topic>-*),
     with the commands that remove them, and settled
     Orca workers of the task leads' Runs that are not released. `stacked`: the stacked siblings (stack_groups) with
     their merge order, information only (no effect on state, left, commands or kept). A stacked dependent's worktree
-    is a sibling task worktree, never "child of <dependency>": is_child and Lineage skip the plan's own task branches."""
+    is a sibling task worktree, never "child of <dependency>": is_child and Lineage skip the plan's own task branches.
+    With `after_merge` the plan's branches are compared with origin/<base> (the repo's base, `main` when unset).
+    `fetch` (only `cmd_cleanup --after-merge`; the board stays free of network commands) first runs one
+    `git fetch --quiet origin <base>` per repo; a failed fetch is a kept note, never fatal."""
     left, commands, kept, leftovers, users = [], [], [], [], []
     orca_paths = []  # the Orca records, read once and only when a task worktree path is no git worktree any more
     for key in sorted({t["repo"] for t in plan.get("tasks", []) if t.get("repo")}):
@@ -5805,8 +5921,16 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
         topic = plan["topic"]
         integrated = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{topic}")[0]
         remote_topic = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{topic}")[0]
-        main = (git(info["path"], "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")[0]
-                or git(info["path"], "rev-parse", "--verify", "--quiet", "refs/heads/main")[0])
+        base_name = info["base"] or "main"
+        if after_merge and fetch:
+            _, frc = git(info["path"], "fetch", "--quiet", "origin", base_name)
+            if frc != 0:
+                kept.append(f"{key}: git fetch origin {base_name} failed: compared with the last fetched origin/{base_name}")
+        main = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base_name}")[0]
+        if not main:
+            main = git(info["path"], "rev-parse", "--verify", "--quiet", f"refs/heads/{base_name}")[0]
+            if after_merge and main:
+                kept.append(f"{key}: origin/{base_name} does not exist: compared with the local {base_name}")
         topic_head = integrated or remote_topic
         merged = bool(after_merge and main and topic_head and is_ancestor(info["path"], topic_head, main))
         _, trees = worktree_for(info["path"], topic)
@@ -5917,7 +6041,7 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
                     commands.append(orca_cmd.quote(["git", "-C", command_repo, "branch", "-d", br]))
             else:
                 left.append(br)
-                kept.append(f"{key}: branch {br} is not in {'main' if after_merge else topic} - not deleted (integrate it or name it in the report)")
+                kept.append(f"{key}: branch {br} is not in {('origin/' + base_name) if after_merge else topic} - not deleted (integrate it or name it in the report)")
         if after_merge:
             remote_refs, _ = git(info["path"], "for-each-ref", "--format=%(refname)",
                                  f"refs/remotes/origin/{topic}", f"refs/remotes/origin/{topic}-*",
@@ -5930,7 +6054,7 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
                 if main and is_ancestor(info["path"], ref, main):
                     commands.append(orca_cmd.quote(["git", "-C", command_repo, "push", "origin", "--delete", br]))
                 else:
-                    kept.append(f"{key}: remote branch {br} is not in main - not deleted")
+                    kept.append(f"{key}: remote branch {br} is not in origin/{base_name} - not deleted")
         elif not topic_head:
             remote_refs, _ = git(info["path"], "for-each-ref", "--format=%(refname)",
                                  f"refs/remotes/origin/{topic}-*", f"refs/remotes/origin/*/{topic}-*")
@@ -5960,7 +6084,7 @@ def cleanup(plan, reg, orca_run=None, after_merge=False):
 def cmd_cleanup(a, reg):
     plan = read_plan(a.plan, reg)
     plan["_path"] = a.plan
-    out = cleanup(plan, reg, a.orca_run, a.after_merge)
+    out = cleanup(plan, reg, a.orca_run, a.after_merge, fetch=a.after_merge)
     if a.json:
         print(json.dumps(out, indent=2))
     else:

@@ -21,11 +21,11 @@
 # case-map: dogfood scripts/factory-cmd.py tests/dogfood.sh tests/dogfood/* scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: recorded-implementer docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_subplan scripts/factory-pipeline.py::cmd_verdict scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: cleanup-merged scripts/factory-pipeline.py::cmd_cleanup scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::paths_by_domain scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: gate-merge tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::merged_into_base_note scripts/factory-pipeline.py::paths_by_domain scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: approval-commits tests/fixtures/assetgen/*.py scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::run_lead_file_blockers scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan scripts/factory-pipeline.py::is_approval_commit scripts/factory-pipeline.py::approval_stray
 # case-map: model-routing docs/registry.schema.json docs/schemas/kinds/* docs/schemas/pipeline-subplan.schema.json scripts/check-registry.sh scripts/checks/domains/assetgen.py scripts/factory-pipeline.py::cmd_agents scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::plan_models scripts/factory-pipeline.py::subplan_models scripts/factory-pipeline.py::subtask_failures scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::validate_subplan scripts/factory-pipeline.py::verdict_dir scripts/lib/pipeline_route.py::*
-# case-map: multiwave scripts/factory-pipeline.py::stale_review_details scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
-# case-map: qa-tiers tests/run-all.sh scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::emit_lead_handoff scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::qa_body scripts/factory-pipeline.py::retry_checks scripts/factory-pipeline.py::runall_suites scripts/factory-pipeline.py::task_qa_warnings scripts/factory-pipeline.py::tier_command scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::verdict_file scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: multiwave scripts/factory-pipeline.py::stale_review_details scripts/factory-pipeline.py::cleanup scripts/factory-pipeline.py::cmd_cleanup scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_sync scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::merged_into_base_note scripts/factory-pipeline.py::norm_wt scripts/factory-pipeline.py::own_start scripts/factory-pipeline.py::repo_info scripts/factory-pipeline.py::review_base scripts/factory-pipeline.py::scope_fingerprint scripts/factory-pipeline.py::stack_base scripts/factory-pipeline.py::stack_file scripts/factory-pipeline.py::stack_gate scripts/factory-pipeline.py::stack_groups scripts/factory-pipeline.py::stack_record scripts/factory-pipeline.py::stack_record_live scripts/factory-pipeline.py::stackable scripts/factory-pipeline.py::start_base scripts/factory-pipeline.py::status scripts/factory-pipeline.py::sync_file scripts/factory-pipeline.py::sync_record scripts/factory-pipeline.py::task_status scripts/factory-pipeline.py::uncovered_changes scripts/factory-pipeline.py::verdict_dir scripts/factory-pipeline.py::verdict_file scripts/factory-pipeline.py::verdict_of scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::_cache scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
+# case-map: qa-tiers tests/run-all.sh scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::emit_lead_handoff scripts/factory-pipeline.py::gate scripts/factory-pipeline.py::merged_into_base_note scripts/factory-pipeline.py::qa_body scripts/factory-pipeline.py::retry_checks scripts/factory-pipeline.py::runall_suites scripts/factory-pipeline.py::task_qa_warnings scripts/factory-pipeline.py::tier_command scripts/factory-pipeline.py::validate scripts/factory-pipeline.py::verdict_file scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: tier-xs scripts/factory-pipeline.py::cmd_dispatch scripts/factory-pipeline.py::cmd_gate scripts/factory-pipeline.py::cmd_status scripts/factory-pipeline.py::cmd_tier scripts/factory-pipeline.py::cmd_validate scripts/factory-pipeline.py::cmd_verdict scripts/factory-pipeline.py::implementer_of scripts/factory-pipeline.py::task_context scripts/factory-pipeline.py::validate scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::choose scripts/lib/pipeline_route.py::codex_hooks_trust scripts/lib/pipeline_route.py::failed_suite_ok scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mark scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::prose_path scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::record scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::small_task scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
 # case-map: runall-preflight tests/run-all.sh scripts/factory-pipeline.py::* scripts/lib/pipeline_route.py::*
 # case-map: nudge scripts/factory-pipeline.py::cmd_nudge scripts/factory-pipeline.py::implement_progress_since scripts/factory-pipeline.py::cmd_report scripts/factory-pipeline.py::cmd_status scripts/lib/pipeline_route.py::SUITE_CHECK scripts/lib/pipeline_route.py::above_xs scripts/lib/pipeline_route.py::available scripts/lib/pipeline_route.py::full_run scripts/lib/pipeline_route.py::mentions_runall scripts/lib/pipeline_route.py::names_test_suite scripts/lib/pipeline_route.py::paired scripts/lib/pipeline_route.py::planned scripts/lib/pipeline_route.py::qa_checks scripts/lib/pipeline_route.py::qa_warnings scripts/lib/pipeline_route.py::recorded scripts/lib/pipeline_route.py::roles scripts/lib/pipeline_route.py::route scripts/lib/pipeline_route.py::warnings scripts/lib/pipeline_route.py::xs_plan
@@ -3229,6 +3229,51 @@ PY
 then pass=$((pass + 1)); echo "PASS  schema: known_failing items require a non-empty check and reason, no other key"
 else fail=$((fail + 1)); echo "FAIL  schema: known_failing shape"; fi
 
+# worktree_waivers: [{repo, path, owner, date, reason}], the owner's recorded decision that a no-worktree repo uses one
+# linked worktree (cli is the Unity project of the gate fixture: ws/IndieRPGMMOAdventure)
+WVR='"repos":{"cli":{"path":"ws/IndieRPGMMOAdventure","base":"develop"}}'
+WVT='"tasks":[{"id":"a","repo":"cli","objective":"o","paths":["Assets/A/"],"acceptance":["a"]}]'
+WVOK='{"repo":"cli","path":"client-wt","owner":"cuong","date":"2026-12-26","reason":"one linked worktree by owner decision"}'
+X=$(plan wv-ok "{$HEAD,$WVR,\"worktree_waivers\":[$WVOK],$WVT}")
+expect "worktree_waivers: a valid waiver validates" 0 "^OK" validate "$X"
+X=$(plan wv-str "{$HEAD,$WVR,\"worktree_waivers\":\"x\",$WVT}")
+expect "worktree_waivers: a string is rejected" 1 "worktree_waivers must be an array of \{repo, path, owner, date, reason\} objects" validate "$X"
+X=$(plan wv-nul "{$HEAD,$WVR,\"worktree_waivers\":null,$WVT}")
+expect "worktree_waivers: null is rejected" 1 "worktree_waivers must be an array" validate "$X"
+X=$(plan wv-obj "{$HEAD,$WVR,\"worktree_waivers\":[\"x\"],$WVT}")
+expect "worktree_waivers: a non-object entry is rejected" 1 "worktree_waivers\[0\]: must be an object" validate "$X"
+for k in repo path owner date reason; do
+  X=$(plan wv-miss "{$HEAD,$WVR,\"worktree_waivers\":[$(sed "s/\"$k\":\"[^\"]*\",\?//; s/,}/}/" <<<"$WVOK")],$WVT}")
+  expect "worktree_waivers: a missing $k is rejected" 1 "worktree_waivers\[0\]: needs a non-empty string .*$k" validate "$X"
+  X=$(plan wv-empty "{$HEAD,$WVR,\"worktree_waivers\":[$(sed "s/\"$k\":\"[^\"]*\"/\"$k\":\" \"/" <<<"$WVOK")],$WVT}")
+  expect "worktree_waivers: an empty $k is rejected" 1 "worktree_waivers\[0\]: needs a non-empty string .*$k" validate "$X"
+done
+X=$(plan wv-key "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/}$/,"x":1}/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: an unknown key is rejected" 1 "worktree_waivers\[0\]: unknown key x" validate "$X"
+X=$(plan wv-date "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/2026-12-26/26-12-2026/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: a bad date format is rejected" 1 "worktree_waivers\[0\]: date \"26-12-2026\" is not YYYY-MM-DD" validate "$X"
+X=$(plan wv-cal "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/2026-12-26/2026-13-40/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: an impossible date is rejected" 1 "worktree_waivers\[0\]: date \"2026-13-40\" is not a calendar date" validate "$X"
+X=$(plan wv-unk "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/"repo":"cli"/"repo":"nope"/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: an unknown repo is rejected" 1 "worktree_waivers\[0\]: unknown repo .nope." validate "$X"
+X=$(plan wv-wt "{$HEAD,$WVR,\"worktree_waivers\":[$(sed 's/"repo":"cli"/"repo":"server"/' <<<"$WVOK")],$WVT}")
+expect "worktree_waivers: a repo that takes worktrees is rejected" 1 "worktree_waivers\[0\]: repo .server. takes worktrees; a waiver is only for a no-worktree repo" validate "$X"
+X=$(plan wv-dup "{$HEAD,$WVR,\"worktree_waivers\":[$WVOK,$WVOK],$WVT}")
+expect "worktree_waivers: a second entry for one repo is rejected" 1 "worktree_waivers\[1\]: repo .cli. is already waived" validate "$X"
+# the schema carries the same shape
+if python3 -B - "$ROOT" <<'PY'
+import json, pathlib, re, sys
+w = json.loads(pathlib.Path(sys.argv[1], 'docs/schemas/pipeline-plan.schema.json').read_text(encoding='utf-8'))['properties']['worktree_waivers']
+item = w['items']
+assert w['type'] == 'array' and item['type'] == 'object' and item['additionalProperties'] is False, w
+assert item['required'] == ['repo', 'path', 'owner', 'date', 'reason'], item
+assert all(item['properties'][k]['minLength'] == 1 for k in ('repo', 'path', 'owner', 'reason')), item
+pat = item['properties']['date']['pattern']
+assert re.search(pat, '2026-12-26') and not re.search(pat, '26-12-2026'), pat
+PY
+then pass=$((pass + 1)); echo "PASS  schema: worktree_waivers items require repo, path, owner, date and reason, no other key"
+else fail=$((fail + 1)); echo "FAIL  schema: worktree_waivers shape"; fi
+
 # validate notes a recorded review/QA verdict that a later plan change made stale (as plan-edit does), read-only, never an
 # error: own plan id and state dir. The records carry the fingerprints of plan VS; VS2 changes task a's paths.
 VT='{"id":"a","repo":"server","objective":"o","paths":["backend/gateway/"],"acceptance":["a"],"checks":["bash tests/x.test.sh"]}'
@@ -4726,10 +4771,20 @@ expect "refused fallback leaves paired evidence intact" 0 "^Gate: READY_FOR_PR" 
 expect "mark codex down after its implementation was reviewed" 0 "MODEL_UNAVAILABLE" agents "$G" --down codex --reason 401
 expect "cross-model review survives implementer becoming unavailable" 0 "^Gate: READY_FOR_PR" gate "$G"
 expect "clear codex runtime failure" 0 "codex: available" agents "$G" --up codex
-# a fallback is stamped only from the review dispatch of that candidate, never from availability at verdict time
+# a fallback is stamped from the review dispatch of that candidate; with no dispatch and no --fallback it comes from the
+# plan's own routing (the paired reviewer unavailable for the plan now), recorded with its source and reason
 RPG_FACTORY_AGENTS=claude v --task c1 --phase review --sha "$C1" --by claude --state PASS
-if ! grep -q '"fallback"' "$VD/c1__review__${C1:0:12}__claude.json"; then pass=$((pass + 1)); echo "PASS  single claude verdict without a fallback review dispatch stamps no fallback"
-else fail=$((fail + 1)); echo "FAIL  single claude verdict without a fallback review dispatch stamps no fallback"; fi
+if jq -e '.fallback == "codex unavailable" and .fallback_source == "plan routing" and (.note | contains("codex unavailable per plan routing"))' "$VD/c1__review__${C1:0:12}__claude.json" >/dev/null; then pass=$((pass + 1)); echo "PASS  single claude verdict without a fallback review dispatch stamps the plan-routing fallback"
+else fail=$((fail + 1)); echo "FAIL  single claude verdict without a fallback review dispatch stamps the plan-routing fallback"; cat "$VD/c1__review__${C1:0:12}__claude.json"; fi
+# a review dispatch at this SHA that was NOT a fallback (codex available then) decides alone: codex marked down afterwards
+# never turns the implementer's same-model verdict into a plan-routing fallback, so the gate keeps the cross-model blocker
+python3 -B "$P" dispatch "$G" --task c1 --phase review --sha "$C1" --runner orca >/dev/null 2>&1 || echo "dispatch failed: c1 review at $C1"
+expect "mark codex down after a non-fallback review dispatch" 0 "MODEL_UNAVAILABLE" agents "$G" --down codex --reason 401
+v --task c1 --phase review --sha "$C1" --by claude --state PASS
+if jq -e 'has("fallback") | not' "$VD/c1__review__${C1:0:12}__claude.json" >/dev/null && jq -e 'has("fallback_source") | not' "$VD/c1__review.json" >/dev/null; then pass=$((pass + 1)); echo "PASS  a same-model verdict after a non-fallback review dispatch gets no plan-routing fallback"
+else fail=$((fail + 1)); echo "FAIL  a same-model verdict after a non-fallback review dispatch gets no plan-routing fallback"; cat "$VD/c1__review__${C1:0:12}__claude.json"; fi
+expect "the gate keeps the cross-model blocker for that same-model verdict" 1 "BLOCKER c1: reviewed by claude, cross-model review needs codex" gate "$G"
+expect "clear the codex runtime failure again" 0 "codex: available" agents "$G" --up codex
 # dr <task> <sha>: dispatch the review (records the reviewer and any fallback); gw joins a temporary task worktree
 dr() {
   if [ "$1" = gw ]; then gi "$S" worktree add -q -b feat/core/demo-gw "$TMP/gate-gw" "$2"; fi
@@ -4771,6 +4826,15 @@ expect "a changed task in the plan makes its verdicts STALE" 1 "gw: review verdi
 cp "$TMP/gate.bak" "$G"
 git -C "$C" worktree add -q "$TMP/client-wt" -b feat/core/demo-c1 2>/dev/null
 expect "a pipeline worktree of the Unity project blocks" 1 "no-worktree repo has pipeline worktrees" gate "$G"
+# worktree_waivers: the waived path is a note, not a blocker; any other pipeline worktree of the repo still blocks
+WV=$(plan gate-wv "$(sed "s#\"repos\":{#\"worktree_waivers\":[{\"repo\":\"cli\",\"path\":\"client-wt\",\"owner\":\"cuong\",\"date\":\"2026-12-26\",\"reason\":\"one linked worktree by owner decision\"}],\"repos\":{#" "$G")")
+expect "a waived worktree of the Unity project is no blocker" 0 "^Gate: READY_FOR_PR" gate "$WV"
+expect "the waived worktree is noted with owner, date and reason" 0 "cli: worktree .*client-wt waived by cuong on 2026-12-26: one linked worktree by owner decision" gate "$WV"
+refute "a waived worktree prints no blocker" "no-worktree repo has pipeline worktrees" gate "$WV"
+git -C "$C" worktree add -q "$TMP/client-wt2" -b feat/core/demo-c2 2>/dev/null
+expect "a second, unwaived worktree of the waived repo still blocks" 1 "BLOCKER cli: no-worktree repo has pipeline worktrees .*client-wt2" gate "$WV"
+refute "the blocker names only the unwaived worktree" "has pipeline worktrees [^(]*client-wt[ ,(]" gate "$WV"
+git -C "$C" worktree remove "$TMP/client-wt2"; git -C "$C" branch -q -D feat/core/demo-c2
 git -C "$C" worktree remove "$TMP/client-wt"; git -C "$C" branch -q -D feat/core/demo-c1
 echo s > "$S/stray.txt"; gi "$S" add stray.txt; gi "$S" commit -qm "chore: stray"
 expect "a change outside every owned path blocks" 1 "BLOCKER srv: changes outside every task's owned paths: stray.txt" gate "$G"
@@ -6847,7 +6911,8 @@ RPG_FACTORY_AGENTS=claude refute "no record: a claude review of the planned code
 RPG_FACTORY_AGENTS=claude expect "claude-only QA of the recorded claude implementation is SAME_MODEL" 0 "^model: k qa -> claude claude-sonnet-5-5 high \(step qa: SAME_MODEL \(fallback: codex unavailable\); codex gpt-6.1-sol high: codex unavailable\)$" dispatch "$RP" --task k --phase qa --sha "$RS" --runner print
 # verdict stamps a fallback only from this candidate's review dispatch and only for its reviewer
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS >/dev/null
-expect "claude-only verdict with no fallback review dispatch: still NOT_READY" 1 "BLOCKER k: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
+expect "claude-only verdict with no fallback review dispatch: the plan routing makes it an accepted fallback note" 1 "NOTE    k: SAME_MODEL \(fallback: codex unavailable\); note: codex unavailable per plan routing" gate "$RP" --no-run-checks
+refute "claude-only verdict with no fallback review dispatch: no cross-model blocker for k" "BLOCKER k: reviewed by claude" gate "$RP" --no-run-checks
 RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of the claude implementation is a SAME_MODEL fallback" 0 "^model: k review -> claude claude-opus-5-5 high \(step review: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$RP" --task k --phase review --sha "$RS" --runner orca
 if jq -e '.agent == "claude" and .implementer == "claude" and .fallback == "codex"' "$RVD/k__reviewer__${RS:0:12}.model.json" >/dev/null
 then pass=$((pass + 1)); echo "PASS  the SAME_MODEL review dispatch records the unavailable family as the reviewer's fallback"
@@ -6858,13 +6923,24 @@ else fail=$((fail + 1)); echo "FAIL  a verdict by another model than the dispatc
 expect "the dispatched fallback reviewer's verdict is stamped (both models back)" 0 "recorded review PASS for k" verdict "$RP" --task k --phase review --sha "$RS" --by claude --state PASS
 expect "gate accepts the dispatched fallback" 1 "NOTE    k: SAME_MODEL \(fallback: codex unavailable\)" gate "$RP" --no-run-checks
 gi "$R" commit -q --allow-empty -m "chore: next"; RS2=$(git -C "$R" rev-parse HEAD)
-# a first review of a task (q) with no review dispatch record at its SHA stamps no fallback and still blocks; --implementer
-# names the claude implementation a claude-only session made
-RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude >/dev/null
+# a first review of a task (q) with no review dispatch record at its SHA and codex available stamps no fallback and still
+# blocks; --implementer names the claude implementation a claude-only session made
+python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude >/dev/null
 QK="$RVD/q__review__${RS2:0:12}__claude.json"
-if [ -f "$QK" ] && ! grep -q '"fallback": "' "$QK"; then pass=$((pass + 1)); echo "PASS  a first review without a dispatch record stamps no fallback"
-else fail=$((fail + 1)); echo "FAIL  a first review without a dispatch record stamps no fallback"; fi
-expect "a first review without a dispatch record still blocks" 1 "BLOCKER q: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
+if [ -f "$QK" ] && ! grep -q '"fallback' "$QK"; then pass=$((pass + 1)); echo "PASS  a first review without a dispatch record and with codex available stamps no fallback"
+else fail=$((fail + 1)); echo "FAIL  a first review without a dispatch record and with codex available stamps no fallback"; fi
+expect "a first review without a dispatch record and with codex available still blocks" 1 "BLOCKER q: reviewed by claude, cross-model review needs codex" gate "$RP" --no-run-checks
+# the same review while codex is down for the plan: recorded from the plan routing, the explicit --note kept and extended
+RPG_FACTORY_AGENTS=claude expect "claude-only first review of q without a dispatch record is recorded" 0 "recorded review PASS for q" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude --note 'lead review'
+refute "claude-only first review of q: no cross-model blocker" "BLOCKER q: reviewed by claude" gate "$RP" --no-run-checks
+expect "claude-only first review of q: the gate note shows the fallback, the explicit note and the routing reason" 1 "NOTE    q: SAME_MODEL \(fallback: codex unavailable\); note: lead review; codex unavailable per plan routing" gate "$RP" --no-run-checks
+if jq -e '.fallback == "codex unavailable" and .fallback_source == "plan routing" and (.note | startswith("lead review; "))' "$QK" >/dev/null; then pass=$((pass + 1)); echo "PASS  the plan-routing fallback keeps the explicit --note and records its source"
+else fail=$((fail + 1)); echo "FAIL  the plan-routing fallback keeps the explicit --note and records its source"; cat "$QK"; fi
+# codex marked down for the plan (agents --down) works the same while the environment still lists it
+python3 -B "$P" agents "$RP" --down codex --reason "401 revoked" >/dev/null
+expect "codex marked down: a claude review of q is recorded from the plan routing" 0 "factory-pipeline: review of q by claude recorded as a fallback: codex unavailable per plan routing \(MODEL_UNAVAILABLE: 401 revoked\)" verdict "$RP" --task q --phase review --sha "$RS2" --by claude --state PASS --implementer claude
+refute "codex marked down: no cross-model blocker for q" "BLOCKER q: reviewed by claude" gate "$RP" --no-run-checks
+python3 -B "$P" agents "$RP" --up codex >/dev/null
 # a delta review: a later SHA of an already reviewed task keeps the fallback its earlier review's dispatch recorded
 RPG_FACTORY_AGENTS=claude expect "claude-only review dispatch of k at the next candidate is a SAME_MODEL fallback" 0 "^model: k review -> claude claude-opus-5-5 high \(step review: SAME_MODEL \(fallback: codex unavailable\)\)$" dispatch "$RP" --task k --phase review --sha "$RS2" --runner orca
 RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task k --phase review --sha "$RS2" --by claude --state PASS >/dev/null
@@ -6897,7 +6973,7 @@ RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task q --phase review 
 QS="$RVD/q__review__${SS:0:12}__claude.json"
 if [ -f "$QS" ] && grep -q '"fallback": "' "$QS"; then pass=$((pass + 1)); echo "PASS  the side-line fallback review of q is stamped"
 else fail=$((fail + 1)); echo "FAIL  the side-line fallback review of q is stamped"; fi
-RPG_FACTORY_AGENTS=claude python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS5" --by claude --state PASS >/dev/null
+python3 -B "$P" verdict "$RP" --task q --phase review --sha "$RS5" --by claude --state PASS >/dev/null
 QN="$RVD/q__review__${RS5:0:12}__claude.json"
 if [ -f "$QN" ] && ! grep -q '"fallback' "$QN"; then pass=$((pass + 1)); echo "PASS  an earlier fallback review that is not an ancestor of the new SHA is not inherited"
 else fail=$((fail + 1)); echo "FAIL  an earlier fallback review that is not an ancestor of the new SHA is not inherited"; fi
@@ -7032,7 +7108,7 @@ expect "merged integration branch is removable" 1 "branch -d feat/merged$" clean
 expect "merged task branch is removable" 1 "branch -d feat/merged-task$" cleanup "$MP" --after-merge
 expect "merged remote branch is removable" 1 "push origin --delete feat/merged-task$" cleanup "$MP" --after-merge
 expect "merged remote integration branch is removable" 1 "push origin --delete feat/merged$" cleanup "$MP" --after-merge
-expect "unmerged remote branch is kept" 1 "remote branch feat/merged-task-other is not in main" cleanup "$MP" --after-merge
+expect "unmerged remote branch is kept" 1 "remote branch feat/merged-task-other is not in origin/main" cleanup "$MP" --after-merge
 refute "unmerged remote branch is never deleted" "push origin --delete feat/merged-task-other$" cleanup "$MP" --after-merge
 refute "primary checkout is never removed" "worktree remove .*merged-repo$" cleanup "$MP" --after-merge
 MWP=$(plan merged-wt "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"merged-wt\",\"title\":\"t\",\"topic\":\"feat/merged\",\"repos\":{\"srv\":{\"path\":\"$MW\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"task\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"change\"],\"acceptance\":[\"a\"]}]}")
@@ -7051,6 +7127,54 @@ git -C "$M" push -q origin --delete feat/merged-task feat/merged-task-other
 git -C "$M" branch -D feat/merged-task-other >/dev/null
 expect "cleanup is clean after removal" 0 "^Cleanup: CLEAN" cleanup "$MP" --after-merge
 expect "clean cleanup names the next plan" 0 "^Next: start the next plan from main$" cleanup "$MP" --after-merge
+
+# --after-merge compares with origin/<base> after a fetch, not the local base or a stale remote-tracking ref
+CMSR="$TMP/stale-repo"; CMSO="$TMP/stale-origin.git"; CMSC="$TMP/stale-clone"
+git init -q --bare "$CMSO"
+git init -q -b main "$CMSR"
+echo base > "$CMSR/base"; gi "$CMSR" add base; gi "$CMSR" commit -qm base
+git -C "$CMSR" remote add origin "$CMSO"; git -C "$CMSR" push -qu origin main
+git -C "$CMSR" switch -q -c feat/stale; echo s > "$CMSR/change"; gi "$CMSR" add change; gi "$CMSR" commit -qm change
+git -C "$CMSR" branch feat/stale-task feat/stale
+git -C "$CMSR" push -q origin feat/stale feat/stale-task
+git -C "$CMSR" switch -q main
+git clone -q -b main "$CMSO" "$CMSC"
+git -C "$CMSC" merge -q --ff-only origin/feat/stale; git -C "$CMSC" push -q origin HEAD:main
+CMSP=$(plan stale "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"stale\",\"title\":\"t\",\"topic\":\"feat/stale\",\"repos\":{\"srv\":{\"path\":\"$CMSR\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"task\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"change\"],\"acceptance\":[\"a\"]}]}")
+expect "after-merge: origin/main advanced by another clone (stale local refs): the merged task branch is removable" 1 "branch -d feat/stale-task$" cleanup "$CMSP" --after-merge
+expect "after-merge: the merged topic branch is removable after the fetch" 1 "branch -d feat/stale$" cleanup "$CMSP" --after-merge
+expect "after-merge: the merged remote task branch is removable after the fetch" 1 "push origin --delete feat/stale-task$" cleanup "$CMSP" --after-merge
+refute "after-merge: a merged branch is not reported as not in origin/main" "is not in origin/main" cleanup "$CMSP" --after-merge
+# an unreachable origin is a kept note, never a crash; the last fetched origin/main is used
+git -C "$CMSR" remote set-url origin "$TMP/stale-no-such-origin.git"
+expect "after-merge: an unreachable origin is a kept note" 1 "KEPT  srv: git fetch origin main failed: compared with the last fetched origin/main" cleanup "$CMSP" --after-merge
+refute "after-merge: an unreachable origin does not crash" "Traceback" cleanup "$CMSP" --after-merge
+expect "after-merge: an unreachable origin still compares with the last fetched ref" 1 "branch -d feat/stale-task$" cleanup "$CMSP" --after-merge
+
+# a repo whose base is develop is compared with origin/develop, never main
+CMDR="$TMP/dev-repo"; CMDO="$TMP/dev-origin.git"
+git init -q --bare "$CMDO"
+git init -q -b develop "$CMDR"
+echo base > "$CMDR/base"; gi "$CMDR" add base; gi "$CMDR" commit -qm base
+git -C "$CMDR" branch main
+git -C "$CMDR" remote add origin "$CMDO"; git -C "$CMDR" push -q origin develop main
+git -C "$CMDR" switch -q -c feat/dev; echo d > "$CMDR/change"; gi "$CMDR" add change; gi "$CMDR" commit -qm change
+git -C "$CMDR" branch feat/dev-task feat/dev
+git -C "$CMDR" branch feat/dev-task-other develop
+git -C "$CMDR" worktree add -q "$TMP/dev-other-wt" feat/dev-task-other
+echo other > "$TMP/dev-other-wt/other"; gi "$TMP/dev-other-wt" add other; gi "$TMP/dev-other-wt" commit -qm other
+git -C "$CMDR" worktree remove "$TMP/dev-other-wt"
+git -C "$CMDR" push -q origin feat/dev feat/dev-task feat/dev-task-other
+git -C "$CMDR" switch -q develop
+git -C "$CMDR" merge -q --ff-only feat/dev; git -C "$CMDR" push -q origin develop
+CMDP=$(plan devbase "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"devbase\",\"title\":\"t\",\"topic\":\"feat/dev\",\"repos\":{\"srv\":{\"path\":\"$CMDR\",\"base\":\"develop\"}},\"tasks\":[{\"id\":\"task\",\"repo\":\"srv\",\"objective\":\"o\",\"paths\":[\"change\"],\"acceptance\":[\"a\"]}]}")
+expect "after-merge: a develop-based repo compares with origin/develop (task branch removable)" 1 "branch -d feat/dev-task$" cleanup "$CMDP" --after-merge
+expect "after-merge: a develop-based repo deletes the merged remote branch" 1 "push origin --delete feat/dev-task$" cleanup "$CMDP" --after-merge
+expect "after-merge: an unmerged remote branch is kept and names origin/develop" 1 "remote branch feat/dev-task-other is not in origin/develop - not deleted" cleanup "$CMDP" --after-merge
+# no origin/<base> ref at all: the local base is the fallback, with a kept note
+git -C "$CMDR" remote remove origin
+expect "after-merge: without origin/develop the local develop is the fallback, with a note" 1 "KEPT  srv: origin/develop does not exist: compared with the local develop" cleanup "$CMDP" --after-merge
+expect "after-merge: the local fallback still lists the merged branch" 1 "branch -d feat/dev-task$" cleanup "$CMDP" --after-merge
 
 case_end cleanup-merged
 fi
@@ -7563,6 +7687,57 @@ expect "gate-runlead: another owned file changed after the review keeps it STALE
 refute "gate-runlead: a STALE review prints no kept-review NOTE" "NOTE +t: review at .* covers HEAD" gate "$RP" --no-run-checks
 expect "gate-runlead: status agrees with gate: the review is STALE" 0 "review at $RL10 is STALE: owned paths changed since" status "$RP"
 refute "gate-runlead: status prints no kept-review note when a non-run-lead file changed" "covers HEAD: only run lead files changed since" status "$RP"
+
+# A post-merge cleanup removed the integration worktree (and maybe the local topic) while the plan was still open: a
+# repo whose work already merged into origin/<base> is done; a fresh or unmerged topic keeps today's blockers.
+gdrepo() { # <name> -> repo with main = origin/main = base, topic feat/<name> checked out at main
+  local d="$TMP/$1-repo"; git init -q -b main "$d"; mkdir -p "$d/own"; echo a > "$d/own/a.txt"; gi "$d" add -A; gi "$d" commit -qm base
+  git -C "$d" update-ref refs/remotes/origin/main main; gi "$d" checkout -qb "feat/$1"
+}
+gdplan() { plan "$1" "{\"schema\":\"rpg-factory.pipeline-plan/1\",\"id\":\"$1\",\"title\":\"G\",\"topic\":\"feat/$1\",\"deliver\":\"pr\",\"repos\":{\"r\":{\"path\":\"$TMP/$1-repo\",\"base\":\"main\"}},\"tasks\":[{\"id\":\"t\",\"repo\":\"r\",\"objective\":\"o\",\"paths\":[\"own/\"],\"acceptance\":[\"a\"]}]}"; }
+gdreview() { python3 -B "$P" verdict "$1" --task t --phase review --sha "$(git -C "$2" rev-parse "feat/$3")" --by codex --state PASS >/dev/null || echo "verdict failed: gd review"; }
+# (a) merged into origin/main, integration worktree gone, local topic deleted
+gdrepo gda; echo t > "$TMP/gda-repo/own/t.txt"; gi "$TMP/gda-repo" add -A; gi "$TMP/gda-repo" commit -qm "feat: task"
+GDA=$(gdplan gda); gdreview "$GDA" "$TMP/gda-repo" gda
+gi "$TMP/gda-repo" checkout -q main; gi "$TMP/gda-repo" merge -q --ff-only feat/gda; git -C "$TMP/gda-repo" update-ref refs/remotes/origin/main main
+git -C "$TMP/gda-repo" branch -q -D feat/gda
+expect "gate-merged: topic merged into origin/main with no worktree and no local topic is done, with a note" 0 "NOTE +r: feat/gda already merged into origin/main \([0-9a-f]{10}\): done" gate "$GDA" --no-run-checks
+expect "gate-merged: the merged repo is READY_FOR_PR" 0 "^Gate: READY_FOR_PR" gate "$GDA"
+refute "gate-merged: no missing-topic blocker for the merged repo" "does not exist|is not checked out|STALE" gate "$GDA"
+refute "gate-merged: no push or PR command for a merged repo" "git .* push|gh pr create" gate "$GDA" --no-run-checks
+# (b) the local topic still exists and is merged
+GDB_REPO="$TMP/gdb-repo"; gdrepo gdb; echo t > "$GDB_REPO/own/t.txt"; gi "$GDB_REPO" add -A; gi "$GDB_REPO" commit -qm "feat: task"
+GDB=$(gdplan gdb); gdreview "$GDB" "$GDB_REPO" gdb
+gi "$GDB_REPO" checkout -q main; gi "$GDB_REPO" merge -q --no-ff feat/gdb -m "Merge feat/gdb"; git -C "$GDB_REPO" update-ref refs/remotes/origin/main main
+expect "gate-merged: a merged local topic with the worktree gone is done too" 0 "NOTE +r: feat/gdb already merged into origin/main" gate "$GDB" --no-run-checks
+# (c) a fresh topic equal to the base with no review verdict keeps the old blockers
+gdrepo gdc; GDC=$(gdplan gdc)
+expect "gate-merged: a fresh topic equal to the base is not done: no review verdict" 1 "BLOCKER t: no review verdict" gate "$GDC" --no-run-checks
+refute "gate-merged: a fresh topic prints no merged note" "already merged into origin" gate "$GDC" --no-run-checks
+git -C "$TMP/gdc-repo" checkout -q main; git -C "$TMP/gdc-repo" branch -q -D feat/gdc
+expect "gate-merged: a fresh topic with no local branch keeps the missing-topic blocker" 1 "BLOCKER r: integration branch feat/gdc does not exist" gate "$GDC" --no-run-checks
+# (d) the topic has a commit that is not in origin/main: the old behaviour (and a merged review does not help)
+gdrepo gdd; echo t > "$TMP/gdd-repo/own/t.txt"; gi "$TMP/gdd-repo" add -A; gi "$TMP/gdd-repo" commit -qm "feat: task"
+GDD=$(gdplan gdd); gdreview "$GDD" "$TMP/gdd-repo" gdd
+git -C "$TMP/gdd-repo" update-ref refs/remotes/origin/main feat/gdd
+echo more > "$TMP/gdd-repo/own/more.txt"; gi "$TMP/gdd-repo" add -A; gi "$TMP/gdd-repo" commit -qm "feat: more"
+expect "gate-merged: a topic with a commit outside origin/main is not done" 1 "BLOCKER" gate "$GDD" --no-run-checks
+refute "gate-merged: an unmerged topic prints no merged note" "already merged into origin" gate "$GDD" --no-run-checks
+# a review PASS on a commit that is not on origin/main does not count either, even when the topic branch is gone
+git -C "$TMP/gdd-repo" update-ref refs/remotes/origin/main main; git -C "$TMP/gdd-repo" checkout -q main; git -C "$TMP/gdd-repo" branch -q -D feat/gdd
+expect "gate-merged: a review sha outside origin/main with the topic gone is not done" 1 "BLOCKER r: integration branch feat/gdd does not exist" gate "$GDD" --no-run-checks
+# (e) the local topic is gone but the pushed origin/<topic> has a commit origin/main lacks: not merged, old blocker stays
+gdrepo gde; echo t > "$TMP/gde-repo/own/t.txt"; gi "$TMP/gde-repo" add -A; gi "$TMP/gde-repo" commit -qm "feat: task"
+GDE=$(gdplan gde); gdreview "$GDE" "$TMP/gde-repo" gde
+gi "$TMP/gde-repo" checkout -q main; gi "$TMP/gde-repo" merge -q --ff-only feat/gde; git -C "$TMP/gde-repo" update-ref refs/remotes/origin/main main
+gi "$TMP/gde-repo" checkout -q feat/gde; echo more > "$TMP/gde-repo/own/more.txt"; gi "$TMP/gde-repo" add -A; gi "$TMP/gde-repo" commit -qm "feat: more"
+git -C "$TMP/gde-repo" update-ref refs/remotes/origin/feat/gde feat/gde
+gi "$TMP/gde-repo" checkout -q main; git -C "$TMP/gde-repo" branch -q -D feat/gde
+expect "gate-merged: origin/<topic> with a commit outside origin/main and no local topic is not done" 1 "BLOCKER r: integration branch feat/gde does not exist" gate "$GDE" --no-run-checks
+refute "gate-merged: an unmerged origin/<topic> prints no merged note" "already merged into origin" gate "$GDE" --no-run-checks
+# a pushed origin/<topic> that origin/main contains does not block the done note
+git -C "$TMP/gde-repo" update-ref refs/remotes/origin/feat/gde main
+expect "gate-merged: origin/<topic> contained in origin/main keeps the done note" 0 "NOTE +r: feat/gde already merged into origin/main" gate "$GDE" --no-run-checks
 
 case_end gate-merge
 fi

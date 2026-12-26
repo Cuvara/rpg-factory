@@ -40,6 +40,12 @@ after the verb) reads `skills/delivery/pipeline-defaults.json` instead of the re
   integration QA"), and when a task owns code or test paths (not only prose) but its `checks` name no test suite
   ("checks name no test suite; name the suites that test the changed behaviour (task QA runs only them with
   `--within`)"). A scoped `tests/run-all.sh --affected ... --within <suites>` check counts as naming them.
+- `worktree_waivers` (plan level, optional) records the owner's decision that a no-worktree repo (registry
+  `worktrees: false`, e.g. the Unity client) uses one linked worktree: an array of `{repo, path, owner, date, reason}`
+  (`repo` a plan repo key, `path` the one linked worktree, absolute or relative to the plan file like `repos.<key>.path`,
+  `owner` and `reason` non-empty, `date` YYYY-MM-DD), at most one per repo. `validate` errors on an unknown repo, a repo
+  that takes worktrees anyway, a missing or empty field, an unknown key, a bad date or a second entry for one repo.
+  The gate reads it (section "gate").
 - Task IDs `run-lead` and `integration_<repo>` are reserved when they would share a report record with the run lead
   or an integration target. Repo keys in `repos` count even when no task uses them; keys are sanitized as record names.
 - `subplan validate subplan.json` (format: `docs/schemas/pipeline-subplan.schema.json`) prints OK when every
@@ -551,20 +557,28 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
 
 ## Fallback reviews
 
-- `verdict` stamps `SAME_MODEL (fallback: <model> unavailable)` only when that SHA's verify or review dispatch was a
-  recorded fallback and `--by` is its reviewer, never from availability at verdict time. A subtask's fallback review
-  is noted `SAME_MODEL (fallback: <pair> unavailable)`.
+- `verdict` stamps `SAME_MODEL (fallback: <model> unavailable)` when that SHA's verify or review dispatch was a
+  recorded fallback and `--by` is its reviewer. A subtask's fallback review is noted
+  `SAME_MODEL (fallback: <pair> unavailable)`.
+- Plan routing: when no review dispatch exists at that SHA (a review dispatch decides alone, even one that was not a
+  fallback), and no `--fallback` or earlier review recorded a fallback, `--by` is the implementer's
+  model and the paired reviewer is unavailable for the plan now (`agents <plan> --down <agent>`,
+  `RPG_FACTORY_AGENTS`, a missing binary), `verdict` records the fallback itself: `fallback: <pair> unavailable`,
+  `fallback_source: plan routing` and the reason from `agents` appended to `--note` (an explicit note is kept), and
+  prints one `review of <task> by <agent> recorded as a fallback` line on stderr. A task lead that reviews in a
+  claude-only run therefore needs no `--fallback`. While the paired reviewer is available the review stays a
+  cross-model blocker (`gate --allow-same-model` is the only way past it).
 - Delta review: a task review recorded with `verdict --phase review` at a later SHA of a task already reviewed, by the
   implementer's model and with no review dispatch at that SHA, keeps the fallback that dispatch recorded for an earlier
   review of the same task by the same model whose SHA is an ancestor (the record notes `fallback_from`), so it stays an
-  accepted `SAME_MODEL` note. A task never reviewed before still needs the dispatch record, and a git error keeps the
+  accepted `SAME_MODEL` note. A task never reviewed before needs the dispatch record or the plan-routing fallback above, and a git error keeps the
   blocker.
 - Retrospective form: a same-model review made before dispatch recorded fallbacks (for example during an outage of
   the paired model) is recorded after the fact for a subtask review only, with
   `verdict --subtask <sid> --fallback '<model> unavailable' --note <why>`: `--subtask` and `--note` are required and
   `--by` must be the implementer's model. The bare form `--fallback <model>` is refused while that model is available.
-- The task level refuses the retrospective form: a task review keeps a dispatch-recorded fallback or
-  `gate --allow-same-model`.
+- The task level refuses the retrospective form: a task review keeps a dispatch-recorded fallback, takes the
+  plan-routing fallback above, or needs `gate --allow-same-model`.
 - `gate` prints an accepted fallback with its reason and note, never silently; it needs `--allow-same-model` only for
   an unrecorded SAME_MODEL review.
 
@@ -575,6 +589,21 @@ factory-pipeline.py nudge plan.json [--task <id>] [--idle SECONDS] [--stall SECO
   on each integration HEAD, clean integration trees, fast checks PASS and not STALE (`run-checks.py --status` in a
   registered workspace), and no pipeline worktree in a no-worktree repo. Anything else is a listed blocker. With
   `deliver: pr` it prints the push, PR and `gh pr checks <pr> --watch` commands.
+- A no-worktree repo's pipeline worktree is a blocker (`<key>: no-worktree repo has pipeline worktrees ...`) unless the
+  plan's `worktree_waivers` names it: a worktree whose path equals the waived `path` prints
+  `NOTE <key>: worktree <path> waived by <owner> on <date>: <reason>` and is not a blocker; any other pipeline worktree
+  of that repo still blocks. Only the gate checks this: `status`, `dispatch` and `integrate` do not flag linked worktrees
+  of a no-worktree repo, so they need no waiver.
+- A repo whose work already merged into `origin/<base>` is done: the gate prints
+  `NOTE <repo>: <topic> already merged into origin/<base> (<sha10>): done` and skips that repo's worktree, fast checks,
+  base diff, QA and per-task checks, and prints no push or PR command for it. It reads the existing remote-tracking
+  ref (no fetch; `git fetch` first when the merge is recent). "Merged" needs every task of the repo to have a current
+  review PASS whose sha is an ancestor of `origin/<base>`, and the local topic branch, when it exists, to be one
+  too; a missing local topic is fine. An existing `origin/<topic>` must also be an ancestor of `origin/<base>`: a pushed
+  topic with a commit `origin/<base>` lacks is not merged, even when the local topic branch is gone. A post-merge cleanup that removed the integration worktree or the topic while
+  the plan was still open therefore no longer shows `integration branch <topic> does not exist`, `<topic> is not
+  checked out in any worktree` or STALE fast checks. A fresh topic with no review verdict, or a topic with a commit
+  outside `origin/<base>`, keeps its blockers.
 - The gate credits a later wave's changes under an earlier task's or subtask's paths only through the merge commits
   on the topic's first-parent chain, each later task with its own current PASS review (and QA where required). A
   fast-forward or squash leaves those changes unattributed and the earlier review STALE.
@@ -942,9 +971,15 @@ and `orca` reads that `status` and `cleanup` do, and it calls their code in-proc
   `--json`: repo, dep, dependents, order, states `merged|not merged|gone`, text); they never change the state. A
   stacked dependent's worktree is a task worktree, never "child of <dependency>".
 - `cleanup plan.json --after-merge`, once the integration PR is merged, lists the integration checkout, the local and
-  origin branches of the plan that main contains (`git merge-base --is-ancestor <branch> origin/main` or
-  `git branch --merged origin/main`; never `git branch -D`), and unreleased workers, and reports CLEAN only when none
-  is left.
+  origin branches of the plan that `origin/<base>` contains (`git merge-base --is-ancestor <branch> origin/<base>`;
+  never `git branch -D`), and unreleased workers, and reports CLEAN only when none is left. `<base>` is the repo's
+  `base` (`main` when unset), so a develop-based repo is compared with `origin/develop`. Only with `--after-merge`,
+  `cleanup` first runs one `git fetch --quiet origin <base>` per repo, the one write it makes (`board` calls the same
+  code without the fetch and stays free of network commands). A failed fetch is not fatal: it adds the KEPT note
+  `<repo>: git fetch origin <base> failed: compared with the last fetched origin/<base>`. The local `<base>` is the
+  fallback only when no `origin/<base>` ref exists, with the KEPT note `<repo>: origin/<base> does not exist: compared
+  with the local <base>`. An unmerged branch is kept as `branch <b> is not in origin/<base>` (remote branches:
+  `remote branch <b> is not in origin/<base>`).
   The plan's `repos` path must point at the main checkout; a missing path is LEFTOVER.
 
 ## Model flags and runners
