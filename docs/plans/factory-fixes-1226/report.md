@@ -1,4 +1,4 @@
-PASS: https://github.com/Cuvara/rpg-factory/pull/193, CI <pending>
+PASS: https://github.com/Cuvara/rpg-factory/pull/193, CI green (run 51918289202 at 540e43d7: 32 of 32 checks pass, ci-ok pass)
 
 # Run report - factory-fixes-1226 / factory (integration)
 
@@ -11,7 +11,7 @@ Tree: <integration checkout> (integration checkout, branch fix/pipeline/factory-
 |---|---|---|---|
 | gate-meta-baseline | folder .meta credited | PASS (by reading) | `scripts/factory-pipeline.py` `folder_meta_credit` (def at line 5045); `tests/pipeline.test.sh` cases "an owned folder and an ancestor with owned changes credit their meta files", "a sibling folder meta stays stray", "an owned folder without owned changes cannot credit its meta" (lines 4779-4791). Suite passed in CI run 51914295727 (2m7s); rerun by CI on this push. |
 | gate-meta-baseline | recorded baseline accepted only when unchanged | PASS (by reading) | `integration_clean_blockers` (line 3854) and `cmd_baseline` (line 3898); baseline cases from `tests/pipeline.test.sh` line 4798. Suite run by CI. |
-| gate-meta-baseline | ci-ok green | NOT_RUN at QA | Checked after push on PR #193 (integrator step 4). |
+| gate-meta-baseline | ci-ok green | PASS | ci-ok pass in run 51918289202 at 540e43d7 (PR #193). |
 
 ## Checks
 Tier command: `RPG_FACTORY_WORKSPACE=<workspace> tests/run-all.sh --workspace-only --base origin/main -j 1` - exit 1.
@@ -59,9 +59,13 @@ Command: `factory-pipeline.py gate <plan>`   Result: READY (Gate: READY_FOR_PR, 
 Command: `gh pr checks 193 --watch`
 | Check | State | Link |
 |---|---|---|
-<CI rows>
+| ci-ok | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51918289202/job/160521043818 |
+| suite tests/delivery-generic.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51918289202 |
+| suite tests/pipeline.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51918289202 |
+| suite tests/parallel-policy.test.sh (ubuntu-24.04) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51918289202 |
+| 28 other jobs (plan, inline checks, remaining suites on ubuntu and windows) | pass | https://github.com/Cuvara/rpg-factory/actions/runs/51918289202 |
 
-Final state: <CI final>
+Final state: green (32 pass, 0 fail, 0 pending) at 540e43d7; this report commit reruns CI
 
 History: run 51914295727 at 0e83b8af was red (tests/delivery-generic.test.sh size cap 32911 > 32768; tests/parallel-policy.test.sh absolute paths in this report). Fixed by 26a6d4b5 (placeholders) and 92b70e24 (delivery.md trimmed to 32437 bytes).
 
