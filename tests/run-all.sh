@@ -1553,11 +1553,12 @@ r=$(resolve server '[{"path":"backend/gameserver-dotnet/GameServer/Program.cs","
 expect "{dotnet} substituted" 'any(.checks[]; .run == "dotnet.exe build -c Release")' "$r"
 r=$(resolve server '[{"path":"backend/gameserver-dotnet/GameServer/Net/Generated/Wire.cs","status":" M","source":"worktree"}]')
 expect "generated path flagged" '.generated_hits | length == 1' "$r"
-r=$(resolve client '[{"path":"Assets/Samples/Netcode/DOTS Sample/Scripts/A.cs","status":" M","source":"worktree"},{"path":"Assets/Samples/Cuvara UI Toolkit/","status":"??","source":"worktree"},{"path":"Packages/com.gdk.core","status":" M","source":"worktree"},{"path":"weird/file.txt","status":"??","source":"worktree"}]')
+r=$(resolve client '[{"path":"Assets/Samples/Netcode/DOTS Sample/Scripts/A.cs","status":" M","source":"worktree"},{"path":"Assets/Samples/Cuvara UI Toolkit/","status":"??","source":"worktree"},{"path":"Packages/com.gdk.core","status":" M","source":"worktree"},{"path":"Packages/com.gdk.3rd","status":" M","source":"worktree"},{"path":"weird/file.txt","status":"??","source":"worktree"}]')
 expect "DOTS Sample beats Assets/Samples" '.files[0].module == "client.dots-sample"' "$r"
 expect "untracked sample dir -> samples-imported" '.files[1].module == "client.samples-imported"' "$r"
-expect "submodule pointer -> gdk-submodules" '.files[2].module == "client.gdk-submodules"' "$r"
-expect "unknown path -> repo-level (client.root), not unmapped" '.unmapped == [] and .repo_level == ["weird/file.txt"]' "$r"
+expect "removed GDK paths -> repo-level (client.root)" '.files[2:4] | all(.module == "client.root" and .fallback == true)' "$r"
+expect "unknown path -> repo-level (client.root), not unmapped" '.files[4].module == "client.root" and .files[4].fallback == true and .unmapped == [] and .repo_level == ["Packages/com.gdk.core","Packages/com.gdk.3rd","weird/file.txt"]' "$r"
+expect "removed GDK module is absent from registry" 'all(.modules[]; .id != "client.gdk-submodules")' "$(<registry.json)"
 expect "{plugin_root} substituted in package-pins" 'any(.checks[]; .run == "python3 -B /p/scripts/checks/unity-package-pins.py .")' "$r"
 r=$(resolve server '[]')
 expect "no files -> no checks" '.checks == [] and .touched == []' "$r"

@@ -30,7 +30,7 @@ multi-client measurements (`Tools/run-clients.sh`, `verify-multiclient.sh`) -> `
 
 Repo `client`. Modules: `client.scripts` (all C#, incl. UI code in `Assets/Scripts/UI/`), `client.tests`,
 `client.ui` (only the `Assets/UI Toolkit/` theme), `client.buildscripts`, `client.unity-assets`, `client.ci`.
-Read-only here: `client.packages`, `client.dots-sample`, `client.samples-imported`, `client.gdk-submodules`,
+Read-only here: `client.packages`, `client.dots-sample`, `client.samples-imported`,
 `client.build-workflows`, `client.tools` (`measure`), `client.wire-conformance` (`wire-contract`);
 `client.docs` is updated as an obligation. Module rules: the snapshot; repo-level files -> `client.root`.
 
@@ -133,7 +133,7 @@ Fast (Core) only covers `BuildConfig` JSON. The domain checks are external:
 - Dispatching `10-build-development`, `11-build-release`, `20/22/23/24-release-*`.
 - `toggle-packages.sh dev|release` (workspace root): rewrites `manifest.json` only.
 - Unity batch mode `-executeMethod PlayerBuilder.Build|SampleImporter.Import|StrippingProbeBuilder.Build|AddressableBuilder.Build|PlayClientBuilder.Build|SampleBuilder.Build`.
-- Touching the user's baseline (dirty `Packages/com.gdk.*`, untracked `Assets/Samples/**`, scratch scenes).
+- Touching the user's baseline (dirty embedded package clones, untracked `Assets/Samples/**`, scratch scenes).
 
 ## Review checklist
 

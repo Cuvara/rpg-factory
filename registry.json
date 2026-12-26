@@ -922,7 +922,7 @@
       "worktrees_reason": "Unity project: every worktree needs its own multi-GB Library/ import. Tasks here run one after another in the main checkout, each with review and QA before the next.",
       "notes": [
         "Unity (fact unity-editor-version). No local test CLI: EditMode/PlayMode tests run in the Unity Test Runner (Editor via MCP) or CI 01-ci.yml.",
-        "Packages/com.gdk.* and unity-build-workflows are git submodules. Packages/com.cuvara.* are gitignored embedded clones.",
+        "unity-build-workflows is a git submodule. Packages/com.cuvara.* are gitignored embedded clones.",
         "Worktrees are discouraged here: each one needs its own multi-GB Library/ import."
       ],
       "embedded_clones": [
