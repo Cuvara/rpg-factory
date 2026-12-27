@@ -21,8 +21,8 @@ own sink: `UIToolkit/Samples~/EcsHud/EcsHudSample.cs:106`).
   `Update` polls the default world; `Install` builds the `HudView`, creates the `HudViewModel`, calls
   `view.Bind(viewModel)`, `HudEcsBootstrap.Install`, then `EcsSinkRegistration.Bind(bridge, sink)` -
   registering enables the bridge and arms its one-shot catch-up push; then `enabled = false`
-  (`Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:51-95`).
-- Teardown (`OnDestroy`, `HudWorldBridge.cs:97-107`): `registration.Dispose()` -> `HudEcsBootstrap.Uninstall(world)`
+  (`Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:88-108`).
+- Teardown (`OnDestroy`, `HudWorldBridge.cs:111-121`): `registration.Dispose()` -> `HudEcsBootstrap.Uninstall(world)`
   -> `view.DestroySelf()`.
 - Placement reasoning (`SimulationSystemGroup`) and the change-filter contract: `HudStateSystem.cs:21-31`.
 - The assembly `NDC.Scripts.UI.Hud.Ecs` does not reference `NDC.Scripts.DI`; constants it shares
@@ -46,8 +46,8 @@ own sink: `UIToolkit/Samples~/EcsHud/EcsHudSample.cs:106`).
 
 | Where | Type | Why |
 |---|---|---|
-| `MainSessionDriver.RunAsync` | `async UniTaskVoid` + `.Forget()` | entry point, owned CTS cancelled in `Dispose` (`RunAsync`: `MainSessionDriver.cs:144-151`; `Dispose`: `:245-273`) |
-| `MainSessionFlow.IEndpoint`, `RunAsync` | `Task` | `NDC.Scripts.Session` references nothing, not even UniTask; `MainSessionDriver.Endpoint` adapts with `async Task` wrappers (`MainSessionDriver.cs:237-364`) |
+| `MainSessionDriver.RunAsync` | `async UniTaskVoid` + `.Forget()` | entry point, owned CTS cancelled in `Dispose` (`RunAsync`: `MainSessionDriver.cs:297-314`; `Dispose`: `:543-563`) |
+| `MainSessionFlow.IEndpoint`, `RunAsync` | `Task` | `NDC.Scripts.Session` references nothing, not even UniTask; `MainSessionDriver.Endpoint` adapts with `async Task` wrappers (`MainSessionDriver.cs:620,698-710`) |
 | Nakama services, `AddressableAssetLoader` | UniTask | `Assets/Scripts/Nakama/**`, `Assets/Scripts/UI/AddressableAssetLoader.cs` |
 | `IViewAssetProvider`, `IViewPrefabLoader`, `LeasedViewAssetProvider` | `Task<GameObject>` | package interface `UnityDots/Runtime/Provisioning/IViewAssetProvider.cs:44`; main thread only |
 

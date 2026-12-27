@@ -101,11 +101,11 @@ calling skill keeps validation and reporting.
 - **World may not exist yet, or be gone.** `HudWorldBridge` keeps polling while the world is null;
   `EcsSessionInstallation.TryInstall` instead warns and `DotsWorldBridge` disables itself (`Assets/Scripts/DI/Dots/EcsSessionInstallation.cs:156-170`; its caller `TryInstall`: `DotsWorldBridge.cs:197-201`). Any
   teardown checks `World.IsCreated` first (`Assets/Scripts/DI/Dots/EcsSessionInstallation.cs:324`; `HudEcsBootstrap.Uninstall`:
-  `HudEcsBootstrap.cs:52`).
+  `HudEcsBootstrap.cs:63-68`).
 - **Sink before systems.** A sink left registered keeps ViewModel -> bound view -> visual tree
-  alive (`HudWorldBridge` remarks and `OnDestroy`: `HudWorldBridge.cs:31-36,95-105`).
+  alive (`HudWorldBridge` remarks and `OnDestroy`: `HudWorldBridge.cs:31-36,111-121`).
 - **WebGL:** no command line (`BackendCommandLine.SafeArgs` returns none and the `CUVARA_*` env
-  fallback still works, `Assets/Scripts/Session/BackendCommandLine.cs:288-300`); no TLS pinning, the
+  fallback still works, `Assets/Scripts/Session/BackendCommandLine.cs:345-357`); no TLS pinning, the
   browser does the handshake and never calls `ValidateCertificate`
   (`Assets/Scripts/Nakama/Tls/PinnedCertificateHandler.cs:34-38`); no game-server join at all -
   gameplay is KCP/UDP only and browsers have no UDP (`docs/CUVARA-DOTS-IMPROVEMENT-PLAN.md`

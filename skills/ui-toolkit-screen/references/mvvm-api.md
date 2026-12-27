@@ -42,7 +42,7 @@ Cited detail behind `skills/ui-toolkit-screen/SKILL.md` "Architecture". Paths st
   `ScreenRegistry`; `RegisterPopup` (`:103`) always adds `Modal`. A View whose ViewModel type does not match fails at
   container build with both type names (`RegisterScreen`, `:62-66`). One registration per ViewModel: `Register` throws on
   a second (`UIToolkit/Runtime/Flow/ScreenRegistry.cs:71-80`). The host also supplies an `IVisualTreeAssetLoader`
-  (client: `AddressableAssetLoader`, `Assets/Scripts/UI/AddressableAssetLoader.cs:20`).
+  (client: `AddressableAssetLoader`, `Assets/Scripts/UI/AddressableAssetLoader.cs:28`).
 - **Navigation:** `IScreenNavigator` (`UIToolkit/Runtime/Flow/IScreenNavigator.cs:49`): `PushAsync` (`:73-76`, with or
   without a model), `ReplaceAsync` (`:79-82`), `PopAsync` (`:85`), `PopToRootAsync` (`:88`), `HandleBack` (`:108`);
   navigation is a command in the ViewModel, never a side effect of a binding. `ScreenOptions`

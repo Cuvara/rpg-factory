@@ -17,8 +17,8 @@ MVVM is the only UI pattern; the package's presenter bases are removed (`Documen
 
 | UI | Files in `Assets/Scripts/UI/` | Hosted by |
 |---|---|---|
-| Shop (navigator screen) | `ShopViewModel` (`Assets/Scripts/UI/Shop/ShopViewModel.cs:28`, `BaseScreenViewModel<string>`), `ShopView` (`Assets/Scripts/UI/Shop/ShopView.cs:15`), `ShopRowView` (`Assets/Scripts/UI/Shop/ShopRowView.cs:21`) | `RegisterScreen` (`Assets/Scripts/DI/MainSceneInstaller.cs:54`), opened through `IScreenNavigator` |
-| Gameplay panel (stat block, statuses, inventory) | `GameplayPanelViewModel` (`Assets/Scripts/UI/Gameplay/GameplayPanelViewModel.cs:38`, a `BindableViewModel`), `GameplayPanelView` (`Assets/Scripts/UI/Gameplay/GameplayPanelView.cs:20`), `InventoryRowView` (`Assets/Scripts/UI/Gameplay/InventoryRowView.cs:18`) | `GameplayPanelDriver` entry point (`Assets/Scripts/DI/MainSceneInstaller.cs:63`); outside the navigator, the driver calls `view.Bind(viewModel)` |
+| Shop (navigator screen) | `ShopViewModel` (`Assets/Scripts/UI/Shop/ShopViewModel.cs:28`, `BaseScreenViewModel<string>`), `ShopView` (`Assets/Scripts/UI/Shop/ShopView.cs:15`), `ShopRowView` (`Assets/Scripts/UI/Shop/ShopRowView.cs:21`) | `RegisterScreen` (`Assets/Scripts/DI/MainSceneInstaller.cs:74`), opened through `IScreenNavigator` |
+| Gameplay panel (stat block, statuses, inventory) | `GameplayPanelViewModel` (`Assets/Scripts/UI/Gameplay/GameplayPanelViewModel.cs:38`, a `BindableViewModel`), `GameplayPanelView` (`Assets/Scripts/UI/Gameplay/GameplayPanelView.cs:20`), `InventoryRowView` (`Assets/Scripts/UI/Gameplay/InventoryRowView.cs:18`) | `GameplayPanelDriver` entry point (`Assets/Scripts/DI/MainSceneInstaller.cs:179`); outside the navigator, the driver calls `view.Bind(viewModel)` |
 | HUD | `HudViewModel` (`Assets/Scripts/UI/Hud/HudViewModel.cs:28`), `HudView` (`Assets/Scripts/UI/Hud/HudView.cs:29`, generated `HudView.uxml.g.cs`) | `HudWorldBridge` (`Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:39`), outside the navigator |
 
 `Assets/Scripts/UI/Hud/Currency/` still holds a legacy `CurrencyHudPresenter`/`ICurrencyHudView` pair awaiting migration to a
@@ -35,7 +35,7 @@ ViewModel + View. Never copy it.
    and declares every binding in `OnBind(vm, ViewBindings b)`. Rules and lifecycle: the package's `Documentation~/MVVM.md`;
    checks: `rpg-factory:ui-validation`. Not the GameFoundation classes of the same names in `Packages/com.gdk.core` - those are orphaned.
 3. Register in the scope that owns the screen with `RegisterScreen<TViewModel, TView>(key, options)`
-   (`Assets/Scripts/DI/MainSceneInstaller.cs:54`) and open it with `IScreenNavigator.PushAsync<TViewModel, TModel>(model)`.
+   (`Assets/Scripts/DI/MainSceneInstaller.cs:74`) and open it with `IScreenNavigator.PushAsync<TViewModel, TModel>(model)`.
    The navigator itself is registered in the same installer (`ScreenRegistry`, `ScreenNavigator`).
 4. The ViewModel holds no `UIDocument`, `VisualElement`, `DataBinding`, UXML or USS; the View holds no service or network call.
    Tests: ViewModel as plain C# with fakes (`HudViewModelTests` (`Assets/Tests/Editor/HudViewModelTests.cs:12`));
