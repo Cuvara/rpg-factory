@@ -1366,7 +1366,7 @@
     },
     {
       "id": "migrator-tests-count",
-      "value": "15",
+      "value": "16",
       "repo": "server",
       "probe": "grep -cE '\\[(Skippable)?(Fact|Theory)\\]' backend/gameserver-dotnet/GameServer.Tests/Persistence/MigratorTests.cs",
       "why": "expected size of the migration test run"
