@@ -84,7 +84,7 @@ Client examples: `ShopViewModel` (`Assets/Scripts/UI/Shop/ShopViewModel.cs:28`) 
   `subs.AddAction(() => service.Changed -= handler)` and `subs.Add(IDisposable)` in `OnInitializeAsync`; everything is undone when
   the screen closes (`ShopViewModel.OpenAsync`: `Assets/Scripts/UI/Shop/ShopViewModel.cs:85-98`).
   Outside the flow (the gameplay panel), the host calls `view.Bind(viewModel)` and, on teardown, `view.DestroySelf()`
-  (which unbinds) before the ViewModel is disposed (`GameplayPanelDriver.Start`: `Assets/Scripts/DI/GameplayPanelDriver.cs:82-91`).
+  (which unbinds) before the ViewModel is disposed (`GameplayPanelDriver.Start`: `Assets/Scripts/DI/GameplayPanelDriver.cs:104-118`).
 - Tests (`Documentation~/MVVM.md` "Testing"): a ViewModel is plain NUnit with fakes; a wiring test needs a PlayMode
   `UIDocument`. Doubles in `UIToolkit/Runtime/TestSupport/`: `FakeBindableView` (`UIToolkit/Runtime/TestSupport/FakeBindableView.cs:23`),
   `ViewBindingsAssertions.AssertReleased` (`UIToolkit/Runtime/TestSupport/ViewBindingsAssertions.cs:24`), `ScreenLifecycleRecorder`,
@@ -107,18 +107,18 @@ components only to feed UI, and do not read ECS from a ViewModel.
 - **Scopes:** `GameLifetimeScope` (root, outlives scenes; networking, Nakama, content, DOTS,
   `Assets/Scripts/DI/GameLifetimeScope.cs:7-34`, registrations in `ClientRootInstaller.Install`,
   `Assets/Scripts/DI/ClientRootInstaller.cs:24-124`), `MainSceneScope` (`Assets/Scripts/DI/MainSceneScope.cs:6-13`; entry points
-  `MainSessionDriver`, `GameplayPanelDriver` in `MainSceneInstaller.Install`, `Assets/Scripts/DI/MainSceneInstaller.cs:16-24`). Map: client-integration
+  `MainSessionDriver`, `GameplayPanelDriver` in `MainSceneInstaller.Install`, `Assets/Scripts/DI/MainSceneInstaller.cs:47,175-179`). Map: client-integration
   `references/composition.md`.
 - **Lifetimes in use:** client Singleton, no Scoped/Transient in its own registrations; UIToolkit Singleton for flow services and
   `Scoped` screen ViewModels (`RegisterScreen<TViewModel, TView>`: `UIToolkit/Runtime/VContainer/ScreenFlowRegistration.cs:76,85`;
-  client call `RegisterScreen` for the shop: `Assets/Scripts/DI/MainSceneInstaller.cs:54`). A new stateful service is a Singleton in the
+  client call `RegisterScreen` for the shop: `Assets/Scripts/DI/MainSceneInstaller.cs:74`). A new stateful service is a Singleton in the
   narrowest scope that outlives its users; a per-screen object is Scoped through `RegisterScreen`.
 - **Scene objects** that a scene may lack are injected from a build callback
   (`RegisterBuildCallback` + `FindAnyObjectByType` + `container.Inject`, `Assets/Scripts/DI/ClientRootInstaller.cs:159-166`) - the
   one sanctioned lookup, at composition time only. `RegisterComponentInHierarchy` only where the component
   is guaranteed (`Assets/Scripts/Benchmark/Workload/BenchmarkLifetimeScope.cs:40`).
 - **Entry points:** `IStartable` + owned CTS + `async UniTaskVoid ... .Forget()`, cancelled in `Dispose`
-  (`MainSessionDriver.Start` / `RunAsync` / `Dispose`: `Assets/Scripts/DI/MainSessionDriver.cs:85-149`).
+  (`MainSessionDriver.Start` / `RunAsync` / `Dispose`: `Assets/Scripts/DI/MainSessionDriver.cs:269,297-300,543,562-563`).
 - **MessagePipe:** exactly one `RegisterMessagePipe()` (`Assets/Scripts/DI/DotsRegistration.cs:89-98`);
   new messages add a `RegisterMessageBroker<T>` there.
 - **Never:** a static container or `LifetimeScope` cache (the client deleted its unused `DIExtensions` locator), `Resolve` from a MonoBehaviour's `Update`, injection into an ECS system (systems get
