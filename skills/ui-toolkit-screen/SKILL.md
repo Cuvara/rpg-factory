@@ -75,7 +75,7 @@ hand-off, never a client copy.
   bound with `EcsSinkRegistration.Bind` (`UIToolkit/Runtime/Ecs/EcsSinkRegistration.cs:72`): client `HudSink`
   (`Assets/Scripts/UI/Hud/Ecs/HudSink.cs:23`) pushes a snapshot into `HudViewModel`
   (`Assets/Scripts/UI/Hud/HudViewModel.cs:28`), and `HudWorldBridge` binds it (`EcsSinkRegistration.Bind`,
-  `Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:94`). `EcsAutoSinkBinder`
+  `Assets/Scripts/UI/Hud/Ecs/HudWorldBridge.cs:108`). `EcsAutoSinkBinder`
   (`UIToolkit/Runtime/Ecs/EcsAutoSinkBinder.cs:37`) is only for a navigator screen ViewModel that implements the sink
   itself: it attaches that sink when the screen activates. A panel outside the navigator (HUD, gameplay panel) is still
   a `BaseBindableView`; its host calls `Bind` (`UIToolkit/Runtime/View/BaseBindableView.cs:69`) and `Unbind` (`:82`). Wiring rules: `rpg-factory:client-integration` (its HUD reference).
@@ -100,8 +100,8 @@ hand-off, never a client copy.
 ## Pitfalls
 
 - **The client hand-wires its navigator.** `Assets/` registers neither `RegisterUIToolkit` nor `RegisterScreenFlow`:
-  `MainSceneInstaller` builds the `ScreenNavigator` itself (`Assets/Scripts/DI/MainSceneInstaller.cs:49`) and registers
-  the shop with `RegisterScreen<ShopViewModel, ShopView>` (`:54`); the gameplay panel builds its own `UIDocument`
+  `MainSceneInstaller` builds the `ScreenNavigator` itself (`Assets/Scripts/DI/MainSceneInstaller.cs:69`) and registers
+  the shop with `RegisterScreen<ShopViewModel, ShopView>` (`:74`); the gameplay panel builds its own `UIDocument`
   (`GameplayPanelDriver`, `Assets/Scripts/DI/GameplayPanelDriver.cs:43`). Changing the host is a wiring change the lead
   plans (client-integration's UI and HUD procedure, "A new screen"; `docs/HUD-BRIDGE.md` "Host decision").
 - **A non-notifying binding source is polled every UI update.** Derive from `BindableViewModel`, route every mutable
