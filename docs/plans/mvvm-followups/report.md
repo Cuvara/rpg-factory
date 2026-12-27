@@ -41,7 +41,7 @@ Observed: `run-all: 24 checks, 24 passed, 0 failed, 0 skipped (0 not affected by
 | extra | Seven harness negative/edge controls | PASS | 7 tests, OK; negative-controls.log |
 | extra | Five client assembly compile probes | PASS | Five errors=0 results; exact counts below |
 
-Every run set `RPG_FACTORY_WORKSPACE=C:/Workspaces/UnityIndie`; Git Bash was used, never WSL. All commands used the topic plugin scripts. The product registry has no plugin key: the assigned workspace tier supplies integration evidence. Loaded plugin install state is RESTART_REQUIRED; no reinstall or restart occurred during QA.
+Every run explicitly set `${RPG_FACTORY_WORKSPACE}` to the workspace root; Git Bash was used, never WSL. All commands used the topic plugin scripts. The product registry has no plugin key: the assigned workspace tier supplies integration evidence. Loaded plugin install state is RESTART_REQUIRED; no reinstall or restart occurred during QA.
 
 Compile command repeated per assembly (add `--include-tests` for NDC.Tests.Editor):
 
